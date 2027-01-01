@@ -909,8 +909,8 @@ pub use open_set::{
 };
 mod read_text;
 pub use read_text::{
-    NumberedHead, changed_chapters, changed_chapters_sentence, compared_revisions, latest_reads,
-    read_texts,
+    NumberedHead, changed_chapters, changed_chapters_of, changed_chapters_sentence,
+    compared_revisions, latest_reads, read_texts,
 };
 mod proposal_changes;
 pub use proposal_changes::{

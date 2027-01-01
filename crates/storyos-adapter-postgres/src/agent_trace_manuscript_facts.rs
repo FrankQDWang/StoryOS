@@ -42,42 +42,31 @@ pub(super) struct Facts {
     pub usage: Vec<(ModelUsage, Option<u64>)>,
 }
 
-// The Run, then each Run whose response its first request continues, from the last one. An earlier
-// Run counts up to the request of the continued response.
-const RUNS: &str = "WITH RECURSIVE chain AS (
-    SELECT run.run_id, NULL::numeric AS through, 0 AS depth
+// The Run, then each Run whose response its first request continues, from the last one.
+const RUNS: &str = concat!(
+    "SELECT run.run_id::text, chain.through::text, run.run_kind, run.status,
+         run.active_decision_position::text,
+         (extract(epoch FROM receipt.created_at) * 1000000)::bigint AS admitted_us
+    FROM ",
+    crate::agent_run_continued_reads::continued_run_rows!(
+        "SELECT run.run_id, NULL::numeric
       FROM storyos.agent_runs AS run
       JOIN storyos.projects USING (owner_user_id, project_id)
      WHERE (run.owner_user_id, run.project_id, run.run_id) =
            ($1::text::uuid, $2::text::uuid, $3::text::uuid)
        AND current_user = 'storyos_runtime' AND session_user = current_user
        AND row_security_active('storyos.agent_runs') AND row_security_active('storyos.tool_calls')
-       AND row_security_active('storyos.model_attempts')
-    UNION ALL
-    SELECT prior.run_id, prior.decision_position, chain.depth + 1
-      FROM chain
-     CROSS JOIN LATERAL (
-       SELECT first.payload #>> '{continuation,prior_continuation_binding_id}' AS binding
-         FROM storyos.model_attempts AS first
-        WHERE (first.owner_user_id, first.project_id, first.run_id) =
-              ($1::text::uuid, $2::text::uuid, chain.run_id)
-          AND first.attempt_role = 'decision'
-        ORDER BY first.decision_position LIMIT 1) AS continued
-      JOIN storyos.model_attempts AS prior
-        ON (prior.owner_user_id, prior.project_id) = ($1::text::uuid, $2::text::uuid)
-       AND prior.continuation_binding_id::text = continued.binding AND prior.run_id <> chain.run_id
-  )
-  SELECT run.run_id::text, chain.through::text, run.run_kind, run.status,
-         run.active_decision_position::text,
-         (extract(epoch FROM receipt.created_at) * 1000000)::bigint AS admitted_us
-    FROM chain
+       AND row_security_active('storyos.model_attempts')"
+    ),
+    " AS chain
     JOIN storyos.agent_runs AS run
       ON (run.owner_user_id, run.project_id, run.run_id) =
          ($1::text::uuid, $2::text::uuid, chain.run_id)
     LEFT JOIN storyos.domain_receipts AS receipt
       ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
          (run.owner_user_id, run.project_id, run.receipt_id)
-   ORDER BY chain.depth";
+   ORDER BY chain.depth"
+);
 
 // The compacted request of a position replaces its first request, except when the Host refused the
 // compaction.

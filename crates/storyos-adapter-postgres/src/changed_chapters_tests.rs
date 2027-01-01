@@ -2,15 +2,17 @@
 //! (ADR 0173), with real PostgreSQL and the fake model of the tool loop profile.
 
 use serde_json::{Value, json};
-use storyos_application::{ChapterId, DeleteChapterInput};
+use storyos_application::{ChapterId, DeleteChapterInput, RunPlace};
 use storyos_core::{AuthorEditPrimitive, FirstLine, ManuscriptBlockKind};
 
+use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::agent_run_steering::AuthorAction;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, named_call};
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::open_blocks::Fixture;
 use crate::shared_tests::update_structure::tree;
 
@@ -124,7 +126,7 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
     let first = json!([null, true]);
     let same = json!([null, false]);
     let changed = json!([
-        "The text of Chapter 2 changed after you read it in this work: read the Chapter again before \
+        "The text of Chapter 2 changed after you read it in this conversation: read the Chapter again before \
          you use that text.",
         false
     ]);
@@ -146,4 +148,111 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
             ["a deletion of the Chapter", [first, same, first]],
         ])
     );
+}
+
+/// The next message of a Conversation continues the response of the message before it, so its request
+/// still carries the text that the model read there. It names each Chapter whose text changed after that,
+/// until a new read. A request that starts again has none of that text and names no Chapter, and a
+/// message after it continues only its response.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let edit = Fixture::new(&store, &admin, "0fb", 0x0fc0).await;
+    let undo = Fixture::new(&store, &admin, "0fd", 0x0fe0).await;
+    let question = "Is the rain heavy?";
+    let next = async |fixture: &Fixture,
+                      conversation: &str,
+                      [prefix, chapter_id, message]: [&str; 3],
+                      place| {
+        let admission = Admission {
+            message,
+            conversation: conversation_of(conversation),
+            place,
+            ..Default::default()
+        };
+        let run_id = (admission.admit(&store, &fixture.scope, chapter_id, prefix)).await;
+        complete(&store, &admin, &fixture.scope, &run_id).await;
+        run_id
+    };
+    // The requests of a Run that reads the changed Chapter again, of its version after the destination
+    // lost the responses, and of the next message.
+    let later = async |fixture: &Fixture,
+                       conversation: &str,
+                       [read, version, last]: [&str; 3],
+                       open: &str,
+                       script: &str| {
+        let next = async |prefix, message, place| {
+            next(fixture, conversation, [prefix, open, message], place).await
+        };
+        let run_id = next(read, script, RunPlace::AfterNewest).await;
+        let continued = requests(&admin, &run_id).await;
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts
+                    SET payload = jsonb_set(payload, '{produced_binding,reference_condition}',
+                                            '\"confirmed_expired\"')
+                  WHERE project_id = $1::text::uuid AND payload ? 'produced_binding'",
+                &[&fixture.scope.project_id.as_ref()],
+            )
+            .await
+            .unwrap();
+        // The first number of the script is the open Chapter.
+        let (own, _) = script.split_once(';').unwrap();
+        let again = next(version, own, RunPlace::VersionOf { run_id }).await;
+        let after = next(last, question, RunPlace::AfterNewest).await;
+        json!([
+            continued,
+            requests(&admin, &again).await,
+            requests(&admin, &after).await
+        ])
+    };
+
+    // The model reads Fog, and then the author changes Fog.
+    let (a, fog) = (&edit.chapter_a, &edit.fog);
+    let run_id = edit.run(&store, "644", "SCRIPT:read_chapter 2").await;
+    complete(&store, &admin, &edit.scope, &run_id).await;
+    edit.open(&store, &admin, 0x0fc6, (a, fog)).await;
+    let change = vec![replace(&edit.blocks(&admin, fog).await[0], "Mud")];
+    let change = (edit.edit(&store, &admin, (3, 0x0fc7), fog, change)).await;
+    edit.act(&store, change).await;
+    edit.open(&store, &admin, 0x0fc8, (fog, a)).await;
+    let script = "SCRIPT:read_chapter 1;2;1";
+    let edited = later(&edit, "644", ["645", "646", "647"], a, script).await;
+
+    // The second request has the accepted words in its open Chapter, and then the author takes the
+    // Acceptance back.
+    let (a, fog) = (&undo.chapter_a, &undo.fog);
+    let block = undo.blocks(&admin, a).await.remove(0);
+    let draft = format!("SCRIPT:propose_text {block} Ravens took the harbour.");
+    let run_id = undo.run(&store, "6cb", &draft).await;
+    complete(&store, &admin, &undo.scope, &run_id).await;
+    let accept = (undo.decision(&store, &admin, &run_id, true, 0x0fe6)).await;
+    undo.act(&store, accept).await;
+    next(&undo, "6cb", ["6cc", a, question], RunPlace::AfterNewest).await;
+    let take_back = AuthorAction::Undo {
+        scope: undo.scope.clone(),
+        editor_session_id: undo.session.clone(),
+        suffix: 0x0fe7,
+    };
+    undo.act(&store, take_back).await;
+    undo.open(&store, &admin, 0x0fe8, (a, fog)).await;
+    let script = "SCRIPT:read_chapter 2;1;2";
+    let undone = later(&undo, "6cb", ["6cd", "6ce", "6cf"], fog, script).await;
+
+    let none = json!([null, true]);
+    let same = json!([null, false]);
+    let expected = |chapter: u8| {
+        let sentence = format!(
+            "The text of Chapter {chapter} changed after you read it in this conversation: read the \
+             Chapter again before you use that text."
+        );
+        json!([
+            [[sentence, true], [sentence, false], same, same],
+            [none, same],
+            [none]
+        ])
+    };
+    assert_eq!((edited, undone), (expected(2), expected(1)));
 }

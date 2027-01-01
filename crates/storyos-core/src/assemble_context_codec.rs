@@ -76,9 +76,19 @@ pub fn encode_assembly_record(record: &CurrentPassageAssemblyRecord) -> serde_js
     if let Some(revision) = record.operation_requirement.memory_revision {
         payload["operation_requirement"]["memory_revision"] = serde_json::json!(revision);
     }
-    if !record.operation_requirement.changed_chapters.is_empty() {
-        payload["operation_requirement"]["changed_chapters"] =
-            serde_json::json!(record.operation_requirement.changed_chapters);
+    for (name, chapters) in [
+        (
+            "changed_chapters",
+            &record.operation_requirement.changed_chapters,
+        ),
+        (
+            "continued_changed_chapters",
+            &record.operation_requirement.continued_changed_chapters,
+        ),
+    ] {
+        if !chapters.is_empty() {
+            payload["operation_requirement"][name] = serde_json::json!(chapters);
+        }
     }
     if let Some(writing_scope) = &record.operation_requirement.writing_scope {
         payload["operation_requirement"]["writing_scope"] = serde_json::json!(writing_scope);
@@ -202,10 +212,10 @@ pub fn decode_assembly_record(value: &serde_json::Value) -> Option<CurrentPassag
                 Some(value) => Some(value.as_u64()?),
                 None => None,
             },
-            changed_chapters: match requirement.get("changed_chapters") {
-                Some(value) => serde_json::from_value(value.clone()).ok()?,
-                None => Vec::new(),
-            },
+            changed_chapters: decode_addresses(requirement.get("changed_chapters"))?,
+            continued_changed_chapters: decode_addresses(
+                requirement.get("continued_changed_chapters"),
+            )?,
             writing_scope: requirement
                 .get("writing_scope")
                 .map(|value| serde_json::from_value(value.clone()))
@@ -250,6 +260,12 @@ pub fn decode_assembly_record(value: &serde_json::Value) -> Option<CurrentPassag
             destination_and_outbound,
         },
         destination_io: DestinationIo::None,
+    })
+}
+
+fn decode_addresses(value: Option<&serde_json::Value>) -> Option<Vec<i64>> {
+    value.map_or(Some(Vec::new()), |value| {
+        serde_json::from_value(value.clone()).ok()
     })
 }
 
