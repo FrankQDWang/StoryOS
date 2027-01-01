@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 
-import { CONTINUATION_CASES, type Snapshot, type WriterInput } from "../support/continuation-cases.ts";
+import { CONTINUATION_CASES, type Snapshot, type WriterInput, textsAfter } from "../support/continuation-cases.ts";
 import { type AttemptRecord, stopReason } from "../support/continuation-record.ts";
 import { ReplayServers, replayAttempt } from "../support/continuation-replay.ts";
 import { drainLeftoverWork } from "../support/http-harness.ts";
@@ -36,16 +36,6 @@ function textAt(snapshot: Snapshot, { position }: AttemptRecord): string {
   return position!.start.offset === position!.end.offset ? text.slice(0, position!.start.offset) : text.slice(position!.start.offset, position!.end.offset);
 }
 
-/** Each text of the manuscript after the resolved caret. A selection gives none. */
-function textsAfter(snapshot: Snapshot, { position }: AttemptRecord): string[] {
-  const { chapter_id: chapterId, start, end } = position!;
-  if (start.offset !== end.offset) return [];
-  const blocks = snapshot.volumes.flatMap(({ chapters }) => chapters)
-    .flatMap(({ chapter_id: id, blocks }) => blocks.map((block) => ({ ...block, here: id === chapterId && block.block_id === start.block_id })));
-  const at = blocks.findIndex(({ here }) => here);
-  return [blocks[at]!.text.slice(start.offset), ...blocks.slice(at + 1).map(({ text }) => text)].filter((text) => text !== "");
-}
-
 test.each(CONTINUATION_CASES)("two replays of $id have the same sources, position, and model input, and no text of the evaluator",
   async ({ id, writer, evaluator }) => {
     const [first, second] = [await replay(id, writer), await replay(id, writer, 2)];
@@ -73,7 +63,7 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     const sent = JSON.stringify(first.run!.requests[0]!.payload);
     const turns = writer.conversation.flatMap(({ author, assistant }) => [author, assistant]);
     assert.deepEqual([writer.request, ...turns].filter((words) => !sent.includes(words)), []);
-    const after = textsAfter(first.snapshot, first);
+    const after = textsAfter(writer);
     assert.deepEqual(after.filter((words) => sent.includes(JSON.stringify(words).slice(1, -1))), []);
     if (id === "insertion_halfway") assert.notDeepEqual(after, []);
   });

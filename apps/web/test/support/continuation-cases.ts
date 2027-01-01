@@ -56,10 +56,24 @@ export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 
-/** The pinned configuration of the cases, with the Tools that a complete passage index adds. */
+const chaptersOf = <Chapter>(volumes: { chapters: Chapter[] }[]) => volumes.flatMap(({ chapters }) => chapters);
+
+/** Each text of the manuscript after the Insertion Point: the caret, or the end of the Chapter for a selection. */
+export function textsAfter({ volumes, position }: WriterInput): string[] {
+  const chapters = chaptersOf(volumes).slice(position.chapter - 1);
+  const blocks = position.kind === "selection" ? [] : chapters[0]!.blocks.slice(position.block - 1)
+    .map((text, index) => index === 0 ? text.slice(position.offset) : text);
+  return [...blocks, ...chapters.slice(1).flatMap((chapter) => chapter.blocks)].filter((text) => text !== "");
+}
+
+/**
+ * The pinned configuration of the cases, with the Tools that a complete passage index adds. With text after the
+ * Insertion Point, a request has no Tool that reads the Memory (#2781).
+ */
 export function pinnedConfiguration(writer: WriterInput): Configuration {
-  const { tools_with_passage_index: indexed, ...configuration } = pinned;
-  return { ...configuration, tools: [...configuration.tools, ...writer.passage_index === "complete" ? indexed : []] };
+  const { tools_with_passage_index: indexed, tools_with_memory: memory, ...configuration } = pinned;
+  return { ...configuration, tools: [...configuration.tools, ...textsAfter(writer).length === 0 ? memory : [],
+    ...writer.passage_index === "complete" ? indexed : []] };
 }
 
 /** What the Server and the store give for the Project of one attempt, before its request. */
@@ -76,8 +90,6 @@ export type Snapshot = {
 
 /** One pinned part that the attempt does not have, or that it has in another form. */
 export type Difference = { part: string; state: "missing" | "different"; expected: unknown; found: unknown };
-
-const chaptersOf = <Chapter>(volumes: { chapters: Chapter[] }[]) => volumes.flatMap(({ chapters }) => chapters);
 
 export type ResolvedPosition = {
   chapter_id: string;
