@@ -3,7 +3,7 @@
 //! Assembly, no Destination Attempt, no Outbound Disclosure Event, and no source capture.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{AUTHOR_RESULT_OPERATIONS, FinishFacts, ToolIntake, ToolOperation, ToolSpec};
+use storyos_core::{AUTHOR_RESULT_FUNCTIONS, FinishAnswerPlace, FinishFacts, ToolIntake, ToolSpec};
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, damaged, resolve};
 
@@ -94,7 +94,12 @@ pub(crate) async fn execute(
         ToolIntake::StartSubrun { .. }
         | ToolIntake::WebSearch { .. }
         | ToolIntake::WebFetch { .. } => Err(damaged("The Host ToolCall is damaged")),
-        ToolIntake::Finish { answer, .. } => finish(client, claim, row, answer.as_deref()).await,
+        ToolIntake::Finish {
+            answer: Some(_), ..
+        } => finish(client, claim, row, FinishAnswerPlace::Argument).await,
+        ToolIntake::Finish { answer: None, .. } => {
+            finish(client, claim, row, FinishAnswerPlace::Text).await
+        }
     }
 }
 
@@ -104,13 +109,19 @@ async fn finish(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     row: &ToolCallRow,
-    answer: Option<&str>,
+    answer: FinishAnswerPlace,
 ) -> Result<(), CompleteAgentRunError> {
+    let position = crate::agent_run_work::load_run_phase(client, claim)
+        .await?
+        .decision_position;
+    // A result from before a steering input does not answer it.
+    let steered = crate::agent_run_steering::last_read_position(client, claim, &position).await?;
     let facts = client
         .query_one(
             "SELECT bool_or(other.decision_id = call.decision_id AND other.state = 'refused'),
                     bool_or(other.decision_id = call.decision_id AND other.work_note IS NOT NULL),
-                    bool_or(other.state = 'settled' AND other.function_name = ANY($4))
+                    bool_or(other.state = 'settled' AND other.function_name = ANY($4)
+                            AND other.decision_position >= $5::text::numeric)
                FROM storyos.tool_calls AS call
                JOIN storyos.tool_calls AS other
                  ON (other.owner_user_id, other.project_id, other.run_id) =
@@ -121,9 +132,8 @@ async fn finish(
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
                 &row.tool_call_id,
-                &AUTHOR_RESULT_OPERATIONS
-                    .map(ToolOperation::function_name)
-                    .as_slice(),
+                &&AUTHOR_RESULT_FUNCTIONS[..],
+                &steered,
             ],
         )
         .await

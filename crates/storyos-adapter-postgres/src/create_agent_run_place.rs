@@ -7,8 +7,7 @@ use storyos_application::{
     CreateAgentRunError, ProjectAssistanceRecord, ProjectCommandError, ProjectScope, RunPlace,
 };
 use storyos_core::{
-    AUTHOR_RESULT_OPERATIONS, AssistanceAdmission, AssistanceAvailability, ConversationAdmission,
-    ToolOperation,
+    AUTHOR_RESULT_FUNCTIONS, AssistanceAdmission, AssistanceAvailability, ConversationAdmission,
 };
 
 use crate::update_project_assistance::read_assistance_record;
@@ -20,7 +19,7 @@ use crate::listed_chapters::WorkingChapters;
 
 /// The admission query of `place_admission`. The parameters are the owner, the Project, the named
 /// Conversation (`NULL` for a new one), the new `run_id`, the named Run (`NULL` for none), and the
-/// names of `AUTHOR_RESULT_OPERATIONS`.
+/// `AUTHOR_RESULT_FUNCTIONS`.
 pub(crate) const PLACE_ADMISSION_SQL: &str = concat!(
     "SELECT $3::text IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM storyos.project_conversations AS conversation
@@ -104,9 +103,7 @@ pub(super) async fn place_admission(
                 &conversation_id,
                 &run_id,
                 &named,
-                &AUTHOR_RESULT_OPERATIONS
-                    .map(ToolOperation::function_name)
-                    .as_slice(),
+                &&AUTHOR_RESULT_FUNCTIONS[..],
             ],
         )
         .await

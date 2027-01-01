@@ -162,7 +162,7 @@ export type RequestSnapshot = {
   readonly exitsLocked: boolean;
   /** True when the rules of the record let a 重新生成 of its shown Run start now. */
   readonly regenerable: boolean;
-  /** True when the rules of the record let 从这里分出新对话 start now, at a turn with a final answer (ADR 0140). */
+  /** True when the rules of the record let 从这里分出新对话 start now, at a turn that `branchable` counts (ADR 0140). */
   readonly branchOpen: boolean;
   /** The last stopped 重新生成 before the next request: its replaced versions, and with the outcome of its key, `admitted`. */
   readonly stopped?: { readonly versions: readonly string[]; readonly admitted?: boolean } | undefined;

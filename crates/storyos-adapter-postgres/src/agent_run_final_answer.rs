@@ -2,7 +2,9 @@
 //! counted, or the text of the `advisory` Decision of a response with no
 //! function call: a text before the last RunStep, or the text of the last RunStep. Each
 //! reader of the final answer reads it from `final_answer_rows` or `counted_finish_rows`, so the
-//! two sources, the selection of one `finish` call, and the blank rule stay in one place.
+//! two sources, the selection of one `finish` call, and the blank rule stay in one place. A later
+//! request and the admission of a branch read `turn_answer_rows`, which also takes the summary of
+//! an accepted result (ADR 0174).
 
 use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectScope};
 
@@ -104,10 +106,11 @@ macro_rules! final_answer_rows {
 pub(crate) use final_answer_rows;
 
 /// The row `(model_attempt_id, text)` of what the assistant gave in the turn of the completed Run
-/// with the alias `$run`: its final answer text, or else the `summary` of its last accepted result
-/// (ADR 0174). A later request sends this text, and a branch can start only after a Run with it. `$operations` is the SQL text array of the names of `AUTHOR_RESULT_OPERATIONS`.
+/// with the alias `$run`: its final answer text, or else the `summary` of its last accepted
+/// result, which can be empty (ADR 0174). A later request sends this text, and a branch can start
+/// only after a Run with it. `$functions` is the SQL text array `AUTHOR_RESULT_FUNCTIONS`.
 macro_rules! turn_answer_rows {
-    ($run:literal, $operations:literal) => {
+    ($run:literal, $functions:literal) => {
         concat!(
             "SELECT given.model_attempt_id, given.text
                FROM (SELECT final.model_attempt_id, final.text, true AS written,
@@ -115,6 +118,7 @@ macro_rules! turn_answer_rows {
                        FROM (",
             $crate::agent_run_final_answer::final_answer_rows!($run),
             ") AS final
+                      WHERE COALESCE(final.text, '') <> ''
                      UNION ALL
                      SELECT accepted.model_attempt_id, accepted.arguments ->> 'summary', false,
                             accepted.decision_position, accepted.call_position
@@ -128,11 +132,11 @@ macro_rules! turn_answer_rows {
             ".run_id)
                         AND accepted.state = 'settled'
                         AND accepted.function_name = ANY(",
-            $operations,
+            $functions,
             ")) AS given
               WHERE ",
             $run,
-            ".status = 'completed' AND COALESCE(given.text, '') <> ''
+            ".status = 'completed'
               ORDER BY given.written DESC, given.step DESC, given.place DESC LIMIT 1"
         )
     };

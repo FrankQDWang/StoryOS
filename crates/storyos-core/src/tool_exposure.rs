@@ -211,7 +211,7 @@ pub struct ToolExposure {
 
 impl ToolOperation {
     /// The function name that the model sees. It names no service.
-    pub fn function_name(self) -> &'static str {
+    pub const fn function_name(self) -> &'static str {
         match self {
             Self::WebSearch => "web_search",
             Self::WebFetch => "web_fetch",

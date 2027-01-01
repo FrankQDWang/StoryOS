@@ -1,7 +1,7 @@
 //! The text of a response as the final answer of a Run of the author (ADR 0174): each row of the
-//! table of issue 2762 in the store. Test prefixes `019`, `01c`, `01d`, `01e`, `01f`, `020`, `02f`,
-//! `039`, `04b`, `04c`, `04d`, `04e`, `04f`, `060`, `065` to `067`, `06a`, `2e7` to `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, and
-//! `4d5` to `4f5`.
+//! table of issue 2762 in the store. Test prefixes `019`, `01c` to `020`, `02f`, `039`, `04b` to
+//! `04f`, `060`, `065` to `067`, `06a`, `06e`, `06f`, `080`, `088`, `089`, `09b`, `09c`, `2e7` to
+//! `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, and `4d5` to `4f5`.
 
 use std::sync::Mutex;
 
@@ -50,6 +50,11 @@ const EDIT: (&str, &str) = (
 const REPLACE: (&str, &str) = (
     "propose_replacement",
     r#"{"summary":"林舟 becomes 林晚.","pairs":[{"text":"林舟","replacement":"林晚","places":null}]}"#,
+);
+/// The same change with an empty summary.
+const EDIT_WITH_NO_SUMMARY: (&str, &str) = (
+    "propose_edit",
+    r#"{"summary":"","changes":[{"block_id":"TARGET","candidate_text":"Rain.","explanation":"Shorter."}]}"#,
 );
 const UNKNOWN: (&str, &str) = ("look_up_notes", "{}");
 
@@ -372,6 +377,72 @@ async fn a_text_before_a_steering_input_is_a_work_note_and_not_the_answer() {
     );
 }
 
+/// Row 13: a result from before a Steering Input that the Run read does not answer that input, so
+/// `finish` with no text does not count. A result from after the input counts.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_result_from_before_a_steering_input_does_not_end_the_run_with_no_text() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let edited = |step: u64| json!([step, "propose_edit", "settled", null, null]);
+    let cases: [(&str, u16, &'static [Response], Value, Value); 2] = [
+        (
+            "06e",
+            0x0800,
+            &[("", &[EDIT]), ("", &[FINISH]), (ANSWER, &[FINISH])],
+            json!(["proposal", ["answer", ANSWER]]),
+            json!([
+                edited(0),
+                [
+                    1,
+                    "finish",
+                    "refused",
+                    "finish_with_no_text",
+                    FINISH_WITH_NO_TEXT_RESULT
+                ],
+                counted(2)
+            ]),
+        ),
+        (
+            "06f",
+            0x0880,
+            &[("", &[PLAN]), ("", &[EDIT, FINISH])],
+            json!(["proposal"]),
+            json!([
+                [0, "update_plan", "settled", null, null],
+                edited(1),
+                counted(1)
+            ]),
+        ),
+    ];
+    for (lead, suffix, responses, results, calls) in cases {
+        let destination = DeploymentDestination::HostFakeToolLoop;
+        let (scope, _, run_id) = queued_run(&store, lead, destination).await;
+        let input = steering(&store, &scope, suffix, &run_id, "Why this one?", None).await;
+        let model = Scripted {
+            responses,
+            requests: Mutex::new(0),
+        };
+        let author = AuthorAt::with_model(
+            model,
+            &store,
+            Moment::DuringRequest(1),
+            AuthorAction::Steer(vec![input]),
+        );
+        settle(&store, &admin, &scope, &run_id, &author)
+            .await
+            .unwrap();
+        let [status, _, shown_results, _, shown_calls] =
+            shown(&store, &admin, &scope, &run_id).await;
+
+        assert_eq!(
+            [status, shown_results, shown_calls],
+            [json!("Completed"), results, calls],
+            "{lead}"
+        );
+    }
+}
+
 /// Row 10: the text of the last RunStep is the answer, and the text of each earlier RunStep stays a
 /// Work Note.
 #[tokio::test]
@@ -467,7 +538,7 @@ async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepte
         [&'static str; 2],
         Value,
     );
-    let cases: [Case; 3] = [
+    let cases: [Case; 4] = [
         (
             &[("", &[REPLACE, FINISH])],
             ["01d", "01e", "060"],
@@ -484,6 +555,13 @@ async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepte
             &[("", &[EDIT, FINISH])],
             ["02f", "039", "066"],
             ["answer", "Shorter."],
+            json!(["Recorded", ["proposal"]]),
+        ),
+        // The page shows the suggestion, so a branch starts there too.
+        (
+            &[("", &[EDIT_WITH_NO_SUMMARY, FINISH])],
+            ["089", "09b", "09c"],
+            ["answer", ""],
             json!(["Recorded", ["proposal"]]),
         ),
     ];

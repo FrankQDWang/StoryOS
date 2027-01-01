@@ -260,9 +260,9 @@ pub use host_fake_profile::{
     SECOND_PROSE_CHANGE_TEXT, requested_execution_capability,
 };
 pub use host_tool::{
-    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, AUTHOR_RESULT_OPERATIONS, FINISH_DOES_NOT_COUNT_RESULT,
-    FINISH_WITH_NO_TEXT_RESULT, FinishFacts, HOST_TOOL_REGISTRATION, HostToolRegistration,
-    host_tool, host_tool_result, host_tool_result_class, settle_finish_call,
+    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, AUTHOR_RESULT_FUNCTIONS, FINISH_DOES_NOT_COUNT_RESULT,
+    FINISH_WITH_NO_TEXT_RESULT, FinishAnswerPlace, FinishFacts, HOST_TOOL_REGISTRATION,
+    HostToolRegistration, host_tool, host_tool_result, host_tool_result_class, settle_finish_call,
 };
 pub use hybrid_search_manuscript::{
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, HybridSearchRefusal, NO_SEARCH_BY_MEANING,

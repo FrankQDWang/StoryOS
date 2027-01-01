@@ -133,35 +133,48 @@ pub struct FinishFacts {
     pub refused_beside: bool,
     /// The response has a text that is not blank.
     pub text_beside: bool,
-    /// StoryOS accepted a call of the Run of one of `AUTHOR_RESULT_OPERATIONS`.
+    /// StoryOS accepted a call of one of `AUTHOR_RESULT_FUNCTIONS` in a RunStep of the Run at or
+    /// after the last one that read a Steering Input.
     pub author_result: bool,
 }
 
-/// The operations whose result the author sees after an accepted call, so that the Run can end with
+/// The functions whose result the author sees after an accepted call, so that the Run can end with
 /// no answer text (ADR 0174).
-pub const AUTHOR_RESULT_OPERATIONS: [ToolOperation; 3] = [
-    ToolOperation::ProposeEdit,
-    ToolOperation::ProposeReplacement,
-    ToolOperation::SubmitResearch,
+pub const AUTHOR_RESULT_FUNCTIONS: [&str; 3] = [
+    ToolOperation::ProposeEdit.function_name(),
+    ToolOperation::ProposeReplacement.function_name(),
+    ToolOperation::SubmitResearch.function_name(),
 ];
 
+/// The place where a Run gives its final answer with a `finish` call (ADR 0174).
+#[derive(Clone, Copy, Debug)]
+pub enum FinishAnswerPlace {
+    /// The argument `answer`, in a Subrun.
+    Argument,
+    /// The text beside the call, in a Run of the author.
+    Text,
+}
+
 /// The resolution of one valid `finish` call: its state, its refusal label, and its result, which is
-/// empty when the call counts. `answer` is the argument of a Subrun. A Run of the author has none,
-/// because the text beside the call is its answer (ADR 0174).
+/// empty when the call counts.
 pub fn settle_finish_call(
-    answer: Option<&str>,
+    answer: FinishAnswerPlace,
     facts: FinishFacts,
 ) -> (ToolCallState, Option<&'static str>, ToolResultText) {
     let settled = |text| (ToolCallState::Settled, None, host_tool_result(text));
     match answer {
-        Some(_) if facts.refused_beside => settled(FINISH_DOES_NOT_COUNT_RESULT),
-        None if facts.refused_beside => settled(AUTHOR_FINISH_DOES_NOT_COUNT_RESULT),
-        None if !facts.text_beside && !facts.author_result => (
+        FinishAnswerPlace::Argument if facts.refused_beside => {
+            settled(FINISH_DOES_NOT_COUNT_RESULT)
+        }
+        FinishAnswerPlace::Text if facts.refused_beside => {
+            settled(AUTHOR_FINISH_DOES_NOT_COUNT_RESULT)
+        }
+        FinishAnswerPlace::Text if !facts.text_beside && !facts.author_result => (
             ToolCallState::Refused,
             Some("finish_with_no_text"),
             host_tool_result(FINISH_WITH_NO_TEXT_RESULT),
         ),
-        Some(_) | None => settled(""),
+        FinishAnswerPlace::Argument | FinishAnswerPlace::Text => settled(""),
     }
 }
 

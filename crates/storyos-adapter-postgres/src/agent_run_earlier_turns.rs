@@ -3,8 +3,8 @@
 
 use storyos_application::{CreateAgentRunError, ProjectScope, RunPlace};
 use storyos_core::{
-    AUTHOR_RESULT_OPERATIONS, AgentRunStatus, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
-    EarlierTurnSource, EndedRunFacts, NoAnswer, ToolOperation,
+    AUTHOR_RESULT_FUNCTIONS, AgentRunStatus, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
+    EarlierTurnSource, EndedRunFacts, NoAnswer,
 };
 
 use super::{agent_run_database_error, agent_run_parse_error};
@@ -93,10 +93,9 @@ pub(crate) enum TurnsBefore<'a> {
 }
 
 /// The turn of each earlier Run on the path that ends at `before` (ADR 0137) that a later request
-/// sends, oldest first: the messages of the author, and the final answer text or the reason for
-/// none. After a compaction of the Run is installed, the summary is in the place of the earlier
-/// turns, so there is none. A turn with no answer text has the summary of its last accepted suggestion
-/// or research result as its answer (ADR 0170, ADR 0174).
+/// sends, oldest first: the messages of the author, and the answer (`turn_answer_rows`) or the
+/// reason for none. After a compaction of the Run is installed, the summary is in the place of the
+/// earlier turns, so there is none.
 pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -163,9 +162,7 @@ pub(crate) async fn read(
                 &conversation_id,
                 &kind,
                 &named,
-                &AUTHOR_RESULT_OPERATIONS
-                    .map(ToolOperation::function_name)
-                    .as_slice(),
+                &&AUTHOR_RESULT_FUNCTIONS[..],
             ],
         )
         .await
