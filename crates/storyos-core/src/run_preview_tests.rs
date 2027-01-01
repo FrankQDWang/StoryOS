@@ -301,34 +301,35 @@ fn items_with_no_text_give_no_preview() {
     );
 }
 
-/// Issue 2524: the answer of the attempt is in the Run Preview until the Decision of the same Run
-/// read is the `advisory` of the attempt. A Decision of an earlier attempt does not give it. Issue
-/// 2752, row 7: with a stored Decision and no function call, the text is the answer and no Work
-/// Note, also when the read gives the Decision of an earlier Proposal.
+/// Issue 2752, row 7: with a stored Decision and no function call, the text is the answer and no Work
+/// Note. With a stored call, the Run Timeline gives the text.
 #[test]
-fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
-    let edit = call(
-        "propose_edit",
-        r#"{"changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
-    );
+fn a_text_with_a_stored_decision_and_no_call_is_the_answer() {
     let stored = ["call_propose_edit".to_owned()];
     let of = |items: &[NativeStreamItem], decision| {
         RunPreview::of_attempt(items, RunStepLimit::Open, &stored, &[], decision)
     };
-    let read = [message("Rain"), call("read_chapter", "")];
+    let edit = [
+        message("Rain"),
+        call(
+            "propose_edit",
+            r#"{"changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
+        ),
+    ];
 
     assert_eq!(
         [
             of(&[message("Rain")], AttemptDecision::Absent),
-            of(&[message("Rain")], AttemptDecision::NotShown),
-            of(&[message("Rain")], AttemptDecision::Shown),
-            of(&read, AttemptDecision::NotShown),
-            of(std::slice::from_ref(&edit), AttemptDecision::Shown),
+            of(&[message("Rain")], AttemptDecision::Stored),
+            of(
+                &[message("Rain"), call("read_chapter", "")],
+                AttemptDecision::Stored
+            ),
+            of(&edit, AttemptDecision::Stored),
         ],
         [
             with_note("Rain", preview(None, None)),
             preview(Some("Rain"), None),
-            None,
             with_note("Rain", preview(None, None)),
             preview(None, Some(&["Rain."])),
         ]

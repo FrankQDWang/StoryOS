@@ -330,7 +330,7 @@ const LOCATION = { chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authori
   outcome: { kind: "opened" as const, proposal_id: PROPOSAL, operation_id: "018f0000-0000-7001-8000-000000023413",
     revision_id: "018f0000-0000-7001-8000-000000023414", validation_receipt_id: "018f0000-0000-7001-8000-000000023415" } };
 const SUGGESTION: Partial<GetAgentRunResponse> = {
-  results: [{ kind: "proposal", decision_id: DECISION, proposal_id: PROPOSAL, locations: [LOCATION] }],
+  results: [{ kind: "proposal", tool_call_id: "call", decision_id: DECISION, proposal_id: PROPOSAL, locations: [LOCATION] }],
   decision: { kind: "prose_change", decision_id: DECISION, selected: true, text: "", producer_input: "[]",
     locations: [LOCATION], continuation: { kind: "absent" }, authoritative: false,
     opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };

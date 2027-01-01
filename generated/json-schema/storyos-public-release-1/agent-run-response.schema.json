@@ -195,7 +195,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The Proposal that one `propose_edit` call opened, revised, or grew, with its locations.",
+          "description": "The Proposal that one `propose_edit` call opened, revised, or grew, with its locations.\n`tool_call_id` is its call in the Run Timeline.",
           "properties": {
             "decision_id": {
               "type": "string"
@@ -212,11 +212,15 @@
             },
             "proposal_id": {
               "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
             "decision_id",
+            "tool_call_id",
             "proposal_id",
             "locations"
           ],
@@ -235,11 +239,15 @@
             },
             "research_artifact_id": {
               "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
             "decision_id",
+            "tool_call_id",
             "research_artifact_id"
           ],
           "type": "object"
@@ -2420,6 +2428,28 @@
           "required": [
             "kind",
             "tool_call_id",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Kept Text of one Model Attempt (ADR 0176): a text for the author that is not the final\nanswer, because a steering input, a cancellation, or an error came.",
+          "properties": {
+            "kind": {
+              "const": "kept_text",
+              "type": "string"
+            },
+            "model_attempt_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "model_attempt_id",
             "text"
           ],
           "type": "object"

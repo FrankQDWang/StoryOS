@@ -17,7 +17,8 @@ pub const EARLIER_TURNS_TOKEN_LIMIT: u64 = 100_000;
 pub enum EarlierMessageKind {
     /// The author message of the Run or a steering input that a RunStep of the Run read.
     Author,
-    /// The final answer text of the Run, or the `summary` of its last accepted result (ADR 0174).
+    /// The final answer text of the Run, or the `summary` of its last accepted result (ADR 0174), or
+    /// for a Run with none of the two the text that its end cut (ADR 0176).
     Answer,
 }
 
@@ -57,7 +58,7 @@ impl EndedRunFacts<'_> {
     }
 }
 
-/// Why an earlier turn has no answer.
+/// Why an earlier turn has no complete answer.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NoAnswer {
@@ -80,17 +81,9 @@ impl NoAnswer {
             | AgentRunStatus::Refused => Self::NotReceived,
         }
     }
-
-    /// The Host sentence that takes the place of the answer.
-    pub fn sentence(self) -> &'static str {
-        match self {
-            Self::Stopped => "The author stopped the work on this turn before you gave an answer.",
-            Self::NotReceived => "StoryOS received no answer from you for this turn.",
-        }
-    }
 }
 
-/// An earlier turn with no answer.
+/// An earlier turn with no complete answer.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnansweredTurn {
@@ -120,8 +113,29 @@ pub struct EarlierTurnMessage {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EarlierTurn {
     pub messages: Vec<EarlierTurnMessage>,
-    /// Why the turn has no answer, or `None` when it has one.
+    /// Why the turn has no complete answer, or `None` when it has one.
     pub no_answer: Option<NoAnswer>,
+}
+
+impl EarlierTurn {
+    /// The Host sentence after the messages of a turn with no complete answer: it takes the place of
+    /// the answer, or it says that the text of the assistant before it is not complete.
+    pub fn host_sentence(&self) -> Option<&'static str> {
+        let cut = (self.messages.last())
+            .is_some_and(|message| message.source.message_kind == EarlierMessageKind::Answer);
+        self.no_answer.map(|reason| match (reason, cut) {
+            (NoAnswer::Stopped, false) => {
+                "The author stopped the work on this turn before you gave an answer."
+            }
+            (NoAnswer::NotReceived, false) => "StoryOS received no answer from you for this turn.",
+            (NoAnswer::Stopped, true) => {
+                "The author stopped the work on this turn before your answer was complete."
+            }
+            (NoAnswer::NotReceived, true) => {
+                "StoryOS did not receive your complete answer for this turn."
+            }
+        })
+    }
 }
 
 /// The earlier turns of one request, oldest first.

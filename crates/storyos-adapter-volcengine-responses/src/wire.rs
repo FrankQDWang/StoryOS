@@ -366,14 +366,14 @@ Earlier author messages, in the exact words of the author, from before the summa
 /// The heading of the section of the earlier turns of the Conversation (ADR 0102).
 pub(crate) const EARLIER_TURNS_LABEL: &str = "\
 Earlier turns of this conversation, oldest first. Each turn has the exact words of the author and \
-your final answer, or a sentence of StoryOS when you gave no answer. The Tool calls and the Tool \
-results of those turns are not here";
+your final answer, or a sentence of StoryOS when you gave no complete answer. The Tool calls and \
+the Tool results of those turns are not here";
 
 /// The line of the section of the earlier turns when the limit left out older turns (ADR 0102).
 pub(crate) const OLDER_TURNS_LEFT_OUT_LINE: &str = "Older turns are left out.";
 
 /// The section of the earlier turns: each turn with its number, oldest first, and each message
-/// with the line of its speaker, and the Host sentence of a turn with no answer (ADR 0102).
+/// with the line of its speaker, and the Host sentence of a turn with no complete answer (ADR 0102, ADR 0176).
 fn earlier_turns_section(earlier: &storyos_core::EarlierTurns) -> String {
     let turns = (earlier.turns.iter().enumerate())
         .map(|(index, turn)| {
@@ -386,8 +386,8 @@ fn earlier_turns_section(earlier: &storyos_core::EarlierTurns) -> String {
                     format!("{speaker}:\n{}", message.text)
                 })
                 .chain(
-                    turn.no_answer
-                        .map(|reason| format!("StoryOS:\n{}", reason.sentence())),
+                    turn.host_sentence()
+                        .map(|sentence| format!("StoryOS:\n{sentence}")),
                 )
                 .collect::<Vec<_>>()
                 .join("\n\n");

@@ -29,7 +29,7 @@ pub(super) const FULL: &str = "Submit the complete current request. Repeat the f
 /// For each decision request and each rejected create of the Run in the order of its creation: its
 /// role, its position, whether it sent a prior response reference, and the earlier turns that it
 /// sent.
-pub(super) async fn sent(admin: &Client, run_id: &str) -> Value {
+pub(crate) async fn sent(admin: &Client, run_id: &str) -> Value {
     json_of(
         admin,
         "SELECT jsonb_agg(jsonb_build_array(attempt_role, decision_position,
@@ -95,12 +95,12 @@ async fn input_digest(admin: &Client, run_id: &str) -> String {
 }
 
 /// The earlier turns of the fake wire: each turn as its messages of kind and text.
-pub(super) fn turns(turns: &[&[(&str, &str)]]) -> Value {
+pub(crate) fn turns(turns: &[&[(&str, &str)]]) -> Value {
     json!({"older_turns_left_out": false, "turns": turns})
 }
 
 /// Admits and completes one Run with `message` in the Conversation of the Project of `first`.
-pub(super) async fn next_run(
+pub(crate) async fn next_run(
     store: &PostgresProjectReader,
     admin: &Client,
     (scope, chapter_id): (&ProjectScope, &str),

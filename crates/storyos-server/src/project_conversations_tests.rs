@@ -47,6 +47,7 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             results: vec![
                 AgentRunResultInspect::Proposal {
                     decision_id: DECISION.to_owned(),
+                    tool_call_id: TOOL_CALL.to_owned(),
                     proposal_id: PROPOSAL.to_owned(),
                     locations: Vec::new(),
                 },

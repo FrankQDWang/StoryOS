@@ -20,13 +20,13 @@ macro_rules! blank_answer_pattern {
 }
 pub(crate) use blank_answer_pattern;
 
-/// The row `(model_attempt_id, decision_id, answer, answer_is_text, arguments, decision_position,
+/// The row `(model_attempt_id, decision_id, answer, arguments, decision_position,
 /// call_position)` of the `finish` call that counted in the active RunStep of the Run with the
 /// alias `$run`. A `finish` call counts when it settled and no other call of its response was
 /// refused (ADR 0111). When a response has more than one `finish` call, only the first in item
 /// order can count, so each reader gets the same answer. The answer is the argument `answer`, or
 /// for a call with no such argument the text that the first call of its response keeps (ADR 0174).
-/// Then `answer_is_text` is true, and that text is no Work Note. The answer can be blank.
+/// The answer can be blank.
 macro_rules! counted_finish_rows {
     ($run:literal) => {
         concat!(
@@ -38,7 +38,6 @@ macro_rules! counted_finish_rows {
                                      (finish.owner_user_id, finish.project_id,
                                       finish.model_attempt_id, 0)),
                              '') AS answer,
-                    NOT finish.arguments ? 'answer' AS answer_is_text,
                     finish.arguments,
                     finish.decision_position, finish.call_position
                FROM storyos.tool_calls AS finish
@@ -184,8 +183,8 @@ pub(crate) async fn finish_counted(
     Ok(storyos_core::finish_counts(&calls))
 }
 
-/// The row `(decision_id, answer, blank, decision_position, call_position, used, answer_is_text)` of
-/// the `finish` call that counted in the active RunStep of the completed Run `run_id`. `used` is the
+/// The row `(decision_id, answer, blank, decision_position, call_position, used)` of the
+/// `finish` call that counted in the active RunStep of the completed Run `run_id`. `used` is the
 /// JSON list of its checked Memory uses (ADR 0131).
 pub(crate) async fn counted_answer(
     client: &crate::statement_cache::Client,
@@ -200,7 +199,7 @@ pub(crate) async fn counted_answer(
                 blank_answer_pattern!(),
                 ", counted.decision_position::bigint, counted.call_position, (",
                 crate::agent_run_memory_uses::memory_use_rows!("run", "counted"),
-                "), counted.answer_is_text
+                ")
                    FROM storyos.agent_runs AS run
                   CROSS JOIN LATERAL (",
                 counted_finish_rows!("run"),

@@ -52,7 +52,9 @@ fn ids(items: &[RunTimelineItem]) -> Vec<&str> {
             RunTimelineItem::ToolUse { tool_call_id, .. } => tool_call_id.as_str(),
             RunTimelineItem::SteeringInput(input) => input.steering_input_id.as_str(),
             RunTimelineItem::Subrun(entry) => entry.subrun_id.as_str(),
-            RunTimelineItem::WorkNote { text, .. } => text.as_str(),
+            RunTimelineItem::WorkNote { text, .. } | RunTimelineItem::KeptText { text, .. } => {
+                text.as_str()
+            }
         })
         .collect()
 }
@@ -60,6 +62,7 @@ fn ids(items: &[RunTimelineItem]) -> Vec<&str> {
 #[test]
 fn two_calls_of_one_run_step_keep_the_order_of_their_call_positions() {
     let timeline = run_timeline(
+        &[],
         &[],
         &[read("read-1", 0, 1), read("read-0", 1, 0)],
         &[subrun("subrun-0", 0, 0)],
@@ -73,6 +76,7 @@ fn two_calls_of_one_run_step_keep_the_order_of_their_call_positions() {
 fn inputs_that_no_run_step_read_come_last_in_the_order_of_their_positions() {
     let timeline = run_timeline(
         &[],
+        &[],
         &[read("read", 0, 0)],
         &[],
         &[input("input-3", 3, false), input("input-2", 2, false)],
@@ -85,6 +89,7 @@ fn inputs_that_no_run_step_read_come_last_in_the_order_of_their_positions() {
 fn an_input_comes_before_the_calls_of_the_run_step_that_read_it() {
     let timeline = run_timeline(
         &[],
+        &[],
         &[read("read-0", 0, 0), read("read-1", 1, 0)],
         &[],
         &[input("input", 1, true)],
@@ -96,6 +101,7 @@ fn an_input_comes_before_the_calls_of_the_run_step_that_read_it() {
 #[test]
 fn an_input_that_a_run_step_with_no_tool_use_read_comes_after_the_earlier_calls() {
     let timeline = run_timeline(
+        &[],
         &[],
         &[read("read", 0, 0)],
         &[],
@@ -118,6 +124,7 @@ fn the_work_note_of_a_call_comes_before_the_item_of_the_call() {
             note("note-0", 0, 1),
             note("note-plan", 1, 0),
         ],
+        &[],
         &[
             read("read-1", 0, 1),
             read("read-0", 0, 0),
@@ -139,5 +146,26 @@ fn the_work_note_of_a_call_comes_before_the_item_of_the_call() {
             "note-2",
             "read-2"
         ]
+    );
+}
+
+#[test]
+fn a_kept_text_comes_before_the_input_that_the_next_run_step_read() {
+    let kept = |text: &str, decision_position| PlacedKeptText {
+        decision_position,
+        model_attempt_id: format!("attempt-{text}"),
+        text: text.to_owned(),
+    };
+    let timeline = run_timeline(
+        &[],
+        &[kept("kept-2", 2), kept("kept-1", 1)],
+        &[read("read-0", 0, 0), read("plan-1", 1, 0)],
+        &[],
+        &[input("input", 2, true), input("unread", 3, false)],
+    );
+
+    assert_eq!(
+        ids(&timeline),
+        ["read-0", "kept-1", "plan-1", "input", "kept-2", "unread"]
     );
 }

@@ -2,8 +2,7 @@
 //! prefixes `35b` to `35f`, and `e8f`.
 
 use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunRecord, NoContractFaults,
-    RunTimelineItem, complete_agent_run,
+    AgentRunReadSelection, AgentRunRecord, NoContractFaults, RunTimelineItem, complete_agent_run,
 };
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{AgentRunStatus, NativeStreamItem};
@@ -21,20 +20,28 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run};
 use crate::shared_tests::run_timeline_items::tool_uses;
 
-/// The Work Notes of the Run Timeline of `run`.
-fn stored_notes(run: &AgentRunRecord) -> Vec<String> {
-    (run.timeline.iter().flatten())
-        .filter_map(|item| match item {
-            RunTimelineItem::WorkNote { text, .. } => Some(text.clone()),
+/// The Work Notes and the Kept Texts of the Run Timeline of `run`.
+fn stored_texts(run: &AgentRunRecord) -> [Vec<String>; 2] {
+    let texts = |of: fn(&RunTimelineItem) -> Option<&String>| {
+        let items = run.timeline.iter().flatten();
+        items.filter_map(of).cloned().collect()
+    };
+    [
+        texts(|item| match item {
+            RunTimelineItem::WorkNote { text, .. } => Some(text),
             _ => None,
-        })
-        .collect()
+        }),
+        texts(|item| match item {
+            RunTimelineItem::KeptText { text, .. } => Some(text),
+            _ => None,
+        }),
+    ]
 }
 
 /// Issue 2752, rows 1 to 3 and 9: the text beside a call, also beside `finish`, is the started Work
 /// Note of the Run Preview. The read after the store of the call gives the same text in the Run
-/// Timeline, and not in the Run Preview. When the Run settles at the `finish` call, the same read
-/// has the text as its answer and no Work Note (ADR 0174).
+/// Timeline, and not in the Run Preview: a Work Note, or beside `finish` a Kept Text (ADR 0176). When
+/// the Run settles at the `finish` call, the same read has the text only as its answer (ADR 0174).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_started_work_note_goes_to_the_run_timeline_with_its_stored_call() {
@@ -50,10 +57,15 @@ async fn the_started_work_note_goes_to_the_run_timeline_with_its_stored_call() {
         let items = vec![text_item(note), call];
         let (of_run, settled) =
             reads_between_the_store_and_the_settlement(lead, false, items).await;
-        reads.push((of_run.map(|run| (texts(&run), stored_notes(&run))), settled));
+        reads.push((of_run.map(|run| (texts(&run), stored_texts(&run))), settled));
     }
     let expected = |ends: bool| {
         let note = || vec![note.to_owned()];
+        let none = || [Vec::new(), Vec::new()];
+        let stored = || match ends {
+            true => [Vec::new(), note()],
+            false => [note(), Vec::new()],
+        };
         let claimed = |decision, started, stored| {
             let shown = (AgentRunStatus::Claimed, decision, None, None, started);
             (shown, stored)
@@ -66,12 +78,12 @@ async fn the_started_work_note_goes_to_the_run_timeline_with_its_stored_call() {
             None,
         );
         let reads = [
-            claimed("absent", Some(note()), Vec::new()),
-            claimed("tool_request", None, note()),
+            claimed("absent", Some(note()), none()),
+            claimed("tool_request", None, stored()),
             match ends {
-                true => (answer, Vec::new()),
+                true => (answer, none()),
                 // The next RunStep has no Decision yet.
-                false => claimed("absent", None, note()),
+                false => claimed("absent", None, stored()),
             },
         ];
         (reads, ends)
@@ -118,20 +130,19 @@ async fn the_text_beside_a_refused_call_stays_a_work_note() {
             .await)
             .unwrap()
             .get(0);
-        reads.push((state, stored_notes(&run), tool_uses(&run.timeline.unwrap())));
+        reads.push((state, stored_texts(&run), tool_uses(&run.timeline.unwrap())));
     }
 
     let expected = (
         "refused".to_owned(),
-        vec!["Looking it up.".to_owned()],
+        [vec!["Looking it up.".to_owned()], Vec::new()],
         Vec::new(),
     );
     assert_eq!(reads, [expected.clone(), expected]);
 }
 
-/// Issue 2752, row 7, after a Proposal: the Decision of the read stays the `prose_change` of the
-/// Proposal, so the Run Preview gives the complete text with no call. It is the answer from the
-/// commit of its Decision, and no Work Note.
+/// Issue 2752, row 7, after a Proposal: the Run Preview gives the complete text with no call. It is the
+/// answer from the commit of its Decision, and no Work Note.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_text_with_no_call_after_a_proposal_is_the_answer_from_its_decision() {
@@ -187,7 +198,7 @@ async fn the_text_of_the_last_run_step_is_the_answer_of_the_run_preview() {
 
     assert_eq!(served.await.unwrap().len(), last + 1);
     assert_eq!(
-        super::inspect(loaded, &AgentRunDecisionInspect::Absent),
+        super::inspect(loaded),
         Some(RunPreviewInspect {
             answer_text: Some(answer.to_owned()),
             change_texts: None,

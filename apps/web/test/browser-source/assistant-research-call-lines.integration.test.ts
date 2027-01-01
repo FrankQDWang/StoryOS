@@ -30,7 +30,7 @@ const changeLocation: ProseChangeLocationInspect = { chapter_id: CHAPTER, manusc
   candidate_text: "The tide rose at ten.", explanation: "Keep the narrator voice.", current: null,
   outcome: { kind: "opened", proposal_id: PROPOSAL, operation_id: id(0xc99), revision_id: id(0xc9a),
     validation_receipt_id: id(0xc9b) } };
-const proposal: AgentRunResultInspect = { kind: "proposal", decision_id: id(0xc9c), proposal_id: PROPOSAL, locations: [changeLocation] };
+const proposal: AgentRunResultInspect = { kind: "proposal", tool_call_id: "call", decision_id: id(0xc9c), proposal_id: PROPOSAL, locations: [changeLocation] };
 const answer: AgentRunResultInspect = { kind: "answer", decision_id: DECISION, text: ANSWER };
 const memory: AgentRunResultInspect = { kind: "memory_write", decision_id: DECISION, action: "create", memory_entry_id: id(0xd61),
   entry_type: "foreshadowing", title: "铜铃", current: true };
@@ -74,8 +74,8 @@ function runOf(runId: string, { status, decision, results = [] }: State, unknown
     unknown_create_successor: { kind: "absent" },
     decision: last.kind === "research_synthesis" ? { ...last, ...artifact } : last,
     results: results.map((result): AgentRunResultInspect => typeof result !== "string" ? result
-      : result === "artifact" ? { kind: "research_artifact", decision_id: DECISION, ...artifact }
-      : { kind: "research_artifact", decision_id: id(0xc9e), research_artifact_id: artifactOf(runId, true) }) };
+      : result === "artifact" ? { kind: "research_artifact", tool_call_id: "call", decision_id: DECISION, ...artifact }
+      : { kind: "research_artifact", tool_call_id: "call", decision_id: id(0xc9e), research_artifact_id: artifactOf(runId, true) }) };
 }
 
 /** Opens the workspace with the Run and the history Run of `state`. Each row has its own Runs, because the page keeps

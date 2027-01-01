@@ -5,13 +5,13 @@ use serde_json::Value;
 
 use crate::{
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LOAD_SKILL_TOOL_SPEC, PROPOSE_EDIT_TOOL_SPEC,
-    READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC,
-    SEARCH_MEMORY_TOOL_SPEC, SUBMIT_RESEARCH_TOOL_SPEC, ToolCallState, ToolIntake,
-    WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC,
+    PROPOSE_REPLACEMENT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC,
+    SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC, SUBMIT_RESEARCH_TOOL_SPEC, ToolCallState,
+    ToolIntake, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC,
 };
 
 /// The ToolSpec revisions of the calls that can give a Tool Use.
-pub const TOOL_USE_REVISIONS: [&str; 10] = [
+pub const TOOL_USE_REVISIONS: [&str; 11] = [
     READ_CHAPTER_TOOL_SPEC.revision,
     SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
@@ -21,6 +21,7 @@ pub const TOOL_USE_REVISIONS: [&str; 10] = [
     WEB_SEARCH_TOOL_SPEC.revision,
     WEB_FETCH_TOOL_SPEC.revision,
     PROPOSE_EDIT_TOOL_SPEC.revision,
+    PROPOSE_REPLACEMENT_TOOL_SPEC.revision,
     SUBMIT_RESEARCH_TOOL_SPEC.revision,
 ];
 
@@ -79,7 +80,7 @@ pub enum ToolUse {
         state: ToolUseState,
         urls: Vec<String>,
     },
-    /// A `propose_edit` call. It is done only when it opened or revised a Proposal.
+    /// A `propose_edit` or `propose_replacement` call. It is done only when its suggestion exists.
     ChangeProposal {
         state: ToolUseState,
     },
@@ -146,6 +147,7 @@ pub fn result_part(revision: &str) -> ResultPart {
 pub fn reads_arguments(revision: &str) -> bool {
     ![
         PROPOSE_EDIT_TOOL_SPEC.revision,
+        PROPOSE_REPLACEMENT_TOOL_SPEC.revision,
         SUBMIT_RESEARCH_TOOL_SPEC.revision,
     ]
     .contains(&revision)
@@ -165,7 +167,13 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
         | ToolCallState::AwaitingApproval => return None,
     };
     match call.tool_spec_revision {
-        revision if revision == PROPOSE_EDIT_TOOL_SPEC.revision => {
+        revision
+            if [
+                PROPOSE_EDIT_TOOL_SPEC.revision,
+                PROPOSE_REPLACEMENT_TOOL_SPEC.revision,
+            ]
+            .contains(&revision) =>
+        {
             return Some(ToolUse::ChangeProposal { state });
         }
         revision if revision == SUBMIT_RESEARCH_TOOL_SPEC.revision => {

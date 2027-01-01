@@ -1,10 +1,8 @@
 //! The Run and Conversation reads share one ordered list of ToolCalls per Run for
-//! Tool Uses, Skill Uses, the plan, the Work Notes, and the research calls with an unknown
-//! outcome (ADRs 0119, 0089, 0103, 0172, and 0086).
+//! Tool Uses, Skill Uses, the plan, and the research calls with an unknown outcome (ADRs 0119, 0089,
+//! 0103, and 0086).
 
-use storyos_application::{
-    CallPlace, CreateAgentRunError, PlacedToolUse, PlacedWorkNote, ProjectScope,
-};
+use storyos_application::{CallPlace, CreateAgentRunError, PlacedToolUse, ProjectScope};
 use storyos_contracts::UnknownResearchCallInspect;
 use storyos_core::{
     ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolAttemptSettlement, ToolCallClass,
@@ -40,22 +38,6 @@ pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<PlacedToolUse> {
                 },
                 tool_call_id: call.tool_call_id.clone(),
                 tool_use: storyos_core::tool_use(&manuscript_call)?,
-            })
-        })
-        .collect()
-}
-
-/// The Work Note of each call of `stored` that has one, with the place of the call (ADR 0172).
-pub(crate) fn work_notes(stored: &[StoredCall]) -> Vec<PlacedWorkNote> {
-    (stored.iter())
-        .filter_map(|call| {
-            Some(PlacedWorkNote {
-                place: CallPlace {
-                    decision_position: call.decision_position,
-                    call_position: call.call_position,
-                },
-                tool_call_id: call.tool_call_id.clone(),
-                text: call.work_note.clone()?,
             })
         })
         .collect()
@@ -135,8 +117,6 @@ pub(crate) struct StoredCall {
     pub(crate) result_text: Option<String>,
     /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
     pub(crate) memory_entry_id: Option<String>,
-    /// The text of the response, at its first call: a Work Note (ADR 0172), or the final answer.
-    pub(crate) work_note: Option<String>,
     /// The search results of a settled `web_search` call, from its Source Snapshots.
     pub(crate) web_sources: Vec<storyos_core::WebSource>,
 }
@@ -160,11 +140,9 @@ impl StoredCall {
     }
 }
 
-/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, and each call
-/// with a Work Note, in the order of their RunSteps and calls. Only a call of a Run of the author
-/// has a Work Note (ADR 0172), so a Subrun gets only the calls of `revisions`. Each result is only
-/// its part that the rules read, and only a dispatched, settled, or unknown call of `revisions`
-/// whose arguments a rule reads has its arguments.
+/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, in the order of
+/// their RunSteps and calls. Each result is only its part that the rules read, and only a
+/// dispatched, settled, or unknown call whose arguments a rule reads has its arguments.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -189,7 +167,7 @@ pub(crate) async fn stored_calls(
                          WHEN call.tool_spec_revision = ANY($6::text[])
                          THEN substring(call.result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
                     call.decision_position::text AS run_step, call.call_position::text AS place,
-                    read.memory_entry_id::text, call.tool_call_id::text, call.work_note,
+                    read.memory_entry_id::text, call.tool_call_id::text,
                     CASE WHEN call.tool_spec_revision = $7 THEN
                       (SELECT jsonb_agg(jsonb_build_array(source.locator, source.title)
                                         ORDER BY source.entry_position)
@@ -207,8 +185,7 @@ pub(crate) async fn stored_calls(
                     (call.owner_user_id, call.project_id, call.tool_call_id)
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
                 AND call.run_id = $3::text::uuid
-                AND (call.tool_spec_revision = ANY($4::text[])
-                     OR call.work_note IS NOT NULL)
+                AND call.tool_spec_revision = ANY($4::text[])
               ORDER BY call.decision_position, call.call_position",
             &[
                 &scope.owner_user_id.as_ref(),
@@ -245,11 +222,10 @@ pub(crate) async fn stored_calls(
                 .unwrap_or_default(),
             result_text: row.get(/*idx*/ 3),
             memory_entry_id: row.get(/*idx*/ 6),
-            work_note: row.get(/*idx*/ 8),
-            web_sources: web_sources(row.get(/*idx*/ 9))?,
-            decision_id: row.get(/*idx*/ 10),
-            settlement: row.get(/*idx*/ 11),
-            late_settlement: row.get(/*idx*/ 12),
+            web_sources: web_sources(row.get(/*idx*/ 8))?,
+            decision_id: row.get(/*idx*/ 9),
+            settlement: row.get(/*idx*/ 10),
+            late_settlement: row.get(/*idx*/ 11),
         });
     }
     Ok(stored)

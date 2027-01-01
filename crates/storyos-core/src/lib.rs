@@ -38,6 +38,7 @@ mod hybrid_search_manuscript;
 mod input_estimate;
 mod instruction_binding;
 mod intent_pass;
+mod kept_text;
 mod load_skill;
 mod manuscript_payload;
 mod memory_capture;
@@ -924,6 +925,7 @@ pub use propose_edit::{
 };
 pub use propose_edit_result::{LocationRefusal, opened_proposal_result};
 mod run_preview;
+pub use kept_text::{RUN_CANCELLED_REFUSAL, TextCall, text_is_for_author};
 pub use run_preview::{AttemptDecision, RunPreview};
 pub use work_note::stored_work_note;
 mod selection_reference;
