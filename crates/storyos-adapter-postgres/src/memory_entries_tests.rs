@@ -24,7 +24,7 @@ async fn the_runtime_role_cannot_change_a_version_and_each_project_reads_only_it
     let versions = [(1, 1, 1, "current", "other", "渡口", "旧渡口。")];
     write_versions(&admin, &second, &versions).await;
     let index = async |scope: &ProjectScope| {
-        let entries = crate::memory_entries::read_memory_index(
+        let entries = crate::memory_index::read_memory_index(
             &admin,
             scope,
             1,

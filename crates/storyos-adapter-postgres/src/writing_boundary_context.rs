@@ -118,7 +118,7 @@ pub(crate) async fn assemble(
         false => storyos_core::assemble_current_passage_context(&source),
     };
     if let Some(Resolution { admitted, removals }) = resolved {
-        let texts = selection_references::candidate_texts(&selection_references::shown(
+        let texts = selection_references::candidate_texts(&storyos_core::shown_references(
             &admitted, &limited,
         ));
         record = storyos_core::assemble_selection_references(

@@ -1,7 +1,7 @@
 //! The requests of a Run at a Writing Boundary, in the body that the real route builds. Test prefix leads
 //! `600`, `605`, `606`, `607`, `61d`, `61e`, `61f`, `644`, `645`, `646`, `647`, `657`, `666`,
 //! `667`, `67a`, `67b`, `67c`, `67d`, `690`, `694`, `695`, `696`, `697`, `6a7`, `6aa`, `6ad`,
-//! `6b0`, `6b1`, `6cb`, `6cc`, `6cd`, `6ce`, `6cf`, `6df`, `6e0`.
+//! `6b0`, `6b1`, `6cb`, `6cc`, `6cd`, `6ce`, `6cf`, `6df`, `6e0`, `701`, `702`.
 
 use std::sync::Mutex;
 
@@ -37,13 +37,23 @@ const TWO_STEPS: &str = "SCRIPT:refuse look_up_notes {}";
 struct Sent(Mutex<Vec<(String, Value)>>);
 
 impl Sent {
-    /// Whether a request of the Run has `text`: in the value that the adapter gets, and in the body.
+    /// Whether a request has `text`: in the value that the adapter gets, and in the body.
     fn have(&self, text: &str) -> (bool, bool) {
         let requests = self.0.lock().unwrap();
         (
             requests.iter().any(|(request, _)| request.contains(text)),
             (requests.iter()).any(|(_, body)| body.to_string().contains(text)),
         )
+    }
+
+    /// The opening request of the Subrun of a Run. A later request also has the result of its read, which the
+    /// scope of a read limits (#2780). Only the parent can start a Subrun.
+    fn of_subrun(self) -> Self {
+        let mut requests = self.0.into_inner().unwrap();
+        requests.retain(|(_, body)| !body["tools"].to_string().contains("start_subrun"));
+        requests.truncate(1);
+        assert_ne!(requests, vec![]);
+        Self(Mutex::new(requests))
     }
 
     /// The Tools of the first request that read the Memory.
@@ -243,7 +253,14 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
         )])
     };
     let (boundary, _) = run(both, &chapter, "61d", TWO_STEPS, halfway.clone(), pick()).await;
-    let (no_later_text, _) = run(both, &chapter, "61e", TWO_STEPS, end, pick()).await;
+    let (no_later_text, _) = run(both, &chapter, "61e", TWO_STEPS, end.clone(), pick()).await;
+    let script = storyos_adapter_fake_destination::START_SUBRUN_SCRIPT;
+    let delegate = async |prefix: &str, place| {
+        let (sent, _) = run(both, &chapter, prefix, script, place, pick()).await;
+        sent.of_subrun()
+    };
+    let delegated = delegate("701", halfway.clone()).await;
+    let delegated_later = delegate("702", end.clone()).await;
     // A Whole-Book Review has no start path yet, so its first RunStep gets the scope from the test.
     let review_run = Admission {
         message: TWO_STEPS,
@@ -281,6 +298,26 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
             [(false, false), (true, true), (true, true)],
             "{hidden}"
         );
+    }
+    // A Subrun gets the brief, the Chapter list, the Memory, and the Project Instruction.
+    for (text, expected) in [
+        ("HIDE-TITLE", [false, true]),
+        ("HIDE-MEMORY", [false, true]),
+        ("HIDE-GUESS", [false, true]),
+        ("KEEP-RULE", [true; 2]),
+        ("KEEP-PREFERENCE", [true; 2]),
+    ] {
+        let found = [&delegated, &delegated_later].map(|sent| sent.have(text));
+        assert_eq!(found, expected.map(|has| (has, has)), "a Subrun: {text}");
+    }
+    for hidden in [
+        "HIDE-CUT",
+        "HIDE-LEFT",
+        "HIDE-RIGHT",
+        "HIDE-BLOCK",
+        "HIDE-SUGGESTION",
+    ] {
+        assert_eq!(delegated.have(hidden), (false, false), "a Subrun: {hidden}");
     }
     assert_eq!(boundary.memory_reads(), no_later_text.memory_reads());
     assert_eq!(boundary.memory_reads().len(), 2);

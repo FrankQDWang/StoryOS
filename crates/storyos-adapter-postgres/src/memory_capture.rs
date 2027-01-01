@@ -269,10 +269,10 @@ async fn add_references(
         .await
         .map_err(unavailable)?;
     let reader = AgentRunKind::MemoryCapture;
-    let read = crate::memory_entries::read_memory_index(client, scope, memory_head, reader)
+    let read = crate::memory_index::read_memory_index(client, scope, memory_head, reader)
         .await
         .map_err(unavailable)?;
-    let memory_index = crate::memory_entries::index_in_scope(read, reader, None);
+    let memory_index = crate::memory_index::index_in_scope(read, reader, None);
     let chapters = crate::create_agent_run::context::chapter_list_entries(client, scope).await?;
     let delete_marks = crate::memory_delete_marks::read_delete_marks(client, scope)
         .await

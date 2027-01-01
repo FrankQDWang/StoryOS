@@ -247,10 +247,10 @@ pub(crate) async fn start(
     let memory_index = match memory_pin {
         Some(revision) => {
             let reader = AgentRunKind::Subrun;
-            let read = crate::memory_entries::read_memory_index(client, scope, revision, reader)
+            let read = crate::memory_index::read_memory_index(client, scope, revision, reader)
                 .await
                 .map_err(CompleteAgentRunError::Unavailable)?;
-            crate::memory_entries::index_in_scope(read, reader, writing_scope.as_ref())
+            crate::memory_index::index_in_scope(read, reader, writing_scope.as_ref())
         }
         None => Vec::new(),
     };

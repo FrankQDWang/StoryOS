@@ -4,8 +4,8 @@ use crate::create_agent_run::agent_run_database_error as database_error;
 use crate::listed_chapters::WorkingChapters;
 use storyos_application::{CreateAgentRunError, ProjectScope, WorkingTargetAvailability};
 use storyos_core::{
-    AdmittedSelection, CurrentPassageAssembly, CurrentPassageAssemblyRecord, LimitedBlock,
-    PassageContextTarget, SelectionReference,
+    AdmittedSelection, CurrentPassageAssembly, CurrentPassageAssemblyRecord, PassageContextTarget,
+    SelectionReference,
 };
 
 /// Assemble the current Chapter, every Chapter block and candidate that a reference covers, and
@@ -129,32 +129,6 @@ pub(crate) async fn resolve(
         });
     }
     Ok(Resolution { admitted, removals })
-}
-
-/// The references `admitted` as the request shows them: a candidate of `limited` has only its shown range.
-pub(crate) fn shown(
-    admitted: &[AdmittedSelection],
-    limited: &[LimitedBlock],
-) -> Vec<AdmittedSelection> {
-    let shown = |reference: &AdmittedSelection| {
-        let text = reference.candidate_text.as_deref()?;
-        let block = (limited.iter()).find(|block| {
-            reference
-                .manuscript_block_ids
-                .contains(&block.manuscript_block_id)
-        });
-        Some(
-            block
-                .map_or(text, |block| block.shown(text).unwrap_or_default())
-                .to_owned(),
-        )
-    };
-    (admitted.iter())
-        .map(|reference| AdmittedSelection {
-            candidate_text: shown(reference),
-            ..reference.clone()
-        })
-        .collect()
 }
 
 /// The revision and the text of each candidate that `admitted` names, once each.

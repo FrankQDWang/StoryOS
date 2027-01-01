@@ -145,7 +145,13 @@ fn stored(block: &ManuscriptBlock, limited: Option<&LimitedBlock>, candidate: &s
 
 #[test]
 fn each_target_block_has_one_shown_range_and_a_change_keeps_the_text_around_it() {
-    let rows: [(&str, &[(&str, &str)], &str, &[[&str; 4]]); 9] = [
+    type Row<'a> = (
+        &'a str,
+        &'a [(&'a str, &'a str)],
+        &'a str,
+        &'a [[&'a str; 4]],
+    );
+    let rows: [Row<'_>; 9] = [
         (
             "the Cut Block",
             &[("a", "First."), ("b", "雨😀 falls|HIDDEN"), ("c", HIDDEN)],
@@ -265,7 +271,8 @@ fn a_chapter_shows_its_whole_text_before_the_point_and_only_the_named_text_after
         references,
         point,
     } = marked(&[("a", "First <one>."), ("b", "Second."), ("c", "|")]);
-    let rows: [(&str, &[&str], &str, &[&str], bool); 4] = [
+    type Row<'a> = (&'a str, &'a [&'a str], &'a str, &'a [&'a str], bool);
+    let rows: [Row<'_>; 4] = [
         ("before", &["b"], "First one.\nSecond.\n", &["b"], false),
         ("later", &["b"], "Second.", &["b"], true),
         ("later", &[], "", &[], false),

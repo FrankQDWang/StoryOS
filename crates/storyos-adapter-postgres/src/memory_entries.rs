@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use storyos_application::ProjectScope;
 use storyos_core::{
     AgentRunKind, CurrentMemoryEntry, LastMemoryVersion, MemoryAuthorText, MemoryEntryOrigin,
-    MemoryEntryRead, MemoryEntryState, MemoryEntryType, MemoryFlagSource, MemoryIndexEntry,
-    MemoryReadFlag, MemorySourceReference, MemoryVersionWrite, WritingScope,
+    MemoryEntryRead, MemoryEntryState, MemoryEntryType, MemoryFlagSource, MemoryReadFlag,
+    MemorySourceReference, MemoryVersionWrite,
 };
 
 use crate::memory_entry_facts::ENTRY_FACTS;
@@ -30,13 +30,13 @@ pub(crate) fn author_part(
     ))
 }
 
-fn entry_origin(
+pub(crate) fn entry_origin(
     origin: &str,
 ) -> Result<MemoryEntryOrigin, Box<dyn std::error::Error + Send + Sync>> {
     MemoryEntryOrigin::parse(origin).ok_or_else(|| invalid("A Memory Entry origin is invalid"))
 }
 
-fn numeric(value: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+pub(crate) fn numeric(value: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     value
         .parse()
         .map_err(|_| invalid("A Memory counter is not a 64-bit number"))
@@ -47,7 +47,7 @@ pub(crate) const NEWEST_MEMORY_REVISION: u64 = u64::MAX;
 
 /// The text of the current intent of each entry with a current result at `memory_revision`, by
 /// its identity, when a Run of the kind `reader` gets the intents (ADR 0101).
-async fn intents(
+pub(crate) async fn intents(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     memory_revision: u64,
@@ -62,75 +62,6 @@ async fn intents(
     Ok((rows.into_iter())
         .map(|(memory_entry_id, row)| (memory_entry_id, row.get(crate::memory_entry_list::INTENT)))
         .collect())
-}
-
-/// The current Memory Entries of the Project at `memory_revision` for a Run of the kind
-/// `reader`: for each entry, the version with the highest Memory revision that is not above it,
-/// when its state is `current`. The entry is flagged when that version is a flag version
-/// (ADR 0094), and it has its current intent when the reader gets the intents.
-/// Each entry comes with its origin, and `index_in_scope` gives the Index of a request.
-pub(crate) async fn read_memory_index(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    memory_revision: u64,
-    reader: AgentRunKind,
-) -> Result<Vec<(MemoryEntryOrigin, MemoryIndexEntry)>, Box<dyn std::error::Error + Send + Sync>> {
-    let memory_revision_text = memory_revision.to_string();
-    let entries: [&(dyn tokio_postgres::types::ToSql + Sync); 3] = [
-        &scope.owner_user_id.as_ref(),
-        &scope.project_id.as_ref(),
-        &memory_revision_text,
-    ];
-    let statement = format!(
-        "SELECT entry_number::text, entry_type, title, description,
-                    facts.flag_reason IS NOT NULL, origin, memory_entry_id::text,
-                    entry_type = 'character' AND facts.author_text IS NOT NULL
-               FROM (SELECT DISTINCT ON (memory_entry_id) *
-                       FROM storyos.memory_entry_versions
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                        AND memory_revision <= $3::text::numeric
-                      ORDER BY memory_entry_id, memory_revision DESC) AS latest
-                    {ENTRY_FACTS}
-              WHERE state = 'current'"
-    );
-    let (intents, rows) = tokio::join!(
-        biased;
-        intents(client, scope, memory_revision, reader),
-        client.query(
-            &statement,
-            &entries,
-        ),
-    );
-    let (mut intents, rows) = (intents?, rows?);
-    rows.iter()
-        .map(|row| {
-            let entry_type = MemoryEntryType::parse(row.get(1))
-                .ok_or_else(|| invalid("A Memory Entry type is invalid"))?;
-            let origin = entry_origin(row.get(5))?;
-            let entry = MemoryIndexEntry {
-                number: numeric(row.get(0))?,
-                entry_type,
-                title: row.get(2),
-                description: row.get(3),
-                flagged: row.get(4),
-                author_part: storyos_core::memory_author_part(entry_type, origin),
-                author_edited: row.get(7),
-                intent: intents.remove(row.get::<_, &str>(6)),
-            };
-            Ok((origin, entry))
-        })
-        .collect()
-}
-
-/// The entries of `read` in the Index of `reader` with the Writing Scope `scope`.
-pub(crate) fn index_in_scope(
-    read: Vec<(MemoryEntryOrigin, MemoryIndexEntry)>,
-    reader: AgentRunKind,
-    scope: Option<&WritingScope>,
-) -> Vec<MemoryIndexEntry> {
-    (read.into_iter())
-        .filter_map(|(origin, entry)| entry.for_reader(reader, scope, origin))
-        .collect()
 }
 
 /// The Memory revision of the Project head, with no lock. A Project with no head has the revision

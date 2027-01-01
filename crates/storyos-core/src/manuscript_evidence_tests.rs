@@ -1,5 +1,5 @@
 use super::*;
-use crate::{OmissionReason, PartialBlock};
+use crate::{OmissionReason, OmittedBlocks, PartialBlock};
 
 fn text(chapter: &str, revision: &str, blocks: &[&str]) -> GotChapterBlocks {
     GotChapterBlocks {

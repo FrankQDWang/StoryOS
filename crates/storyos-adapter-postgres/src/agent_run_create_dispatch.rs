@@ -313,7 +313,7 @@ pub(crate) fn record_input(
         })
         .partition(|item| storyos_core::is_earlier_author_message(&assembly, item));
     let requirement = &assembly.operation_requirement;
-    let selection_references = crate::selection_references::shown(
+    let selection_references = storyos_core::shown_references(
         requirement
             .selection_references
             .as_deref()

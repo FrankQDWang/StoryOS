@@ -1,4 +1,9 @@
 use super::*;
+use crate::{
+    ChapterHeadPlace, CurrentCandidate, GrownCandidate, LimitedBlock, ManuscriptBlock,
+    advance_candidate_references, follow_current_candidates, follow_selected_range,
+    reference_joined_candidates, shown_references,
+};
 
 fn point(block: &str, offset: u32) -> TextPoint {
     TextPoint {
@@ -367,6 +372,9 @@ fn a_reference_to_a_part_of_a_suggestion_does_not_grow() {
         &limited,
     );
     assert_eq!(selected(&revised[0], text).as_deref(), Some("风😀"));
+
+    let sent = shown_references(&[admitted()], &limited);
+    assert_eq!(sent[0].candidate_text.as_deref(), Some("pick"));
 
     for (now, expected) in [
         ("雨。pick more Hidden.", Some("pick")),

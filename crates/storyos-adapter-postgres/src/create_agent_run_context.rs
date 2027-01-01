@@ -212,7 +212,7 @@ pub(crate) async fn assemble(
     storyos_core::assemble_chapter_list(&mut record, &chapters);
     let memory = match (&command.run_facts, command.memory_revision) {
         (RunFacts::Start(facts), _) => facts.memory.clone(),
-        (RunFacts::Stored, Some(revision)) => crate::memory_entries::read_memory_index(
+        (RunFacts::Stored, Some(revision)) => crate::memory_index::read_memory_index(
             client,
             command.project_scope,
             revision,
@@ -222,7 +222,7 @@ pub(crate) async fn assemble(
         .map_err(CreateAgentRunError::Unavailable)?,
         (RunFacts::Stored, None) => Vec::new(),
     };
-    let memory = crate::memory_entries::index_in_scope(
+    let memory = crate::memory_index::index_in_scope(
         memory,
         storyos_core::AgentRunKind::Author,
         record.operation_requirement.writing_scope.as_ref(),

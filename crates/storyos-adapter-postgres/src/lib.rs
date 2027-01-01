@@ -225,6 +225,7 @@ mod memory_delete_marks;
 mod memory_entries;
 mod memory_entry_facts;
 mod memory_entry_list;
+mod memory_index;
 mod memory_observation_return;
 mod memory_work_due;
 mod memory_work_schedule;

@@ -8,7 +8,8 @@ use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::AgentRunKind;
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
-use crate::memory_entries::{NEWEST_MEMORY_REVISION, index_in_scope, read_memory_index};
+use crate::memory_entries::NEWEST_MEMORY_REVISION;
+use crate::memory_index::{index_in_scope, read_memory_index};
 
 /// Searches the current entries for `query` for the pending call `row`, and settles `row`.
 pub(crate) async fn execute(
