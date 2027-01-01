@@ -13,11 +13,12 @@ import { stopStoryOSServer } from "../support/node-integration.ts";
 
 const SOURCE = "Mara hid the brass key under the quay stone.";
 // This Block alone fits in a result, and the Block with its header does not. The Chapter has a second Block.
-const LONG = ("The tide turned at the quay. " + "Gulls cried. ".repeat(2_500)).slice(0, 31_980);
+const END = "The last gull went home.";
+const LONG = ("The tide turned at the quay. " + "Gulls cried. ".repeat(2_500)).slice(0, 31_980 - END.length) + END;
 const LAST = "Night fell.";
 // The answer of the fake model to a message with no change.
 const ADVISORY_TEXT = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
-const PROSE = /Mara|brass|quay|tide|Gulls|cried|Night|Chapter A|Source/;
+const PROSE = /Mara|brass|quay|tide|Gulls|cried|gull|Night|Chapter A|Source/;
 
 interface Call { tool_call_id: string; attempt_id: string; state: string; refusal: string | null;
   returned: { chapter_id: string; revision_id: string; blocks: string; parts: { block: number; chars: number }[] }[];
@@ -71,7 +72,7 @@ test("the manuscript evidence keeps the delivery of a passage and the claim of t
         agrees: ["Mara hid the brass key"], contradicts: ["never hid the brass key"] },
       { id: "second", chapter_id: long, revision_id: longRevision, block: 1, source: "The tide turned",
         agrees: [ADVISORY_TEXT], contradicts: ["tide did not turn"] },
-      { id: "third", chapter_id: long, revision_id: longRevision, block: 1, source: LONG.slice(-60),
+      { id: "third", chapter_id: long, revision_id: longRevision, block: 1, source: END,
         agrees: [ADVISORY_TEXT], contradicts: [] },
     ] }));
     const outputs: string[] = [];
