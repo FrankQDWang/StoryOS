@@ -206,6 +206,26 @@ pub(crate) async fn source_restricted_now(
     Ok(source_restricted(&source.payload))
 }
 
+/// The SQL condition that the Host refused the compaction of the decision position `$position` of the
+/// Run with the identity columns `$run`. The `later_request` rows of that position are then of a request
+/// that did not leave.
+macro_rules! compaction_refused {
+    ($run:literal, $position:literal) => {
+        concat!(
+            "EXISTS (
+               SELECT 1 FROM storyos.active_context_compactions AS refused
+                WHERE (refused.owner_user_id, refused.project_id, refused.run_id) = (",
+            $run,
+            ")
+                  AND refused.decision_position = ",
+            $position,
+            "
+                  AND refused.install_state = 'refused')"
+        )
+    };
+}
+pub(crate) use compaction_refused;
+
 async fn refuse(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

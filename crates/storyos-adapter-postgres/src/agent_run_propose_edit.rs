@@ -138,12 +138,7 @@ pub(crate) async fn execute(
         Err(refusal) => refusal.result_text(),
     };
     let refusal = opened.err();
-    let result = storyos_core::ToolResultText {
-        digest: format!("sha256:{}", storyos_core::hex_sha256(text.as_bytes())),
-        bytes: text.len(),
-        text,
-        shown_chapters: Vec::new(),
-    };
+    let result = storyos_core::host_tool_result(&text);
     let state = match refusal {
         Some(_) => ToolCallState::Refused,
         None => ToolCallState::Settled,

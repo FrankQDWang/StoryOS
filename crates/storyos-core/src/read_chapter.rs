@@ -9,9 +9,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::assemble_context::count_context_item_tokens;
+use crate::unshown_blocks::cut_chars;
 use crate::{
-    CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, OpenCandidate, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake,
-    ToolOperation, ToolResultProjection, ToolResultText, ToolSpec, open_suggestion_mark,
+    CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, OmissionReason, OpenCandidate, PartialBlock,
+    TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation, ToolResultProjection, ToolResultText,
+    ToolSpec, open_suggestion_mark,
 };
 
 pub const READ_CHAPTER_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -276,9 +278,13 @@ pub fn admit_chapter_read(
     let (mut result, kept) =
         bounded_result(&blocks, header, |kept| continues(start + kept + 1), call_id);
     // The projection cuts one Block that is over the limit, so its text does not tell a suggestion.
-    let whole = text_cost(&result.text) <= item_budget(call_id);
+    let cut = (read.blocks[start..start + kept].first()).and_then(|first| {
+        let line = block_line(start + 1, None, &first.block_id);
+        let chars = first.text.chars().count();
+        cut_chars(&result.text, &line, chars, call_id)
+    });
     let shown: Vec<String> = (read.blocks[start..start + kept].iter())
-        .filter(|_| whole)
+        .filter(|_| cut.is_none())
         .map(|block| block.block_id.clone())
         .collect();
     let open = (candidates.iter())
@@ -290,6 +296,19 @@ pub fn admit_chapter_read(
         read_blocks: (shown.len() < count).then_some(shown),
         ..ShownChapter::of(read)
     }];
+    let unshown = &mut result.unshown_blocks;
+    unshown.partial.extend(cut.map(|chars| PartialBlock {
+        chapter_id: read.chapter_id.clone(),
+        revision_id: read.revision_id.clone(),
+        block: start + 1,
+        first_char: 0,
+        chars,
+    }));
+    unshown.omit(
+        OmissionReason::ResultLimit,
+        (start + kept..end).map(|index| (0, index + 1)),
+        |_| (&read.chapter_id, &read.revision_id),
+    );
     Ok(result)
 }
 
