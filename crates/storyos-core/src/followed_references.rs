@@ -136,10 +136,11 @@ pub fn follow_current_candidates(
     });
 }
 
-/// The shorter of two places of one range. With equal characters at a change, the longer one can have
-/// text that came in outside the range.
+/// The shorter of two places of one range, but not an empty one when the other has text. With equal characters
+/// at a change, the longer one can have text that came in outside the range.
 fn shorter<T>([first, second]: [T; 2], length: impl Fn(&T) -> usize) -> T {
-    match length(&second) < length(&first) {
+    let order = |one: &T| length(one).checked_sub(1).unwrap_or(usize::MAX);
+    match order(&second) < order(&first) {
         true => second,
         false => first,
     }

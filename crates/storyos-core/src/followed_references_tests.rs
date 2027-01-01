@@ -363,6 +363,7 @@ fn a_selected_range_follows_an_edit_and_does_not_grow() {
         ),
         ("equal letters at the end", "[abc]", "[abc], xyc", Some(())),
         ("the same letter at an edge", "[a]", "[a]a", Some(())),
+        ("one of two equal letters goes", "ab[b]c", "a[b]c", Some(())),
     ];
     let blocks = |text: &str| -> Vec<ManuscriptBlock> {
         (text.replace(['[', ']'], "").split('\n').enumerate())
