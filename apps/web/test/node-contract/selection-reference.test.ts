@@ -125,7 +125,7 @@ test("a label numbers the Chapter in reading order and counts only the paragraph
   assert.equal(label([LATER!, 0], [LATER!, 1]), "第3章 渡口（小标题「二」）");
   assert.deepEqual(referenceLabel(tree, blocks, { reference: { ...reference([LATER!, 0], [LATER!, 1]),
     chapter_id: id("c02") } }),
-    { chapter: "第 2 章", part: { kind: "heading", text: "二" } });
+    { chapter: "第2章", part: { kind: "heading", text: "二" } });
   assert.equal(label([SECOND!, 0], [FIRST!, 1]), undefined);
 });
 
