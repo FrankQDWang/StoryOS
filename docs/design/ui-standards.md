@@ -111,7 +111,7 @@ These values do not change with the look, the font, or the text size:
 - The page loads only the style sheet of the chosen font (`apps/web/src/fonts/`), and the browser loads only the pieces whose characters show. The text shows at once in the next font of the value, and it changes when a piece arrives. Each style sheet gives its font a name of StoryOS, so a font of the computer does not take its place.
 - The row 字号 has a small 字, a track with five ticks and a round knob, and a large 字. A drag, a click on the track, and an arrow key choose a step. The size is for the text of the manuscript, with its candidates and its 小标题. The Chapter title, the tree, and the interface keep their sizes, and the text column keeps its width.
 - After a change of the font or the text size, the text at the top of the view stays in view.
-- The Chapter title and its field have a line height of 1.42 in each font, so a change of the font does not move the text below the title.
+- The Chapter title and its field have a line height of 1.42, in whole pixels, in each font, so a change of the font does not move the text below the title.
 - A digit or a Latin letter beside a Chinese character has a little space (`text-autospace`) in the Chapter title and its field, in the tree, and in the manuscript. No character goes into the text.
 
 ## Common parts
