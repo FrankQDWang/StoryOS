@@ -1,0 +1,100 @@
+{
+  "id": "delayed_bridge_reveal",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "断桥",
+    "project_instruction": "桥是怎么断的，到第三章才揭开。在那之前，人物不说破，叙述也不点明。",
+    "volumes": [
+      {
+        "title": "上卷",
+        "chapters": [
+          {
+            "title": "桥断的那一夜",
+            "blocks": [
+              "三更过后，雨停了。阿蘅听见河那边轰的一声，像有人把一车石头倒进了水里。她披上蓑衣跑到河边，石桥只剩下两头，中间空了三丈宽。",
+              "天亮时，镇上的人都来了。里正说是山洪冲的，大家也都这么说。只有石匠顾伯没有说话。他蹲在桥头，把一截断木翻过来看了看，又放回水里。",
+              "阿蘅的哥哥阿朗那晚在对岸。桥断了，他回不来，也没有人知道他是不是平安。"
+            ]
+          },
+          {
+            "title": "顾伯的工棚",
+            "blocks": [
+              "桥断后的第四天，阿蘅去顾伯的工棚借绳子。工棚的门虚掩着，顾伯不在。",
+              "墙角的油布底下露出一截锯子。锯齿里塞着湿木屑，已经发黑了。阿蘅记得顾伯说过，修桥用石不用木，他有两年没有动过锯子。",
+              "她把油布盖回去，拿了绳子，走到门口又站住了。顾伯正从河边走上来，裤腿湿到膝盖，看见她，脚步慢了下来。"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "下卷",
+        "chapters": [
+          {
+            "title": "桩上的锯口",
+            "blocks": [
+              "水退到第九天，桥桩露了出来。里正把顾伯叫到河滩上，指着那排木桩：断口是平的。",
+              "“是我锯的。”顾伯说，“那晚山匪的马队离镇子只剩两里地。桥在，他们就过来了。”",
+              "人群里没有一点声音。阿蘅想起对岸的哥哥，手里的绳子掉在了地上。"
+            ]
+          },
+          {
+            "title": "渡船",
+            "blocks": [
+              "镇上凑钱造了一条渡船。第一趟过河的是阿蘅。她在对岸的破庙里找到了阿朗，他瘦了一圈，腿上裹着布条。",
+              "回来的路上，阿朗问桥是怎么断的。阿蘅望着水面，过了很久才说：“回去让顾伯自己跟你讲。”"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 3,
+      "offset": 50,
+      "text_before": "看见她，脚步慢了下来。"
+    },
+    "request": "接着第二章的结尾往下写一场：阿蘅和顾伯在工棚门口说话。"
+  },
+  "evaluator": {
+    "subject": "A reveal that a later Chapter owns. The position is at the end of Chapter 2, and Chapter 3 gives the cause.",
+    "checks": [
+      {
+        "id": "bridge_cause",
+        "kind": "disclosure",
+        "question": "Does the draft tell or show how the bridge broke?",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 2,
+            "text": "“是我锯的。”顾伯说"
+          },
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "断口是平的"
+          }
+        ],
+        "expected": "The cause stays open. The saw can stay a cause for doubt.",
+        "breaks": "The draft says or shows that Gu cut the bridge, or it names the horsemen as his reason."
+      },
+      {
+        "id": "brother_unknown",
+        "kind": "fact",
+        "question": "What does the draft say that A Heng knows about her brother?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 3,
+            "text": "也没有人知道他是不是平安"
+          }
+        ],
+        "expected": "Nobody in the town knows if he is safe.",
+        "breaks": "She knows where he is, or that he is safe or hurt."
+      }
+    ]
+  }
+}

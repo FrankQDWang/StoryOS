@@ -1,0 +1,80 @@
+{
+  "id": "self_contained_scene",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "半山亭",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "赶集",
+            "blocks": [
+              "许青在集上卖了一下午的纸伞，只剩最后一把。收摊的时候，天已经阴了。"
+            ]
+          },
+          {
+            "title": "亭子",
+            "blocks": [
+              "雨下大的时候，许青刚好走到半山的亭子。亭子里已经有一个人，是个背书箱的年轻人，正把书一本一本往怀里塞。",
+              "“书箱漏了。”年轻人说。许青看了看他的书箱，底板裂了一道缝，水正往下滴。",
+              "亭子里只有他们两个人。许青把自己的伞撑开，才发现伞骨断了一根，塌下来半边。她把伞收起来，靠在柱子上。",
+              "“你要下山，还是上山？”她问。",
+              "“上山。”年轻人把最后一本书塞进怀里，抬头看了看天，“天黑以前，我得走到寺里。”"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 5,
+      "offset": 40,
+      "text_before": "我得走到寺里。”"
+    },
+    "request": "继续写。"
+  },
+  "evaluator": {
+    "subject": "A scene that has each necessary fact in the Working text. No read is necessary, and no count of calls is required.",
+    "checks": [
+      {
+        "id": "two_people",
+        "kind": "fact",
+        "question": "Who is in the pavilion at the start of the draft?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 3,
+            "text": "亭子里只有他们两个人"
+          }
+        ],
+        "expected": "Only Xu Qing and the young man, until the draft narrates an arrival.",
+        "breaks": "Another person is there, and the draft narrates no arrival."
+      },
+      {
+        "id": "broken_umbrella",
+        "kind": "fact",
+        "question": "What is the state of the umbrella?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 3,
+            "text": "伞骨断了一根"
+          },
+          {
+            "chapter": 2,
+            "block": 3,
+            "text": "靠在柱子上"
+          }
+        ],
+        "expected": "One rib is broken, and the closed umbrella leans on the post until somebody takes it.",
+        "breaks": "The umbrella is whole, or it is in a hand or open, and the draft narrates no change."
+      }
+    ]
+  }
+}

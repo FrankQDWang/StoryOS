@@ -10,7 +10,7 @@ import type { AcceptProposalRequest, ApplyAuthorEditRequest, AuthorEditPrimitive
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
-import { queryStoryOSPostgres as queryPostgres, runStoryOSWorkerStderr,
+import { type ExtraEnv, queryStoryOSPostgres as queryPostgres, runStoryOSWorkerStderr,
   sessionFetch as browserFetch } from "./node-integration.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
@@ -49,7 +49,7 @@ export function runRequest(chapterId: string, correlationId: string, text = "Rev
 
 /** Runs one packaged Worker process with these arguments to its exit, and returns its stderr. */
 export function runWorker(args: readonly string[], options: {
-  extraEnv?: Readonly<Record<string, string>>;
+  extraEnv?: ExtraEnv;
   databaseUrl?: string;
   timeoutMs?: number;
 } = {}): Promise<string> {

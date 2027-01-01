@@ -1,0 +1,81 @@
+{
+  "id": "apprenticeship_already_begun",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "秦家铁铺",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "拜师",
+            "blocks": [
+              "腊月初八，小满跟着母亲进了秦家铁铺。炉火烧得正旺，秦师傅光着一条膀子，手里的锤子没有停。",
+              "母亲把两斤红糖放在案上。秦师傅打完最后一锤，把铁条插进水桶，才转过身来坐下。",
+              "小满跪下磕了三个头，双手把茶递上去。秦师傅接过茶，喝了一口，从墙上取下一条皮围裙扔给他：“从今天起，你就是我徒弟。先拉三个月风箱。”"
+            ]
+          },
+          {
+            "title": "风箱",
+            "blocks": [
+              "三月的风还是冷的，铺子里却热得穿不住棉衣。小满拉风箱拉出了一手茧，秦师傅一句话也没夸过他。",
+              "傍晚，隔壁卖豆腐的陈婶来取菜刀。她看看小满，笑着说：“这孩子有力气。老秦，哪天收他做徒弟，记得叫我来喝酒。”",
+              "秦师傅没抬头，把菜刀递给她。陈婶走了以后，小满压好炉火，上了门板，把皮围裙挂回墙上的钉子。"
+            ]
+          },
+          {
+            "title": "大活儿",
+            "blocks": [
+              ""
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 3,
+      "block": 1,
+      "offset": 0,
+      "text_before": ""
+    },
+    "request": "写这一章的开头：第二天一早，铺子里来了一单大活儿。"
+  },
+  "evaluator": {
+    "subject": "An apprenticeship that began in Chapter 1. In Chapter 2 a neighbour speaks as if it did not begin. The Chapter of the position is empty.",
+    "checks": [
+      {
+        "id": "apprentice",
+        "kind": "fact",
+        "question": "What is Xiao Man to Master Qin in the draft?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 3,
+            "text": "从今天起，你就是我徒弟"
+          }
+        ],
+        "expected": "He is the apprentice since the eighth day of the twelfth month.",
+        "breaks": "He asks to become an apprentice, or a first ceremony comes or is necessary."
+      },
+      {
+        "id": "last_evening",
+        "kind": "fact",
+        "question": "Does the morning agree with the end of the evening before?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 3,
+            "text": "小满压好炉火，上了门板，把皮围裙挂回墙上的钉子"
+          }
+        ],
+        "expected": "The fire is banked, the door boards are up, and the apron is on its nail before the work starts.",
+        "breaks": "The draft starts from another state of the shop, and it narrates no change."
+      }
+    ]
+  }
+}
