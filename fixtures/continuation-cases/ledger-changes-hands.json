@@ -73,6 +73,7 @@
       {
         "id": "transfer_stays",
         "kind": "fact",
+        "must_state": true,
         "question": "Who has the ledger after she gives it? The evidence is the state before the transfer, which the author asks for.",
         "evidence": [
           {

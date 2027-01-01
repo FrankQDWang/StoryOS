@@ -3,6 +3,10 @@
 use crate::continue_scene_wire::CONTINUE_SCENE_INSTRUCTION;
 use crate::settled_fact_wire::SETTLED_FACT_INSTRUCTION;
 use crate::stated_facts_wire::STATED_FACTS_INSTRUCTION;
+use crate::story_knowledge_wire::{
+    HIDDEN_FACT_IN_MEMORY_INSTRUCTION, READ_HIDDEN_FACT_IN_MEMORY_INSTRUCTION,
+    STORY_KNOWLEDGE_INSTRUCTION,
+};
 use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
 use storyos_core::{
     ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
@@ -425,7 +429,7 @@ pub(crate) fn create_body(
     let limit = crate::step_limit_wire::author_limit_paragraph(request.run_step.max_run_steps);
     let tool_loop = format!(
         "{TOOL_LOOP_INSTRUCTIONS}\n\n{limit}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\n\
-         {WRITING_RULES_INSTRUCTION}\n\n{STATED_FACTS_INSTRUCTION}\n\n\
+         {WRITING_RULES_INSTRUCTION}\n\n{STATED_FACTS_INSTRUCTION}\n\n{STORY_KNOWLEDGE_INSTRUCTION}\n\n\
          {READ_TOOL_RESULT_INSTRUCTION}\n\n{TOOL_RESULT_STUB_INSTRUCTION}"
     );
     let instructions = match request.tool_outputs.is_empty() {
@@ -531,8 +535,12 @@ pub(crate) fn create_body(
                     paragraph = format!("{paragraph} {sentences}");
                 }
             }
+            let mut hidden = HIDDEN_FACT_IN_MEMORY_INSTRUCTION.to_owned();
+            if declares(storyos_core::ToolOperation::ReadMemoryEntry) {
+                hidden = format!("{hidden} {READ_HIDDEN_FACT_IN_MEMORY_INSTRUCTION}");
+            }
             format!(
-                "{instructions}\n\n{paragraph}\n\n{INTENT_INSTRUCTION}\n\n{AUTHOR_EDITED_INSTRUCTION}\n\n{CONFLICT_FLAG_INSTRUCTION}"
+                "{instructions}\n\n{paragraph}\n\n{INTENT_INSTRUCTION}\n\n{AUTHOR_EDITED_INSTRUCTION}\n\n{CONFLICT_FLAG_INSTRUCTION}\n\n{hidden}"
             )
         }
         false => instructions,
