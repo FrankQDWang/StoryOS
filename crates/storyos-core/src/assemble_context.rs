@@ -200,6 +200,9 @@ pub struct OperationRequirementRecord {
     /// The manuscript text that a Run of the author can use. Each RunStep resolves it again. A record
     /// from before it, a background Run, and a Run whose Chapter left the manuscript have none.
     pub writing_scope: Option<super::WritingScope>,
+    /// The Blocks that the request shows in part or only because the author names them, when it has a
+    /// Writing Boundary.
+    pub limited_blocks: Vec<super::LimitedBlock>,
     pub instruction: InstructionBindingInput,
     pub destination_identity: String,
     pub item_token_limit: u64,
@@ -364,6 +367,7 @@ pub fn assemble_current_passage_context(
             skill_catalog: None,
             memory_revision: None,
             changed_chapters: Vec::new(),
+            limited_blocks: Vec::new(),
             writing_scope: None,
             instruction: input.instruction.clone(),
             destination_identity: input.destination_identity.clone(),

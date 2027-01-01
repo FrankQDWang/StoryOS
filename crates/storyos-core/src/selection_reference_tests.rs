@@ -82,6 +82,7 @@ fn a_revised_candidate_moves_each_reference_of_its_proposal_to_the_new_revision(
         },
         "revision-2",
         "风😀",
+        &[],
     );
 
     assert_eq!(
@@ -135,6 +136,7 @@ fn a_revised_candidate_covers_its_new_text_after_a_joined_location_of_the_same_g
             &prior(operation),
             "revision-2",
             "风😀",
+            &[],
         );
     }
 
@@ -224,6 +226,7 @@ fn a_growth_moves_the_chapter_references_of_the_joined_blocks_to_their_candidate
                     chapter(&["b2"])
                 ],
                 &below,
+                &[],
             ),
             reference_joined_candidates(
                 vec![
@@ -231,6 +234,7 @@ fn a_growth_moves_the_chapter_references_of_the_joined_blocks_to_their_candidate
                     candidate("proposal-1", "operation-1", "b1", /*end_offset*/ 2)
                 ],
                 &above,
+                &[],
             ),
             reference_joined_candidates(
                 vec![
@@ -239,6 +243,7 @@ fn a_growth_moves_the_chapter_references_of_the_joined_blocks_to_their_candidate
                     other.clone()
                 ],
                 &below,
+                &[],
             ),
             reference_joined_candidates(
                 vec![
@@ -247,6 +252,7 @@ fn a_growth_moves_the_chapter_references_of_the_joined_blocks_to_their_candidate
                     narrow
                 ],
                 &below,
+                &[],
             ),
             // A removal has no candidate, so the Chapter reference of its block stays (ADR 0116).
             reference_joined_candidates(
@@ -258,6 +264,7 @@ fn a_growth_moves_the_chapter_references_of_the_joined_blocks_to_their_candidate
                     grown("operation-1", "b1", "雨夜"),
                     grown("operation-2", "b2", "")
                 ],
+                &[],
             ),
         ],
         [
@@ -311,4 +318,127 @@ fn a_steering_input_adds_only_the_references_that_the_run_does_not_have() {
         merge_steering_references([], &[chapter(/*start*/ 1)]),
         [chapter(/*start*/ 1)]
     );
+}
+
+/// The request showed the range `[...]` of a suggestion. A change of the suggestion moves the reference to that
+/// range, and the reference does not cover the hidden text.
+#[test]
+fn a_reference_to_a_part_of_a_suggestion_does_not_grow() {
+    let limited = [LimitedBlock {
+        chapter_id: "chapter-1".to_owned(),
+        manuscript_block_id: "b1".to_owned(),
+        hidden_before: "雨。".to_owned(),
+        hidden_after: " Hidden.".to_owned(),
+    }];
+    let admitted = || AdmittedSelection {
+        reference: SelectionReference::ProposalCandidateText {
+            chapter_id: "chapter-1".to_owned(),
+            proposal_id: "proposal-1".to_owned(),
+            operation_id: "operation-1".to_owned(),
+            revision_id: "revision-1".to_owned(),
+            start_offset: 2,
+            end_offset: 6,
+        },
+        selected_text: Some("pick".to_owned()),
+        manuscript_block_ids: vec!["b1".to_owned()],
+        candidate_text: Some("雨。pick Hidden.".to_owned()),
+    };
+    let target = |revision_id: &str| crate::ProposalCandidateTarget {
+        proposal_id: "proposal-1".to_owned(),
+        operation_id: "operation-1".to_owned(),
+        revision_id: revision_id.to_owned(),
+    };
+    let selected = |admitted: &AdmittedSelection, text: &str| match &admitted.reference {
+        SelectionReference::ProposalCandidateText {
+            start_offset,
+            end_offset,
+            ..
+        } => select_candidate_text(text, *start_offset, *end_offset),
+        SelectionReference::ChapterText { .. } => None,
+    };
+
+    let mut revised = [admitted()];
+    let text = "雨。风😀 Hidden.";
+    advance_candidate_references(
+        revised.iter_mut(),
+        &target("revision-1"),
+        "revision-2",
+        text,
+        &limited,
+    );
+    assert_eq!(selected(&revised[0], text).as_deref(), Some("风😀"));
+
+    for (now, expected) in [
+        ("雨。pick more Hidden.", Some("pick")),
+        ("雨。New. pick Hidden.", Some("pick")),
+        ("雨。pi😀ck Hidden.", Some("pi😀ck")),
+        ("雨。 Hidden.", None),
+    ] {
+        let mut followed = vec![admitted()];
+        let current = [CurrentCandidate {
+            target: target("revision-2"),
+            candidate_text: now,
+        }];
+        follow_current_candidates(&mut followed, &current, &limited);
+        let text = followed.first().and_then(|one| selected(one, now));
+        assert_eq!(text.as_deref(), expected, "{now}");
+    }
+}
+
+/// `[` and `]` mark the selected range in the text before the edit, and in the text that the reference
+/// has after the edit.
+#[test]
+fn a_selected_range_follows_an_edit_and_does_not_grow() {
+    let rows = [
+        ("text before the range", "ab[cd]ef", "XXab[cd]ef", Some(())),
+        ("text at the start", "ab[cd]ef", "abXX[cd]ef", Some(())),
+        ("text at the end", "ab[cd]ef", "ab[cd]XXef", Some(())),
+        ("text in the range", "ab[cd]ef", "ab[cXXd]ef", Some(())),
+        ("text after the range", "ab[cd]ef", "ab[cd]efXX", Some(())),
+        ("a new range text", "ab[cd]ef", "ab[XX]ef", Some(())),
+        (
+            "a change across the start",
+            "ab[cd]ef",
+            "aXX[d]ef",
+            Some(()),
+        ),
+        ("a change across the end", "ab[cd]ef", "ab[c]XXf", Some(())),
+        ("a removed range", "ab[cd]ef", "abef", None),
+        ("a split", "ab[cd]ef", "ab[c\nd]ef", Some(())),
+    ];
+    let blocks = |text: &str| -> Vec<ManuscriptBlock> {
+        (text.replace(['[', ']'], "").split('\n').enumerate())
+            .map(|(index, text)| {
+                let id = format!("b{index}");
+                let mut blocks = crate::upgrade_legacy_manuscript(text, &id).blocks;
+                blocks.swap_remove(0)
+            })
+            .collect()
+    };
+    let range = |text: &str| -> Option<(TextPoint, TextPoint)> {
+        let place = |mark: char| {
+            let before = text[..text.find(mark)?].replace('[', "");
+            let (block, line) = before.split('\n').enumerate().last()?;
+            Some(TextPoint {
+                manuscript_block_id: format!("b{block}"),
+                offset: u32::try_from(line.len()).ok()?,
+            })
+        };
+        place('[').zip(place(']'))
+    };
+    let reference = |revision: &str, (start, end)| SelectionReference::ChapterText {
+        chapter_id: "chapter-1".to_owned(),
+        base_authoritative_revision_id: revision.to_owned(),
+        start,
+        end,
+    };
+    for (name, before, after, stays) in rows {
+        let selected = reference("base", range(before).unwrap());
+        let followed = follow_selected_range(&selected, &blocks(before), "head", &blocks(after));
+        let expected = match stays {
+            Some(()) => ChapterHeadPlace::Moved(reference("head", range(after).unwrap())),
+            None => ChapterHeadPlace::Dropped,
+        };
+        assert_eq!(followed, Some(expected), "{name}");
+    }
 }

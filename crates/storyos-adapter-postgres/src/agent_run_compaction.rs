@@ -234,7 +234,12 @@ async fn declared_target_texts(
             .await?
             .into_iter()
             .filter(|target| {
-                storyos_core::listed_target(&target.chapter_id, target.kind, chapter_id)
+                storyos_core::listed_target(
+                    &target.chapter_id,
+                    target.kind,
+                    target.extent,
+                    chapter_id,
+                )
             })
             .map(|target| target.block_text)
             .collect(),

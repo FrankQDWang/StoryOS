@@ -142,7 +142,7 @@ impl InsertionPoint {
         let place = match &self.place {
             InsertionPlace::ChapterEnd => InsertionPlace::ChapterEnd,
             InsertionPlace::Caret { point } => InsertionPlace::Caret {
-                point: follow_point(point, base, head)?,
+                point: follow_point(point, Side::Point, base, head)?,
             },
         };
         Some(Self {
@@ -266,8 +266,9 @@ fn index_of(blocks: &[ManuscriptBlock], id: &str) -> Option<usize> {
 /// Compares the text from the Block of the point, or from the nearest Block before it that stays, up
 /// to the next Block that both texts have. So a split, a join, and a removed Block are one change of
 /// that text, and a Block that moved to the point is not a part of it.
-fn follow_point(
+pub(crate) fn follow_point(
     point: &TextPoint,
+    side: Side,
     base: &[ManuscriptBlock],
     head: &[ManuscriptBlock],
 ) -> Option<TextPoint> {
@@ -291,6 +292,7 @@ fn follow_point(
         .sum();
     let mut left = moved(
         earlier_blocks + before.chars().count(),
+        side,
         &joined(&base[from..to]),
         &joined(&head[head_from..head_to]),
     );
@@ -312,21 +314,33 @@ fn follow_point(
     })
 }
 
+/// What a place is the edge of. Text that comes in at an Insertion Point is before the point, and text that
+/// comes in at an edge of a selected range is outside the range.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Side {
+    Point,
+    RangeStart,
+    RangeEnd,
+}
+
 /// The place `at` of `earlier` in `now`. A place inside the changed part goes to the start of the
-/// change, so no later text comes before it.
-fn moved(at: usize, earlier: &[char], now: &[char]) -> usize {
+/// change, so no later text comes before it. The start of a range goes to the end of the change, so the
+/// range does not grow.
+pub(crate) fn moved(at: usize, side: Side, earlier: &[char], now: &[char]) -> usize {
     let start = (earlier.iter().zip(now))
         .take_while(|(before, after)| before == after)
         .count();
     let end = (earlier[start..].iter().rev().zip(now[start..].iter().rev()))
         .take_while(|(before, after)| before == after)
         .count();
-    if at < start {
-        at
-    } else if at >= earlier.len() - end {
-        now.len() - (earlier.len() - at)
-    } else {
-        start
+    let (change_end, now_end) = (earlier.len() - end, now.len() - end);
+    match side {
+        Side::RangeStart if at == start && start < change_end => at,
+        Side::RangeEnd if at == start => at,
+        _ if at < start => at,
+        _ if at >= change_end => now_end + (at - change_end),
+        Side::RangeStart => now_end,
+        Side::Point | Side::RangeEnd => start,
     }
 }
 

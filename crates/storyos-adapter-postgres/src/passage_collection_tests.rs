@@ -120,7 +120,8 @@ async fn the_named_paragraphs_follow_the_chapter_head_at_each_step() {
                     target(chapter_a, &head, &a),
                     target(fog, &fog_head, &fog_blocks[1..])
                 ]),
-                json!(["Then One.\nTwo.\nThree.\nFour.", fog_text]),
+                // Fog is after the Insertion Point, so only its named paragraph goes out.
+                json!(["Then One.\nTwo.\nThree.\nFour.", "Fog left."]),
             ),
             "another Chapter" => (
                 json!([open_fog, target(chapter_a, &head, &a[2..3])]),

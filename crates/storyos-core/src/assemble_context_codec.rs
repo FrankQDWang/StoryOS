@@ -83,6 +83,10 @@ pub fn encode_assembly_record(record: &CurrentPassageAssemblyRecord) -> serde_js
     if let Some(writing_scope) = &record.operation_requirement.writing_scope {
         payload["operation_requirement"]["writing_scope"] = serde_json::json!(writing_scope);
     }
+    if !record.operation_requirement.limited_blocks.is_empty() {
+        payload["operation_requirement"]["limited_blocks"] =
+            serde_json::json!(record.operation_requirement.limited_blocks);
+    }
     if let Some(resolution) = record.operation_requirement.ordinary_resolution {
         payload["operation_requirement"]["ordinary_resolution"] = serde_json::json!({
             "profile_revision": crate::ORDINARY_PASSAGE_PROFILE, "disposition": resolution,
@@ -211,6 +215,10 @@ pub fn decode_assembly_record(value: &serde_json::Value) -> Option<CurrentPassag
                 .map(|value| serde_json::from_value(value.clone()))
                 .transpose()
                 .ok()?,
+            limited_blocks: match requirement.get("limited_blocks") {
+                Some(value) => serde_json::from_value(value.clone()).ok()?,
+                None => Vec::new(),
+            },
             ordinary_resolution: match requirement.get("ordinary_resolution") {
                 Some(value) if value["profile_revision"] == crate::ORDINARY_PASSAGE_PROFILE => {
                     Some(serde_json::from_value(value["disposition"].clone()).ok()?)

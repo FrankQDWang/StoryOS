@@ -935,10 +935,12 @@ pub use selection_reference::{
     AdmittedSelection, ChapterHeadPlace, CurrentCandidate, GrownCandidate,
     SELECTION_REFERENCE_LIMIT, SelectionReference, TextPoint, advance_candidate_references,
     assemble_selection_references, follow_chapter_head, follow_current_candidates,
-    merge_steering_references, reference_joined_candidates, select_candidate_text,
-    select_chapter_text, selection_references_unavailable,
+    follow_selected_range, merge_steering_references, reference_joined_candidates,
+    select_candidate_text, select_chapter_text, selection_references_unavailable,
 };
 
+mod limited_block;
+pub use limited_block::{BlockExtent, LimitedBlock, NamedText, ShownText};
 mod writing_scope;
 pub use writing_scope::{
     ChapterPrefix, GivenPlace, InsertionPlace, InsertionPoint, WritingPlace, WritingScope,

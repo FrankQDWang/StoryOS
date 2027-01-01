@@ -127,10 +127,16 @@ pub(super) async fn install_or_refuse(
         revision_id.clone(),
         body.clone(),
     )?);
-    // A decision Context Assembly with no Working Target item binds only the revision.
-    let current_body = match decision_target(decision).1 {
-        Some(_) => body.as_str(),
-        None => "",
+    let at_boundary = matches!(
+        decision.operation_requirement.writing_scope,
+        Some(storyos_core::WritingScope::PermittedPrefix { .. })
+    );
+    // A decision Context Assembly with no Working Target item binds only the revision. At a Writing
+    // Boundary it has a part of the text, which is the same part at the same revision.
+    let current_body = match decision_target(decision) {
+        (decided, Some(text)) if at_boundary && decided == revision_id => text,
+        (_, Some(_)) => body.as_str(),
+        (_, None) => "",
     };
     let checked = decide_compaction_install(&CompactionInstallFacts {
         source_restricted: source_restricted(&source.payload),

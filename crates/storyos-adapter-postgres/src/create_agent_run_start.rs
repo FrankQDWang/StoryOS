@@ -298,7 +298,7 @@ fn follow_put_back(
             candidate_text: &candidate.candidate_text,
         })
         .collect();
-    storyos_core::follow_current_candidates(&mut followed, &current);
+    storyos_core::follow_current_candidates(&mut followed, &current, &[]);
     followed
         .into_iter()
         .map(|admitted| admitted.reference)

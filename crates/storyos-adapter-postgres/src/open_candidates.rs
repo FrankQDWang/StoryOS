@@ -140,7 +140,11 @@ pub(crate) fn record_shown(record: &mut CurrentPassageAssemblyRecord, open: &[Op
     let shown = open.iter().filter(|candidate| {
         (named.iter()).any(|(proposal, operation)| {
             *proposal == candidate.proposal_id && *operation == candidate.operation_id
-        }) || (chapters.iter()).any(|chapter| chapter.chapter_id == candidate.chapter_id)
+        }) || (chapters.iter()).any(|chapter| {
+            chapter.chapter_id == candidate.chapter_id
+                && (chapter.read_blocks.as_ref())
+                    .is_none_or(|blocks| blocks.contains(&candidate.manuscript_block_id))
+        })
     });
     record.operation_requirement.open_candidates = Some(shown.cloned().collect());
 }
@@ -166,6 +170,7 @@ pub(crate) fn declare(record: &CurrentPassageAssemblyRecord, declared: &mut Vec<
             base_revision_id: candidate.base_authoritative_revision_id.clone(),
             collection: false,
             kind: DeclaredTargetKind::PendingCandidate,
+            extent: storyos_core::BlockExtent::Whole,
             block_text: candidate.candidate_text.clone(),
         };
         match place {

@@ -287,6 +287,7 @@ mod update_project_instruction;
 mod update_volume;
 mod validation_history;
 mod withdraw_proposal;
+mod writing_boundary_context;
 
 use std::sync::Arc;
 use std::time::Duration;

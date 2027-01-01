@@ -2,7 +2,9 @@
 //! head moves during the Run, the next RunStep reads the head (ADR 0085).
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{ChapterHeadPlace, CurrentPassageAssemblyRecord, SelectionReference};
+use storyos_core::{
+    ChapterHeadPlace, CurrentPassageAssemblyRecord, SelectionReference, WritingScope,
+};
 
 use crate::agent_run_work::complete_unavailable;
 
@@ -14,12 +16,14 @@ pub(crate) async fn follow(
     claim: &ClaimedAgentRun,
     retained: &mut CurrentPassageAssemblyRecord,
 ) -> Result<(), CompleteAgentRunError> {
-    let Some(references) = retained.operation_requirement.selection_references.as_mut() else {
+    let requirement = &mut retained.operation_requirement;
+    let writing_scope = requirement.writing_scope.as_ref();
+    let Some(references) = requirement.selection_references.as_mut() else {
         return Ok(());
     };
     let mut followed = Vec::with_capacity(references.len());
     for mut admitted in references.drain(..) {
-        match place(client, claim, &admitted.reference).await? {
+        match place(client, claim, &admitted.reference, writing_scope).await? {
             Some(ChapterHeadPlace::Moved(reference)) => {
                 admitted.reference = reference;
                 followed.push(admitted);
@@ -38,10 +42,11 @@ pub(crate) async fn follow_added(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     added: &mut Vec<SelectionReference>,
+    writing_scope: Option<&WritingScope>,
 ) -> Result<(), CompleteAgentRunError> {
     let mut followed = Vec::with_capacity(added.len());
     for reference in added.drain(..) {
-        match place(client, claim, &reference).await? {
+        match place(client, claim, &reference, writing_scope).await? {
             Some(ChapterHeadPlace::Moved(moved)) => followed.push(moved),
             Some(ChapterHeadPlace::Dropped) => {}
             None => followed.push(reference),
@@ -57,6 +62,7 @@ async fn place(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     reference: &SelectionReference,
+    writing_scope: Option<&WritingScope>,
 ) -> Result<Option<ChapterHeadPlace>, CompleteAgentRunError> {
     let SelectionReference::ChapterText {
         chapter_id,
@@ -88,7 +94,6 @@ async fn place(
     else {
         return Ok(None);
     };
-    let base = text_pairs(base);
     let head = crate::manuscript_block::load_revision_blocks(
         client,
         scope.owner_user_id.as_ref(),
@@ -98,17 +103,19 @@ async fn place(
         &head_body,
     )
     .await
-    .map(text_pairs)
     .map_err(complete_unavailable)?;
     if base.is_empty() || head.is_empty() {
         return Ok(None);
     }
-    Ok(storyos_core::follow_chapter_head(
-        reference,
-        &base,
-        &head_revision_id,
-        &head,
-    ))
+    Ok(match writing_scope {
+        Some(WritingScope::PermittedPrefix { .. }) => {
+            storyos_core::follow_selected_range(reference, &base, &head_revision_id, &head)
+        }
+        Some(WritingScope::NoLaterText { .. } | WritingScope::WholeBookReview) | None => {
+            let (base, head) = (text_pairs(base), text_pairs(head));
+            storyos_core::follow_chapter_head(reference, &base, &head_revision_id, &head)
+        }
+    })
 }
 
 /// The `(block id, text)` pairs of `blocks`.

@@ -72,7 +72,8 @@ pub(crate) async fn read_next(
     if let Some(added) = added.as_mut() {
         crate::agent_run_current_candidate::follow_added(client, &claim.project_scope, added)
             .await?;
-        crate::agent_run_current_chapter::follow_added(client, claim, added).await?;
+        let writing_scope = requirement.writing_scope.as_ref();
+        crate::agent_run_current_chapter::follow_added(client, claim, added, writing_scope).await?;
     }
     let run_references = requirement
         .selection_references
@@ -170,6 +171,7 @@ async fn move_revised_candidates(
                 &prior,
                 revision_id,
                 &location.candidate_text,
+                &requirement.limited_blocks,
             );
             grown.push(storyos_core::GrownCandidate {
                 chapter_id: &location.chapter_id,
@@ -183,10 +185,10 @@ async fn move_revised_candidates(
         }
     }
     // ADR 0071: the Chapter references of the joined blocks move to their new candidates.
-    requirement.selection_references = requirement
-        .selection_references
-        .take()
-        .map(|references| storyos_core::reference_joined_candidates(references, &grown));
+    requirement.selection_references = requirement.selection_references.take().map(|references| {
+        let limited = &requirement.limited_blocks;
+        storyos_core::reference_joined_candidates(references, &grown, limited)
+    });
     Ok(())
 }
 
@@ -284,6 +286,7 @@ pub(crate) async fn advance(
             receipt_id: &input.receipt_id,
             decision_position: &position,
             passage_targets: requirement.passage_targets.as_deref(),
+            limited_blocks: &requirement.limited_blocks,
             place: storyos_core::GivenPlace::StepBefore(requirement.writing_scope.as_ref()),
             skill_requirements: requirement
                 .skill_requirements

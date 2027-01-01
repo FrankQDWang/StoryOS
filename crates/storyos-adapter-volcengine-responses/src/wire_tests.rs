@@ -127,6 +127,49 @@ fn a_joinable_block_is_marked_in_the_target_blocks() {
     );
 }
 
+/// A request at a Writing Boundary marks each Block of which it shows a part, and it lists a Block that the
+/// author names in a later Chapter.
+#[test]
+fn a_part_of_a_block_is_marked_and_a_named_block_of_a_later_chapter_is_listed() {
+    let DestinationRequest::Create(request) = crate::tests::create(
+        crate::tests::route("http://127.0.0.1:9"),
+        RequestAttempt::New,
+    ) else {
+        unreachable!("create() makes a Create request")
+    };
+    let chapter = request.declared_targets[0].clone();
+    let part = DeclaredTarget {
+        extent: storyos_core::BlockExtent::Part,
+        ..chapter.clone()
+    };
+    let suggestion = DeclaredTarget {
+        extent: storyos_core::BlockExtent::Part,
+        ..pending_candidate(&chapter)
+    };
+    let named = DeclaredTarget {
+        chapter_id: "chapter-fog".to_owned(),
+        block_id: "block-fog".to_owned(),
+        extent: storyos_core::BlockExtent::Named,
+        ..chapter.clone()
+    };
+    let expected = format!(
+        "[block_id: {}] {PART_MARK}\n{text}\n\n\
+         [block_id: block-2] (open suggestion) {PART_MARK}\n{}\n\n\
+         [block_id: block-fog]\n{text}",
+        chapter.block_id,
+        suggestion.block_text,
+        text = chapter.block_text,
+    );
+    let request = CreateRequest {
+        declared_targets: vec![part, suggestion, named],
+        ..request
+    };
+
+    let text = request_text(&request);
+    let targets = text.split_once("Target blocks:\n").map(|(_, text)| text);
+    assert_eq!(targets, Some(expected.as_str()));
+}
+
 #[test]
 fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
     let DestinationRequest::Create(request) = crate::tests::create(
@@ -176,7 +219,12 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
         .declared_targets
         .iter()
         .filter(|target| {
-            storyos_core::listed_target(&target.chapter_id, target.kind, &request.chapter_id)
+            storyos_core::listed_target(
+                &target.chapter_id,
+                target.kind,
+                target.extent,
+                &request.chapter_id,
+            )
         })
         .map(|target| target.block_text.clone())
         .collect::<Vec<_>>();

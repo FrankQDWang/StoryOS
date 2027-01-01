@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::writing_scope::{Side, follow_point, moved};
+use crate::{LimitedBlock, ManuscriptBlock};
+
 /// The most references that one assistant message can hold.
 pub const SELECTION_REFERENCE_LIMIT: usize = 8;
 
@@ -83,17 +86,30 @@ impl AdmittedSelection {
     }
 }
 
+/// The entry of the candidate of `admitted` in the `limited` Blocks of the request that showed it.
+fn limited_block<'a>(
+    admitted: &AdmittedSelection,
+    limited: &'a [LimitedBlock],
+) -> Option<&'a LimitedBlock> {
+    (limited.iter()).find(|block| {
+        block.is_part() && admitted.manuscript_block_ids == [block.manuscript_block_id.as_str()]
+    })
+}
+
 /// Move the candidate references of a revised Proposal to its new revision. Each Operation of
 /// the Proposal shares the revision. The revised candidate gets a new text, so its reference
 /// covers all of that text. The ranges of the other Operations stay. A reference that an earlier
-/// location of the same growth already moved to the new revision still gets its new range.
+/// location of the same growth already moved to the new revision still gets its new range. A reference
+/// to a candidate of `limited` covers only the range that the request showed.
 pub fn advance_candidate_references<'a>(
     references: impl IntoIterator<Item = &'a mut AdmittedSelection>,
     revised: &super::ProposalCandidateTarget,
     new_revision_id: &str,
     new_text: &str,
+    limited: &[LimitedBlock],
 ) {
     for admitted in references {
+        let shown = limited_block(admitted, limited);
         if let SelectionReference::ProposalCandidateText {
             proposal_id,
             operation_id,
@@ -107,10 +123,21 @@ pub fn advance_candidate_references<'a>(
         {
             *revision_id = new_revision_id.to_owned();
             if *operation_id == revised.operation_id {
-                *start_offset = 0;
-                *end_offset = u32::try_from(new_text.encode_utf16().count()).unwrap_or(u32::MAX);
+                (*start_offset, *end_offset) = range_of(new_text, shown);
+                admitted.candidate_text = Some(new_text.to_owned());
             }
         }
+    }
+}
+
+/// The UTF-16 range of `text` that the request showed: all of it, or the range of `shown`.
+fn range_of(text: &str, shown: Option<&LimitedBlock>) -> (u32, u32) {
+    match shown {
+        Some(shown) => shown.shown_units(text),
+        None => (
+            0,
+            u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX),
+        ),
     }
 }
 
@@ -122,12 +149,15 @@ pub struct CurrentCandidate<'a> {
 
 /// Move each candidate reference to the current revision of its candidate in `current`.
 /// A reference whose candidate text changed covers all of the current text. The other
-/// references keep their ranges.
-pub fn follow_current_candidates<'a>(
-    references: impl IntoIterator<Item = &'a mut AdmittedSelection>,
+/// references keep their ranges. A reference to a candidate of `limited` follows the change as its range does,
+/// and it goes out when no text of the range stays.
+pub fn follow_current_candidates(
+    references: &mut Vec<AdmittedSelection>,
     current: &[CurrentCandidate<'_>],
+    limited: &[LimitedBlock],
 ) {
-    for admitted in references {
+    references.retain_mut(|admitted| {
+        let shown = limited_block(admitted, limited);
         if let SelectionReference::ProposalCandidateText {
             proposal_id,
             operation_id,
@@ -143,13 +173,35 @@ pub fn follow_current_candidates<'a>(
             && candidate.target.revision_id != *revision_id
         {
             revision_id.clone_from(&candidate.target.revision_id);
-            if admitted.candidate_text.as_deref() != Some(candidate.candidate_text) {
-                *start_offset = 0;
-                *end_offset = u32::try_from(candidate.candidate_text.encode_utf16().count())
-                    .unwrap_or(u32::MAX);
+            let now = candidate.candidate_text;
+            match admitted.candidate_text.as_deref() {
+                Some(earlier) if earlier == now => {}
+                Some(earlier) if shown.is_some() => {
+                    let place = |units, side| moved_units(units, side, earlier, now);
+                    *start_offset = place(*start_offset, Side::RangeStart);
+                    *end_offset = place(*end_offset, Side::RangeEnd);
+                    return *start_offset < *end_offset;
+                }
+                Some(_) | None => (*start_offset, *end_offset) = range_of(now, None),
             }
         }
-    }
+        true
+    });
+}
+
+/// The UTF-16 offset in `now` of the edge `units` of a range of `earlier`.
+fn moved_units(units: u32, side: Side, earlier: &str, now: &str) -> u32 {
+    let wanted = usize::try_from(units).unwrap_or(usize::MAX);
+    let at = (earlier.chars())
+        .scan(0, |length, char| {
+            *length += char.len_utf16();
+            (*length <= wanted).then_some(())
+        })
+        .count();
+    let (earlier, now): (Vec<char>, Vec<char>) = (earlier.chars().collect(), now.chars().collect());
+    let place = moved(at, side, &earlier, &now);
+    let units: usize = now[..place].iter().map(|char| char.len_utf16()).sum();
+    u32::try_from(units).unwrap_or(u32::MAX)
 }
 
 /// The place of a Chapter text reference in the current head of its Chapter (ADR 0085).
@@ -229,6 +281,47 @@ pub fn follow_chapter_head(
     }))
 }
 
+/// Move a Chapter text reference of a request at a Writing Boundary to the head `head_revision_id` of its
+/// Chapter, as the Insertion Point moves. The range does not grow, so text that the author adds outside it
+/// stays out. `None` leaves the reference as `follow_chapter_head` does.
+pub fn follow_selected_range(
+    reference: &SelectionReference,
+    base: &[ManuscriptBlock],
+    head_revision_id: &str,
+    head: &[ManuscriptBlock],
+) -> Option<ChapterHeadPlace> {
+    let SelectionReference::ChapterText {
+        chapter_id,
+        base_authoritative_revision_id,
+        start,
+        end,
+    } = reference
+    else {
+        return None;
+    };
+    let pairs = |blocks: &[ManuscriptBlock]| -> Vec<_> {
+        (blocks.iter())
+            .map(|block| (block.manuscript_block_id.clone(), block.text.clone()))
+            .collect()
+    };
+    if base_authoritative_revision_id == head_revision_id {
+        return None;
+    }
+    select_chapter_text(&pairs(base), start, end)?;
+    let range = follow_point(start, Side::RangeStart, base, head)
+        .zip(follow_point(end, Side::RangeEnd, base, head))
+        .filter(|(start, end)| select_chapter_text(&pairs(head), start, end).is_some());
+    Some(match range {
+        Some((start, end)) => ChapterHeadPlace::Moved(SelectionReference::ChapterText {
+            chapter_id: chapter_id.clone(),
+            base_authoritative_revision_id: head_revision_id.to_owned(),
+            start,
+            end,
+        }),
+        None => ChapterHeadPlace::Dropped,
+    })
+}
+
 /// One pending candidate that a Proposal Growth revised or added, at its new Revision.
 pub struct GrownCandidate<'a> {
     pub chapter_id: &'a str,
@@ -242,10 +335,12 @@ pub struct GrownCandidate<'a> {
 /// revised candidate. Each joined candidate gets one reference to all of its text, in the place of
 /// the first Chapter reference that covers its block. A Chapter reference that covers a joined block
 /// stays only when it also covers a block that did not grow. A removal has no candidate, so the
-/// Chapter reference of its block stays (ADR 0116).
+/// Chapter reference of its block stays (ADR 0116). A reference to a joined candidate of `limited` covers only
+/// the range that the request showed.
 pub fn reference_joined_candidates(
     references: Vec<AdmittedSelection>,
     grown: &[GrownCandidate<'_>],
+    limited: &[LimitedBlock],
 ) -> Vec<AdmittedSelection> {
     let grown: Vec<&GrownCandidate<'_>> = grown
         .iter()
@@ -299,17 +394,23 @@ pub fn reference_joined_candidates(
             moved.push(admitted);
         }
         moved.extend(added.into_iter().map(|candidate| {
+            let shown = (limited.iter())
+                .find(|block| block.manuscript_block_id == candidate.manuscript_block_id);
+            let (start_offset, end_offset) = range_of(candidate.candidate_text, shown);
             AdmittedSelection {
                 reference: SelectionReference::ProposalCandidateText {
                     chapter_id: candidate.chapter_id.to_owned(),
                     proposal_id: candidate.target.proposal_id.clone(),
                     operation_id: candidate.target.operation_id.clone(),
                     revision_id: candidate.target.revision_id.clone(),
-                    start_offset: 0,
-                    end_offset: u32::try_from(candidate.candidate_text.encode_utf16().count())
-                        .unwrap_or(u32::MAX),
+                    start_offset,
+                    end_offset,
                 },
-                selected_text: Some(candidate.candidate_text.to_owned()),
+                selected_text: select_candidate_text(
+                    candidate.candidate_text,
+                    start_offset,
+                    end_offset,
+                ),
                 manuscript_block_ids: vec![candidate.manuscript_block_id.to_owned()],
                 candidate_text: Some(candidate.candidate_text.to_owned()),
             }

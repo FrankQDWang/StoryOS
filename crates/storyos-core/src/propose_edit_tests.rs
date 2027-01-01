@@ -9,6 +9,7 @@ fn declared(block: &str, kind: DeclaredTargetKind) -> DeclaredLocation {
         kind,
         block_text: (kind != DeclaredTargetKind::PendingCandidate)
             .then(|| format!("Text of {block}.")),
+        limited: None,
     }
 }
 
