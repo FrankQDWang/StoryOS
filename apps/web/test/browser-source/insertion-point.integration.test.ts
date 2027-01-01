@@ -2,11 +2,14 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { CreateAgentRunInput } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { CHAPTER_B, LOCATION, RUN, openWorkspace, searchMatch, seedRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { AUTHOR_EDITS, CHAPTER_B, LOCATION, RUN, UNDO, openWorkspace, searchMatch, seedRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, click, suggest } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT } from "./scenario.ts";
+import { named } from "./search-manuscript-page.ts";
 import { authorCanSend } from "./send-control.ts";
+import { SOURCE, chapterSource, settingsRoutes } from "./settings-card-sources.ts";
 
 // The caret that an act of the author gave goes with each request (#2779).
 useArrivalWorkspace();
@@ -40,12 +43,8 @@ const reloads = async (page: Page, change: () => void = () => {}) => {
   await frames(5);
 };
 const offsetShown = () => getSelection()!.anchorOffset;
-/** Sends a message from the composer, and gives the Insertion Point of its request as the Block, the offset, and the Revision. */
-async function sends(page: Page) {
-  await userEvent.click(document.querySelector('textarea[name="assistant-message"]')!);
-  await userEvent.keyboard("问");
-  await expect.poll(() => authorCanSend()).toBe(true);
-  await userEvent.keyboard("{Enter}");
+/** The Insertion Point of the one request as the Block, the offset, and the Revision. */
+async function sent(page: Page) {
   await expect.poll(() => page.server.runRequests.length).toBe(1);
   const input = page.server.runRequests[0]!.body.create_agent_run_input as CreateAgentRunInput;
   const { working_target: target, insertion_point: point } = input;
@@ -54,14 +53,32 @@ async function sends(page: Page) {
   const { base_authoritative_revision_id: revision, point: { manuscript_block_id: block, offset } } = point;
   return { chapterId, point: [block, offset], saved: revision === page.server.texts[page.server.currentChapter()]!.revision };
 }
+/** Sends a message from the composer. */
+async function sends(page: Page) {
+  await userEvent.click(document.querySelector('textarea[name="assistant-message"]')!);
+  await userEvent.keyboard("问");
+  await expect.poll(() => authorCanSend()).toBe(true);
+  await userEvent.keyboard("{Enter}");
+  return sent(page);
+}
 const none = (chapterId = CHAPTER) => ({ chapterId, point: undefined });
 const at = (block: string, offset: number, chapterId = CHAPTER) => ({ chapterId, point: [block, offset], saved: true });
 
-it("sends no point for the caret that the page puts at the start of a Chapter", async () => {
+// A key that does not move the caret or change the text gives no caret.
+it.each(["no key", "{Shift}", "{Meta>}c{/Meta}", "{Escape}", "{ArrowLeft}"])("sends no point for the caret that the page puts at the start of a Chapter, after %s", async (key) => {
   const page = await start();
-  // The press of a modifier key is no act in the text.
-  await userEvent.keyboard("{Shift}");
+  if (key !== "no key") await userEvent.keyboard(key);
+  await frames(3);
   expect([document.activeElement === page.editor(), offsetShown()]).toEqual([true, 0]);
+  expect(await sends(page)).toEqual(none());
+});
+
+it("sends and keeps no point after the shortcut of a reload in a Chapter with no place", async () => {
+  const page = await start();
+  // The browser of the tests does not load the page at ⌘R.
+  page.editor().dispatchEvent(new KeyboardEvent("keydown", { key: "r", code: "KeyR", metaKey: true, bubbles: true, cancelable: true }));
+  await reloads(page);
+  expect(JSON.parse(localStorage.getItem(KEY)!)[CHAPTER].caret).toBe(undefined);
   expect(await sends(page)).toEqual(none());
 });
 
@@ -78,6 +95,20 @@ it("sends the caret of a key, and of typed text in the saved Revision", async ()
   await userEvent.keyboard("新");
   await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Rain fell.\nWind新 rose.");
   expect(await sends(page)).toEqual(at(SECOND, 5));
+});
+
+it("sends the caret of the Revision with the letters when the author sends during their save", async () => {
+  const page = await start();
+  await goesTo(page, 1, 4);
+  page.server.hold(AUTHOR_EDITS);
+  await userEvent.keyboard("新");
+  await expect.poll(() => page.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await userEvent.click(document.querySelector('textarea[name="assistant-message"]')!);
+  await userEvent.keyboard("问{Enter}");
+  await frames(5);
+  expect(page.server.runRequests).toEqual([]);
+  page.server.release(AUTHOR_EDITS);
+  expect(await sent(page)).toEqual(at(SECOND, 5));
 });
 
 it("sends the last place that an act of the author gave, after a reload and after another Chapter", async () => {
@@ -137,6 +168,31 @@ it("sends the end of a search match that the author opened", async () => {
   expect(await sends(page)).toEqual(at(SECOND, 9));
 });
 
+// After a reload the page has no copy of the Chapter.
+it.each([["in that Chapter", "a copy"], ["in that Chapter", "no copy"], ["after another Chapter and back", "a copy"],
+  ["after another Chapter and back", "no copy"]])("gives no caret at a source link, and keeps the place of the author: %s, with %s", async (when, copy) => {
+  const page = await start((server) => { settingsRoutes(server, [chapterSource(CHAPTER_B)]); });
+  await userEvent.click(page.button(CHAPTER_B));
+  await page.opened("Chapter B");
+  await goesTo(page, 1, 4);
+  await userEvent.click(page.button(CHAPTER));
+  await page.opened("Chapter A");
+  if (copy === "no copy") await reloads(page);
+  await click("[data-project-settings-link]");
+  await click('[data-settings-item="memory"]');
+  await click(SOURCE);
+  await page.opened("Chapter B");
+  await frames(5);
+  expect(offsetShown()).toBe(0);
+  if (when === "in that Chapter") return expect(await sends(page)).toEqual(none(CHAPTER_B));
+  await userEvent.click(page.button(CHAPTER));
+  await page.opened("Chapter A");
+  await userEvent.click(page.button(CHAPTER_B));
+  await page.opened("Chapter B");
+  await frames(5);
+  expect(await sends(page)).toEqual(at(SECOND, 4, CHAPTER_B));
+});
+
 it("sends the end of the paragraph for the location of a change that the author opened", async () => {
   const page = await start((server) => {
     suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: SECOND }],
@@ -165,11 +221,42 @@ it("sends the change of an Author Undo from outside the text", async () => {
   expect(await sends(page)).toEqual(at(BLOCK, TEXTS[0]!.length - 1));
 });
 
+it("sends the change of an Author Undo whose text only the Server knows", async () => {
+  const page = await start((server) => {
+    server.undoEdits = true;
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, blocks: [{ manuscript_block_id: BLOCK, text: "河边有林舟。" }] };
+    named("Base", "林舟来了", "河边有林舟。")(server);
+  });
+  await searchManuscriptFor(page.root, "林舟");
+  await click("[data-replace-open]");
+  await click("[data-replace-all]");
+  await expect.poll(() => [page.server.texts[CHAPTER_B]!.body, page.saveState()]).toEqual(["河边有。", "saved"]);
+  await userEvent.click(page.button(CHAPTER_B));
+  await page.opened("Chapter B");
+  page.server.hold(UNDO);
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => [page.footer(), page.server.isHeld(UNDO)]).toEqual(["正在撤销…", true]);
+  page.server.release(UNDO);
+  await expect.poll(() => [page.shown().body, page.shown().editable, page.saveState()]).toEqual(["河边有林舟。", true, "saved"]);
+  await frames(5);
+  expect(await sends(page)).toEqual(at(BLOCK, 5, CHAPTER_B));
+});
+
 it("sends the end of the paragraph for a caret in its candidate", async () => {
   const page = await start((server) => { suggest(server, ONE); });
   await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
   await userEvent.click(document.querySelector(".block-proposal-text")!);
   expect(await sends(page)).toEqual(at(BLOCK, TEXTS[0]!.length));
+});
+
+it("sends no point when the page moves its caret out of a paragraph that an accepted removal takes away", async () => {
+  const page = await start((server) => {
+    suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: BLOCK, operation_kind: "removal", candidate_text: "" }] });
+  });
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [page.shown().body, page.shown().editable, page.saveState()]).toEqual([TEXTS[1], true, "saved"]);
+  await frames(5);
+  expect(await sends(page)).toEqual(none());
 });
 
 it.each(["a caret of the author", "no caret of the author"])("keeps %s in the next editor after 接受", async (kind) => {

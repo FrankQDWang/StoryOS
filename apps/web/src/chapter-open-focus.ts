@@ -26,12 +26,8 @@ const endLatest = () => {
   pageChoice.latest.at = null;
 };
 
-/** A press of a modifier key alone is no act of the author. */
-export const isModifierKey = (event: Event): boolean =>
-  event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key);
-
 const acted = (event: Event) => {
-  if (isModifierKey(event)) return;
+  if (event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
   endLatest();
   for (const act of acts) act();
 };

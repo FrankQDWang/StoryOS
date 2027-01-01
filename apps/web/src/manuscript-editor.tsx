@@ -611,7 +611,6 @@ export function ManuscriptEditor({
     const { doc } = editor.state;
     editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(doc.resolve(clamp(initialSelection.anchor)),
       doc.resolve(clamp(initialSelection.head)))));
-    placed.current = true;
     showStart(editor.view);
     dropHeldKey();
     focusText(editor.view);
@@ -879,6 +878,7 @@ export function ManuscriptEditor({
         ? changedEnd(rendered, blocks) : undefined;
       hydrateManuscriptBlocks(editor, blocks, end !== undefined ? { anchor: end, head: end }
         : keptPlaces(selectedPlaces(editor.state.doc, editor.state.selection), rendered ?? [], blocks), end !== undefined);
+      if (end !== undefined) placed.current = true;
       showCards();
     }
     textTakenRef.current = textGiven;

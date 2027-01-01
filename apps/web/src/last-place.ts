@@ -6,7 +6,7 @@ import type { Editor } from "@tiptap/react";
 import type { InsertionPoint, ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { keptPlaceKey } from "./accepted-at-click.ts";
 import { isRecord, readRecord, writeRecord } from "./browser-record.ts";
-import { dropHeldKey, isModifierKey, jumpOpens, opensForJump, showsLastPlace } from "./chapter-open-focus.ts";
+import { dropHeldKey, jumpOpens, opensForJump, showsLastPlace } from "./chapter-open-focus.ts";
 import { ownerOf, type Place, positionOf } from "./kept-caret.ts";
 import { readManuscriptParagraphs } from "./manuscript-doc.ts";
 import { cardButton, isStoryosHydrateTransaction } from "./manuscript-tiptap-adapter.ts";
@@ -161,17 +161,21 @@ export function useLastPlace(editor: Editor | null, { placed, places, editable, 
   useLayoutEffect(() => {
     if (editor === null) return;
     const { dom } = editor.view;
-    const acts = (event: Event) => {
-      if (cardButton(event.target) === null && !isModifierKey(event)) placed.current = true;
+    let { selection } = editor.state;
+    const presses = (event: Event) => {
+      if (cardButton(event.target) === null) placed.current = true;
     };
-    const types = ({ transaction }: { transaction: Transaction }) => {
-      if (transaction.docChanged && !isStoryosHydrateTransaction(transaction)) placed.current = true;
+    // A key counts only when it moves the caret or changes the text. The page marks the transactions that put the caret.
+    const moves = ({ transaction }: { transaction: Transaction }) => {
+      const moved = transaction.docChanged || !transaction.selection.eq(selection);
+      ({ selection } = transaction);
+      if (moved && !isStoryosHydrateTransaction(transaction) && transaction.getMeta(keptPlaceKey) === undefined) placed.current = true;
     };
-    for (const kind of ["keydown", "pointerdown"]) dom.addEventListener(kind, acts);
-    editor.on("transaction", types);
+    dom.addEventListener("pointerdown", presses);
+    editor.on("transaction", moves);
     return () => {
-      for (const kind of ["keydown", "pointerdown"]) dom.removeEventListener(kind, acts);
-      editor.off("transaction", types);
+      dom.removeEventListener("pointerdown", presses);
+      editor.off("transaction", moves);
     };
   }, [editor]);
   // The caret of the last place shows when the text first takes input, so no caret shows that takes no letter.
