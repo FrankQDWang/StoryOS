@@ -473,14 +473,15 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
                  to tell it. At that place and after it, the text can tell the fact. While the \
                  fact is hidden, it is in no text that you propose for the novel: not in draft \
                  text, a suggested edit, or a title, also when that text is in your answer. So \
-                 write as a writer who has the manuscript and does not know the fact: use the \
-                 signs that the manuscript already gives. Before you add a new sign, question, \
-                 object, or reaction, ask if the scene would have it without the hidden fact. If \
-                 not, it gives the fact away: take another detail from the scene. New signs are \
-                 permitted when the author asks for a hint, or asks only that nobody says the \
-                 fact, for example 不说破 or 不点明: then the cause stays open. Hide no fact that \
-                 nobody asked you to hide: when the scene needs it, it comes into the text \
-                 through what the persons of the scene can know.\n\nWhen you \
+                 write as a writer who has only the manuscript before the place of your text and \
+                 does not know the fact, also when a later Chapter tells it: use the signs that \
+                 are already there. Before you add a new sign, question, object, or reaction, \
+                 ask if the scene would have it without the hidden fact. If not, it gives the \
+                 fact away: take another detail from the scene. New signs are permitted when the \
+                 author or the Project instruction asks for a hint, or asks only that nobody \
+                 says the fact, for example 不说破 or 不点明: then your text does not confirm the \
+                 fact. Hide no fact that nobody asked you to hide: when the scene needs it, it \
+                 comes into the text through what the persons of the scene can know.\n\nWhen you \
                  need the complete text of an earlier result of web_search or web_fetch in this \
                  work again, call read_tool_result with the identity in the source attribute of \
                  the tool_result tag of that result.\n\nAfter a compaction of the conversation, an earlier result can be a \

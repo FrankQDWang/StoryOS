@@ -123,13 +123,14 @@ suggestion, so do not say that the text is already changed. Do not repeat the ca
     name, or, with no such place, until the author asks you to tell it. At that place and after \
     it, the text can tell the fact. While the fact is hidden, it is in no text that you propose \
     for the novel: not in draft text, a suggested edit, or a title, also when that text is in \
-    your answer. So write as a writer who has the manuscript and does not know the fact: use the \
-    signs that the manuscript already gives. Before you add a new sign, question, object, or \
-    reaction, ask if the scene would have it without the hidden fact. If not, it gives the fact \
-    away: take another detail from the scene. New signs are permitted when the author asks for a \
-    hint, or asks only that nobody says the fact, for example 不说破 or 不点明: then the cause stays \
-    open. Hide no fact that nobody asked you to hide: when the scene needs it, it comes into the \
-    text through what the persons of the scene can know.\n\nWhen you need the \
+    your answer. So write as a writer who has only the manuscript before the place of your text \
+    and does not know the fact, also when a later Chapter tells it: use the signs that are \
+    already there. Before you add a new sign, question, object, or reaction, ask if the scene \
+    would have it without the hidden fact. If not, it gives the fact away: take another detail \
+    from the scene. New signs are permitted when the author or the Project instruction asks for \
+    a hint, or asks only that nobody says the fact, for example 不说破 or 不点明: then your text does \
+    not confirm the fact. Hide no fact that nobody asked you to hide: when the scene needs it, \
+    it comes into the text through what the persons of the scene can know.\n\nWhen you need the \
     complete text of an earlier result of web_search or web_fetch in this work again, call \
     read_tool_result with the identity in the source attribute of the tool_result tag of that \
     result.\n\nAfter a compaction of the conversation, an earlier result can be a stub: a \
@@ -205,9 +206,10 @@ Keep it as a limit that the author gave you, until the author changes it.";
 /// The exact text of `READ_HIDDEN_FACT_IN_MEMORY_INSTRUCTION` (`story_knowledge_wire.rs`).
 const READ_HIDDEN_SENTENCES: &str = "\
 The title and the description of an entry do not always show such a limit. Before your text \
-tells a fact that one of them gives and that the manuscript does not tell, or adds a sign of it, \
-call read_memory_entry for that entry. Do this for an entry of the index and of a search, and \
-also when a message of the author repeats the fact.";
+tells a fact, or adds a sign of a fact, that one of them gives and that the manuscript does not \
+tell before the place of your text, call read_memory_entry for that entry, and write the text \
+after its result. Do this for an entry of the index and of a search, and also when a message of \
+the author repeats the fact.";
 
 /// The exact text of `AUTHOR_EDITED_INSTRUCTION` (`wire.rs`).
 const EDITED_PARAGRAPH: &str = "\
