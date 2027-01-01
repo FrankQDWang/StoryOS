@@ -624,6 +624,9 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await expect(page.locator("[data-assistant-current-run]")).toHaveCount(0);
     const newResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname.endsWith("/agent-runs") && response.request().method() === "POST");
+    // With the caret at the end of the text, the request has the whole Chapter.
+    await page.locator("[data-manuscript-editor] > p").last().click();
+    await page.keyboard.press("End");
     await page.locator('[name="assistant-message"]').fill("Help with this passage.");
     await page.locator(".composer button.send-button").click();
     const newAcknowledgement = await (await newResponse).json() as CreateAgentRunResponse;

@@ -230,16 +230,19 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await page.locator(`[data-assistant-conversation-entry="${first.conversationId}"]`).click();
     await turn(talk.runId).waitFor();
 
-    // 5. The author goes back to Chapter A, so the Runs work on Chapter A.
+    // 5. No text follows Chapter B, so the Runs that use the Memory work on Chapter B (#2781).
     // Run 1 of the step reads entry 2. Its request has the Chapter list and the Memory Index, and the panel shows one
-    // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Statement 2
-    // ends the quiet time of the index work. Run 3 finds the passage of Chapter B with a keyword, reads Chapter B, and finds the
-    // passage by meaning, and the panel shows one line for each use.
-    const chapterA = page.locator(`button[data-chapter-id="${setup.chapterId}"]`);
-    await chapterA.click();
-    await expect(chapterA).toHaveAttribute("aria-current", "true");
-    await expect(page.locator(".editor-panel h2")).toHaveText("第1章 Chapter A");
-    await page.locator(SAVED).waitFor();
+    // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Then the author
+    // goes back to Chapter A. Statement 2 ends the quiet time of the index work. Run 3 finds the passage of Chapter B with
+    // a keyword, reads Chapter B, and finds the passage by meaning, and the panel shows one line for each use.
+    const openChapter = async (chapterId: string, title: string) => {
+      const row = page.locator(`button[data-chapter-id="${chapterId}"]`);
+      await row.click();
+      await expect(row).toHaveAttribute("aria-current", "true");
+      await expect(page.locator(".editor-panel h2")).toHaveText(title);
+      await page.locator(SAVED).waitFor();
+    };
+    await openChapter(chapterB, "第2章 Chapter B");
     // The steps of a settled Run are in a folded group above its result.
     const stepsOf = async (lines: readonly (string | RegExp)[]) => {
       await current.locator("[data-assistant-steps]").click();
@@ -249,7 +252,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal(read.request.create_agent_run_input.conversation.kind, "existing");
     assert.equal(read.conversationId, first.conversationId);
     assert.deepEqual(read.request.create_agent_run_input.working_target,
-      { kind: "current_chapter", chapter_id: setup.chapterId });
+      { kind: "current_chapter", chapter_id: chapterB });
     assert.deepEqual([(await sent(read.runId, "chapter_list")).length, (await sent(read.runId, "memory_index")).length],
       [1, 1]);
     await stepsOf(["查看了记忆「林舟与阿禾」"]);
@@ -263,6 +266,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       FROM storyos.tool_calls WHERE run_id = '${recalled.runId}'::uuid AND function_name <> 'finish'`),
     "search_memory settled");
     await stepsOf([/^检索了记忆「铜铃」（\d+ 条）$/u]);
+    await openChapter(setup.chapterId, "第1章 Chapter A");
     await value(`UPDATE storyos.passage_index_work SET not_before = clock_timestamp() - interval '1 second'
       WHERE project_id = '${project}'::uuid`);
     await workUntil("the index work", async () => await value(`SELECT (count(*) > 0
@@ -308,6 +312,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     // The next Run has the flag in its Memory Index, reads the entry, and asks the author. It writes no entry.
     await page.goto(workspace);
     await page.locator('[data-assistant-availability="available"]').waitFor();
+    await openChapter(chapterB, "第2章 Chapter B");
     const versions = () => value(`SELECT string_agg(version || ' ' || (cause ->> 'kind'), ', ' ORDER BY version)
       FROM storyos.memory_entry_versions WHERE project_id = '${project}'::uuid AND entry_number = 1`);
     // The answer names the entry that it used with its sentence (ADR 0131), and a press marks that sentence in the
