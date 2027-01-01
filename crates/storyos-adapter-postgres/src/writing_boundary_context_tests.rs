@@ -615,7 +615,7 @@ async fn a_long_hidden_text_does_not_refuse_the_summary_of_a_compaction() {
     assert_eq!(states, json!([["installed", null]]));
 }
 
-/// The author adds text at the two edges of the selected range while the Run works. The next request has the
+/// The author adds text at the start of the selected range while the Run works. The next request has the
 /// range and not the added text.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
