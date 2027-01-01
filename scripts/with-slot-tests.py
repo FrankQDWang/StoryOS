@@ -13,6 +13,9 @@ import unittest
 from lane_test_tools import ROOT, RUNNER, wait_for
 
 WITH_SLOT, EVIDENCE = ROOT / "scripts/with-slot.sh", ROOT / "scripts/check-evidence.sh"
+# A shell starts a command with `&` with SIGINT ignored, and each child gets that. This handler gives the children of the
+# tests the default action.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 LINE = r"^Check Evidence Line: tier={} commit=\w+ tree=\w+ result=PASS time=\S+ duration=(\d+)s\n\Z"
 
 
