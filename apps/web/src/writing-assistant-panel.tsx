@@ -539,7 +539,7 @@ export function WritingAssistantPanel({
   const noConnection = noAnswer || (held && !savesSlowly && stopsLong);
   // While a message waits for that end, only the line of the message shows.
   const stopLine = stopping && shownSend === undefined && shownOpening === undefined;
-  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
+  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在思考…` does not
   // show, also between two reads of a text that grows.
   const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
   // The Run that works in the panel. After its end it stays here until the author is at the end or another Run shows, so

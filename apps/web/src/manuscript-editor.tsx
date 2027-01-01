@@ -47,7 +47,6 @@ import { keptPlaces, placeIn, positionOf, selectedPlaces, type KeptCaret, type S
 import type { ProposalFocus } from "./proposal-focus.ts";
 import { dropHeldKey, jumpEnded, jumpOpens, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
 import { showStart, useLastPlace } from "./last-place.ts";
-import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard, type SelectionCardControls } from "./selection-card.tsx";
@@ -1056,7 +1055,6 @@ export function ManuscriptEditor({
     showRefusal(open.map(candidateKey).filter((owner) => refused.includes(owner)), CANDIDATE_WAITS_FOR_CHAPTER);
   };
   return <>
-    <ParagraphRail editor={editor} />
     <EditorContent editor={editor} className="manuscript-editor-frame" />
     {/* A live region with no status role keeps one status line on the page; each announcement has a new text. */}
     <p className="editor-announcement" aria-live="polite" aria-atomic="true">

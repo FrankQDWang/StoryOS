@@ -126,16 +126,16 @@ function heldParts(state: EditorState) {
 const RETURNED = -1;
 
 /** A paragraph that the page shows: the part `part` of the Block at `position`. Part 0 shows in the Block. */
-export interface ShownBlock { position: number; part: number; blockId: string | undefined; heading: boolean; text: string }
+export interface ShownBlock { position: number; part: number; blockId: string | undefined }
 
 /** The paragraphs that the page shows, as `heldParts` gives them. */
 export function shownBlocks(state: EditorState): ShownBlock[] {
   const shown: ShownBlock[] = heldParts(state).flatMap(({ node, position, blockId, parts }) => (parts ?? [node.textContent])
-    .map((text, part) => ({ position, part, blockId, heading: part === 0 && node.type.name === "heading", text })));
+    .map((_, part) => ({ position, part, blockId })));
   for (const item of heldBlocksKey.getState(state) ?? []) {
     if (!("after" in item)) continue;
     const at = shown.map((block) => String(block.blockId ?? state.doc.nodeAt(block.position)?.attrs.id)).lastIndexOf(String(item.after));
-    shown.splice(at + 1, 0, { position: shown[at]?.position ?? 0, part: RETURNED, blockId: item.blockId, heading: item.heading, text: item.text });
+    shown.splice(at + 1, 0, { position: shown[at]?.position ?? 0, part: RETURNED, blockId: item.blockId });
   }
   return shown;
 }

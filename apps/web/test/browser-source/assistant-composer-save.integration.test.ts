@@ -358,7 +358,7 @@ it.each([
     const lines = () => [...turn().querySelectorAll(".assistant-result")].map((part) => part.textContent);
     await expect.poll(lines).toEqual([line]);
     const ended = { control: panel.shown(), again: turn().querySelector("[data-regenerate-answer]") !== null,
-      works: turn().textContent!.includes("正在处理…") };
+      works: turn().textContent!.includes("正在思考…") };
     await panel.type(MESSAGE);
     await expect.poll(panel.shown).toBe("发送");
 

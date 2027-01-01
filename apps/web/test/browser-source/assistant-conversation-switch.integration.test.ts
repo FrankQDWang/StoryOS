@@ -339,10 +339,10 @@ it("shows the selected Conversation before its newest Run answers, and no part o
     });
   });
 
-// A Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
+// A Run that works shows `正在思考…`, also before its Run read answers. The test above shows the
 // result of a Run whose row is completed, and the table test below shows the plan of a Run that works.
 it.each(["queued", "claimed", "paused"] as const)(
-  "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
+  "shows `正在思考…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
     const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
     panel.hold(A3);
     await panel.select(A);
@@ -352,7 +352,7 @@ it.each(["queued", "claimed", "paused"] as const)(
     await panel.release(A3);
 
     expect({ held, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
-      held: "正在处理…",
+      held: "正在思考…",
       opened: A_SHOWN,
       unexpected: [],
       unused: [],
@@ -387,7 +387,7 @@ const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", s
   skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] > li[data-tool-use-state]",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
-it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
+it.each([["completed", LOADING], ["claimed", "正在思考…"]] as const)(
   "shows only the message and the status line of the newest Run from a %s row with each part until its Run read",
   async (status, line) => {
     const decision = { ...PROSE.decision, locations: [revised(PROPOSAL_1, "3")] };

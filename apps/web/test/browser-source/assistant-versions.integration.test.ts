@@ -142,7 +142,7 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
   const answers = (turn: Element | null) => [...turn?.querySelectorAll(".assistant-result, [data-assistant-result-loading], [data-assistant-run-status]") ?? []]
     .map((line) => line.textContent);
   await expect.poll(() => answers(currentTurn())).toEqual([(current as { status: string }).status === "completed"
-    ? "Second answer." : "正在处理…"]);
+    ? "Second answer." : "正在思考…"]);
   return { host, serve, hold, bodies, unexpected, requests: () => [...asked], current: currentTurn, history, row: rowOf,
     answers, render,
     /** A reload: a new root on the host with the same session storage, and the panel again. */
@@ -222,7 +222,7 @@ it("sends 重新生成 with the shown effort, and shows the new version as a Run
 
     await expect.poll(() => ({ atClick, conversation: input.conversation, effort: input.reasoning_effort,
       message: input.author_message, row: panel.row(panel.current()) })).toEqual({
-      atClick: { answers: ["正在处理…"], row: { controls: ["上一版 off", "下一版 off"], ...counted(3, 3) } },
+      atClick: { answers: ["正在思考…"], row: { controls: ["上一版 off", "下一版 off"], ...counted(3, 3) } },
       conversation: { kind: "version", conversation_id: CONVERSATION, run_id: SECOND },
       effort: "low", message: undefined,
       row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(3, 3) } });
@@ -370,7 +370,7 @@ it("waits for the automatic save before it sends 重新生成, as a message does
   await expect.poll(() => panel.answers(panel.current())).toEqual(["Third answer."]);
 
   expect({ waiting, conversation: (panel.bodies.at(-1)?.create_agent_run_input as Record<string, unknown>).conversation })
-    .toEqual({ waiting: { answers: ["正在处理…"], bodies: 0 },
+    .toEqual({ waiting: { answers: ["正在思考…"], bodies: 0 },
       conversation: { kind: "version", conversation_id: CONVERSATION, run_id: SECOND } });
 });
 

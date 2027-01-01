@@ -151,13 +151,13 @@ it.each([
     }
 
     // A failed call has no Tool Use, so its line of `decision.calls` is the shown result.
-    const working = { status: "正在处理…", results: ["有一次联网检索没有完成。"], answer: null, bold: null,
+    const working = { status: "正在思考…", results: ["有一次联网检索没有完成。"], answer: null, bold: null,
       changes: [] };
-    // The live line of the change shows while the read has a change text (ADR 0109), and `正在处理…` does not. A read with
-    // no text, or with empty text, keeps the shown result and no text of the earlier request, and the line `正在处理…`
+    // The live line of the change shows while the read has a change text (ADR 0109), and `正在思考…` does not. A read with
+    // no text, or with empty text, keeps the shown result and no text of the earlier request, and the line `正在思考…`
     // shows. The texts are only those of the read (ADR 0109).
     const first = { ...working, status: "正在写修改建议…", answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
-    const kept = { ...first, status: "正在处理…", answer: null, bold: null, changes: [] };
+    const kept = { ...first, status: "正在思考…", answer: null, bold: null, changes: [] };
     expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({
       states: [
         working,
@@ -210,7 +210,7 @@ it("shows inline code, a link, and a table in the answer text of the Run Preview
   }
 });
 
-it("shows the step that works as the live line, `正在处理…` when no step works, and the done calls in a closed fold "
+it("shows the step that works as the live line, `正在思考…` when no step works, and the done calls in a closed fold "
   + "above the result after the Run settles",
   async () => {
     seedRun();
@@ -279,7 +279,7 @@ it("shows the step that works as the live line, `正在处理…` when no step w
             "正在打开网页「example.org」"], order: ["status", "list"], fold: "", hidden: true },
           { live: "正在网上搜索「明代渡船」…", lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"],
             order: ["status", "list"], fold: "", hidden: true },
-          { live: "正在处理…", lines: done, order: ["list", "status"], fold: "读了 1 章 · 搜索了 2 次", hidden: true },
+          { live: "正在思考…", lines: done, order: ["list", "status"], fold: "读了 1 章 · 搜索了 2 次", hidden: true },
           { live: null, lines: done, order: ["list", "result"], fold: "读了 1 章 · 搜索了 2 次", hidden: true },
         ],
         unexpected: [],

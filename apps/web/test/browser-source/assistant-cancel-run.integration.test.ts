@@ -115,7 +115,7 @@ it.each([
   const result = await cancelFrom(state);
 
   expect(result.before).toEqual({ control: "停止", send: false, fieldFocus: false, status: null,
-    line: "正在处理…", dispatch: state, retainedIntent: false });
+    line: "正在思考…", dispatch: state, retainedIntent: false });
   expect(result.commands).toHaveLength(1);
   const [command] = result.commands;
   expect(command!.path).toBe(CANCEL_ROUTE);

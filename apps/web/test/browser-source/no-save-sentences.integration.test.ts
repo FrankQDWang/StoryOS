@@ -14,7 +14,7 @@ useDecisionPage();
 
 const KEPT = "暂时保存不了，新写的内容留在这个浏览器里，恢复后会自动保存。";
 const WAITS = "正文还没保存好，保存后会自动发出。";
-const PROCESSING = "正在处理…";
+const PROCESSING = "正在思考…";
 
 /** The waits of 5 s and of 30 s go only with `passes`. Each other timer of the page keeps its time. */
 let clock = 0;
@@ -103,7 +103,7 @@ it("tells after 30 s with no save that the text is in this browser, also during 
     .toEqual({ steps: ["", "保存中", "保存中", KEPT], during: [KEPT], body: "Baseab中", sentence: false });
 });
 
-it("shows only 保存中 for a decision with no text that waits for its answer, and the message after it shows 正在处理…", async () => {
+it("shows only 保存中 for a decision with no text that waits for its answer, and the message after it shows 正在思考…", async () => {
   const workspace = await openDecision(ONE, all);
   workspace.server.hold(ROUTES.reject);
   await click("[data-proposal-reject]");

@@ -239,7 +239,7 @@ it("keeps the line above a Steering Input that the author sends while the text g
   const done = call({ state: "done", chapter_id: id(0x10f03), title: "渡口" });
   give({ timeline: [note, done, unread] });
   const texts = () => parts().map((part) => (part.querySelector(":scope > button") ?? part).textContent);
-  await expect.poll(texts).toEqual([TEXT, "读了 1 章", "短一点。", "正在处理…"]);
+  await expect.poll(texts).toEqual([TEXT, "读了 1 章", "短一点。", "正在思考…"]);
   give({ timeline: [note, done, read], run_preview: { work_notes: ["好，我只留两句。"] } });
   await expect.poll(texts, { timeout: 5000 }).toEqual([TEXT, "读了 1 章", "短一点。", "好，我只留两句。"]);
 
