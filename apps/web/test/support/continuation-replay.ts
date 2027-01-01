@@ -220,7 +220,7 @@ async function replayedRun(project: TestProject, runId: string, snapshot: Snapsh
     milliseconds: run.ended_at === undefined ? null : Date.parse(run.ended_at) - Date.parse(run.started_at),
     configuration: { destination: kind === "host_fake" ? kind : "volcengine_agent_plan", ...configuration },
     requests: await requestsOf(runId),
-    tool_calls: await rows(`SELECT function_name, state, refusal, arguments, result_text FROM storyos.tool_calls
+    tool_calls: await rows(`SELECT function_name, state, refusal, arguments, result_text, work_note FROM storyos.tool_calls
       WHERE ${where} ORDER BY decision_position, call_position`),
     draft: draftOf(run, snapshot) };
 }

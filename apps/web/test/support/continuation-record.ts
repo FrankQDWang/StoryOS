@@ -26,7 +26,8 @@ export type ReplayedRun = {
   milliseconds: number | null;
   configuration: Configuration;
   requests: SentRequest[];
-  tool_calls: { function_name: string; state: string; refusal: string | null; arguments: unknown; result_text: string | null }[];
+  /** `work_note` is the text for the author beside the call. */
+  tool_calls: { function_name: string; state: string; refusal: string | null; arguments: unknown; result_text: string | null; work_note: string | null }[];
   draft: { answer: string | null; candidates: { chapter: number; block: number; text: string }[] };
 };
 export type AttemptRecord = {
