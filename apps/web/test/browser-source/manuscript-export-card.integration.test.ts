@@ -467,6 +467,7 @@ it("opens with 全部稿件, and 选择卷和章 shows each Volume with a Chapte
         counts: "3 卷 4 章",
         unexpected: [],
       });
+    expect(inCard("[data-export-chapter]").map((row) => row.textContent)).toEqual(["第3章 Chapter A", "第4章 渡口"]);
     expect(await softEdgeOf(document.querySelector(".export-list")!)).toEqual(SOFT_EDGE);
   } finally {
     style.remove();

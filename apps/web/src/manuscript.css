@@ -26,7 +26,8 @@
 /* A click on the title opens its field over it. Below the field, the title has the typed text and gives the height. */
 .chapter-title { position: relative; flex: none; text-autospace: normal; }
 .chapter-title :is(h2, textarea) { overflow-wrap: anywhere; white-space: pre-wrap; }
-.chapter-title h2 { min-height: 1lh; line-height: round(1.42em, 1px); }
+.chapter-title h2 { line-height: round(1.42em, 1px); }
+.chapter-title h2[aria-hidden] { visibility: hidden; }
 .chapter-title h2[data-edited] { color: transparent; }
 .chapter-title-number { display: inline-block; color: var(--ink); white-space: pre; }
 .chapter-title h2 > button { display: inline-block; vertical-align: top; box-sizing: border-box; max-width: calc(100% + 12px); margin: -3px -6px; padding: 3px 6px; border: 0; border-radius: var(--radius-8); background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: inherit; white-space: inherit; cursor: text; }
