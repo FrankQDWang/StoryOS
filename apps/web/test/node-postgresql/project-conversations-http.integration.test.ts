@@ -90,8 +90,10 @@ test("listProjectConversations and getProjectConversation give the Conversations
     unknown_create_successor: run.unknown_create_successor,
     ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
   };
-  const newestRun = { ...await getAgentRun({ ...project, runId: second.effect.run_id }), correlation_id: "" };
-  assert.deepEqual({ ...conversation, correlation_id: "", newest_run: { ...conversation.newest_run, correlation_id: "" } }, {
+  // The Run read answer of the last row is a part of this answer, so it has its correlation ID (ADR 0175).
+  const newestRun = { ...await getAgentRun({ ...project, runId: second.effect.run_id }),
+    correlation_id: conversation.correlation_id };
+  assert.deepEqual({ ...conversation, correlation_id: "" }, {
     schema_id: "storyos.query.project-conversation.response.v3",
     correlation_id: "",
     project_scope: { owner_user_id: USER_A, project_id: prepared.projectId },
@@ -105,7 +107,6 @@ test("listProjectConversations and getProjectConversation give the Conversations
         chapter_id: prepared.chapterId, status: "completed", created_at: secondRun.created_at,
         ...await shown(second.effect.run_id) },
     ],
-    // ADR 0175: the Run read of the last row.
     newest_run: newestRun,
   });
   // The Run with a suggestion: its Proposal and its final answer, from its two tool calls.

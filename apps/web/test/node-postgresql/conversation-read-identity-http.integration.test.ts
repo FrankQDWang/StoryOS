@@ -21,7 +21,7 @@ test("the Conversation read through an earlier version gives the same answer for
   const project = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
   const read = async (conversationId: string, throughRunId?: string) => {
     const answer = await getProjectConversation({ ...project, conversationId, throughRunId: throughRunId ?? null });
-    return { ...answer, correlation_id: "" };
+    return { ...answer, correlation_id: "", newest_run: { ...answer.newest_run, correlation_id: "" } };
   };
   const urn = (value: string) => `urn:uuid:${value}`;
   const upper = (value: string) => value.toUpperCase();
