@@ -13,6 +13,15 @@ importers:
 
   apps/web:
     dependencies:
+      '@chinese-fonts/hcqyt':
+        specifier: 2.0.0
+        version: 2.0.0
+      '@chinese-fonts/yozai':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@fontsource/noto-serif-sc':
+        specifier: 6.0.1
+        version: 6.0.1
       '@tiptap/core':
         specifier: 3.27.3
         version: 3.27.3(@tiptap/pm@3.27.3)
@@ -40,6 +49,9 @@ importers:
       decode-named-character-reference:
         specifier: 1.3.0
         version: 1.3.0
+      lxgw-wenkai-webfont:
+        specifier: 1.7.0
+        version: 1.7.0
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0
@@ -183,6 +195,12 @@ packages:
 
   '@blazediff/core@1.9.1':
     resolution: {integrity: sha512-ehg3jIkYKulZh+8om/O25vkvSsXXwC+skXmyA87FFx6A/45eqOkZsBltMw/TVteb0mloiGT8oGRTcjRAz66zaA==}
+
+  '@chinese-fonts/hcqyt@2.0.0':
+    resolution: {integrity: sha512-U3bvACjT0Pw5Ak5/YkUzTiCJzjeypc08mTPm1c4BddHKqdVVynD4HIDVrWDmQidpkfho/jg4u0yF5+OevmDDyg==}
+
+  '@chinese-fonts/yozai@3.0.0':
+    resolution: {integrity: sha512-2IUcMcQyEtMSfC7loKPdN+OoKu3UcoOqPEz1jSa/oXzZYZpf6YpwGGiTMp2Tu2G2qPKxlzWHK+DJjokZWJdtJw==}
 
   '@esbuild/aix-ppc64@0.25.0':
     resolution: {integrity: sha512-O7vun9Sf8DFjH2UtqK8Ku3LkquL9SZL8OLY1T5NZkA34+wG3OQF7cl4Ql8vdNzM6fzBbYfLaiRLIOZ+2FOCgBQ==}
@@ -342,6 +360,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource/noto-serif-sc@6.0.1':
+    resolution: {integrity: sha512-2KFXOPnI6fZhP4bJmp7zOerN4Drdl1vVD4NCIDjeVtVikgvQL7KPSzLaR/kYfREgMQj0bLthJxGqU6eX7QyTjQ==}
 
   '@jridgewell/gen-mapping@0.3.12':
     resolution: {integrity: sha512-OuLGC46TjB5BbN1dH8JULVVZY4WTdkF7tV9Ys6wLL1rubZnCMstOhNHueU5bLCrnRuDhKPDM4g6sw4Bel5Gzqg==}
@@ -917,6 +938,9 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
+  lxgw-wenkai-webfont@1.7.0:
+    resolution: {integrity: sha512-kVJmT4xMAyOLhG6q0w63wJkVU7RP8UMQRGoAWj9tnpzL7sWFFYiEHBdUQyW9myqBQFa5SQfWfa2VLYF4IJBL5g==}
+
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
 
@@ -1450,6 +1474,10 @@ snapshots:
 
   '@blazediff/core@1.9.1': {}
 
+  '@chinese-fonts/hcqyt@2.0.0': {}
+
+  '@chinese-fonts/yozai@3.0.0': {}
+
   '@esbuild/aix-ppc64@0.25.0':
     optional: true
 
@@ -1538,6 +1566,8 @@ snapshots:
 
   '@floating-ui/utils@0.2.12':
     optional: true
+
+  '@fontsource/noto-serif-sc@6.0.1': {}
 
   '@jridgewell/gen-mapping@0.3.12':
     dependencies:
@@ -2030,6 +2060,8 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
+
+  lxgw-wenkai-webfont@1.7.0: {}
 
   magic-string@0.30.21:
     dependencies:

@@ -114,7 +114,7 @@ class CycleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write(root, {
-                "src/a.ts": 'import { b } from "../outside/b.ts";\nimport "./a.css";\n'
+                "src/a.ts": 'import { b } from "../outside/b.ts";\nimport "./a.css";\nimport css from "./a.css?url";\n'
                             'import { c } from "react";\nexport const a = 1;\n',
                 "src/a.css": "p {}\n",
                 "outside/b.ts": 'import { a } from "../src/a.ts";\nexport const b = 2;\n',

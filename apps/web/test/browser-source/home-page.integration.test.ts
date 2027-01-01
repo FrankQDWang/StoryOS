@@ -22,6 +22,8 @@ const PROJECTS = [
 let INK: string, LINE_STRONG: string, MUTED: string, CANVAS: string, HOVER: string, FAINT: string;
 // The system font gives the Latin letters and the digits, then PingFang SC gives the Chinese text.
 const INTERFACE_FONT = ["-apple-system", '"PingFang SC"'];
+// The default font of the manuscript, 宋体.
+const MANUSCRIPT_FONT = '"Songti SC"';
 
 beforeAll(async () => {
   // The style sheets of index.html, in its order.
@@ -111,9 +113,9 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
     text: root.textContent?.includes("本地写作已就绪"),
     titles: rows.map((row) => row.querySelector("button[data-project-id]")?.textContent),
     column: { width: pageBox.width, centred: Math.abs((pageBox.left - rootBox.left) - (rootBox.right - pageBox.right)) <= 1 },
-    heading: style(".home-page h1").fontFamily.startsWith('"Noto Serif SC"'),
+    heading: style(".home-page h1").fontFamily.startsWith(MANUSCRIPT_FONT),
     interface: style(".project-create label").fontFamily.split(", ").filter((name) => INTERFACE_FONT.includes(name)),
-    title: { font: getComputedStyle(title).fontFamily.startsWith('"Noto Serif SC"'), colour: getComputedStyle(title).color },
+    title: { font: getComputedStyle(title).fontFamily.startsWith(MANUSCRIPT_FONT), colour: getComputedStyle(title).color },
     rows: rows.map((row) => row.getBoundingClientRect().height >= 44),
     list: style(".project-list").borderTopColor,
     between: getComputedStyle(rows[1]!).borderTopColor,
@@ -163,7 +165,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
   await expect.poll(() => row.querySelector('form[data-rename] input[name="rename-title"]')).not.toBeNull();
   const input = row.querySelector<HTMLInputElement>('form[data-rename] input[name="rename-title"]')!;
   const renaming = { title: getComputedStyle(title).display, value: input.value, selected: getSelection()!.toString(),
-    font: getComputedStyle(input).fontFamily.startsWith('"Noto Serif SC"'),
+    font: getComputedStyle(input).fontFamily.startsWith(MANUSCRIPT_FONT),
     wide: input.getBoundingClientRect().width > row.getBoundingClientRect().width / 2,
     // The menu stays on the line of the input.
     inline: Math.abs(centre(menu) - centre(input)) <= 2 };
