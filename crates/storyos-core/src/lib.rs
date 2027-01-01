@@ -941,7 +941,8 @@ pub use selection_reference::{
 
 mod writing_scope;
 pub use writing_scope::{
-    ChapterPrefix, InsertionPlace, InsertionPoint, WritingScope, permitted_text,
+    ChapterPrefix, GivenPlace, InsertionPlace, InsertionPoint, WritingPlace, WritingScope,
+    permitted_text,
 };
 
 mod assemble_candidate_context;

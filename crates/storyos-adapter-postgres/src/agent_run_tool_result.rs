@@ -155,8 +155,7 @@ pub(crate) async fn open_next_step(
             receipt_id: &receipt_id,
             decision_position: &next_position,
             passage_targets: requirement.passage_targets.as_deref(),
-            insertion_point: (requirement.writing_scope.as_ref())
-                .and_then(storyos_core::WritingScope::insertion_point),
+            place: storyos_core::GivenPlace::StepBefore(requirement.writing_scope.as_ref()),
             skill_requirements: requirement
                 .skill_requirements
                 .as_deref()

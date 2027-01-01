@@ -301,12 +301,12 @@ async fn each_run_step_resolves_the_point_of_the_run_again() {
     assert_eq!(counts, [0, 1]);
 
     // The next Chapter moves before the Chapter of the point, so no text follows the point.
-    let addresses = async || {
+    let chapter_order = async || {
         let chapters = tree(&store, scope).await.volumes.remove(0).chapters;
         let ids = chapters.into_iter().map(|chapter| chapter.chapter_id);
         ids.collect::<Vec<_>>()
     };
-    let order = addresses().await;
+    let order = chapter_order().await;
     let last = InsertionPoint {
         base_authoritative_revision_id: chapter.head.clone(),
         ..caret(&chapter, 2, 4)
@@ -330,7 +330,7 @@ async fn each_run_step_resolves_the_point_of_the_run_again() {
         base_authoritative_revision_id: edited,
         ..caret(&chapter, 2, 4)
     };
-    assert_ne!(addresses().await, order);
+    assert_ne!(chapter_order().await, order);
     assert_eq!(
         scopes(&admin, &run_id).await,
         [

@@ -269,7 +269,7 @@ impl ProjectCommand for CreateAgentRunInput {
             decision_position: "0",
             passage_targets: self.passage_targets.as_deref(),
             selection_references: references,
-            insertion_point: insertion_point.as_ref(),
+            place: storyos_core::GivenPlace::Request(insertion_point.as_ref()),
             skill_requirements: &skill_requirements,
             memory_revision: reads.memory_revision,
             tool_results: None,

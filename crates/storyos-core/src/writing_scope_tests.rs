@@ -1,4 +1,7 @@
-use super::{ChapterPrefix, InsertionPlace, InsertionPoint, WritingScope, permitted_text};
+use super::{
+    ChapterPrefix, GivenPlace, InsertionPlace, InsertionPoint, WritingPlace, WritingScope,
+    permitted_text,
+};
 use crate::{ChapterListEntry, ManuscriptBlock, ManuscriptBlockKind, TextPoint};
 
 fn block(id: &str, text: &str) -> ManuscriptBlock {
@@ -124,16 +127,26 @@ fn the_text_before_a_point_follows_the_manuscript_order_and_not_the_tool_address
         WritingScope::NoLaterText { .. }
     ));
 
-    // The two numbered Chapters change their places, and the unnumbered ones keep their addresses.
-    let moved = [epilogue, prologue, first, second];
-    let scope = end("楔子", &moved, &text);
-    assert_eq!(prefixes(&scope, &moved), ["尾声"]);
-    assert!(matches!(scope, WritingScope::PermittedPrefix { .. }));
-    // A Chapter that is not in this manuscript is not before the point.
+    // The prologue and the Chapter 1 change their places, and their addresses stay -1 and 1.
+    let moved = [first, prologue, second, epilogue];
     assert_eq!(
-        scope.chapter_prefix(&moved, "other"),
-        ChapterPrefix::Nothing
+        prefixes(&end("第1章", &moved, &text), &moved),
+        Vec::<String>::new()
     );
+    assert_eq!(prefixes(&end("楔子", &moved, &text), &moved), ["第1章"]);
+
+    // No scope has a Chapter that the manuscript does not have.
+    for scope in [
+        end("楔子", &moved, &text),
+        end("尾声", &moved, &text),
+        WritingScope::WholeBookReview,
+    ] {
+        assert_eq!(
+            scope.chapter_prefix(&moved, "other"),
+            ChapterPrefix::Nothing,
+            "{scope:?}"
+        );
+    }
 }
 
 #[test]
@@ -260,4 +273,75 @@ fn the_point_follows_the_edits_of_the_author() {
     for place in [caret("other", 0), caret("b", 6)] {
         assert_eq!(point("one", place).follow(&base, "base", &base), None);
     }
+}
+
+#[test]
+fn no_later_block_comes_before_the_point_by_a_move() {
+    let [a, b, c, d] = [
+        ("a", "雨停了。"),
+        ("b", "他走进门。"),
+        ("c", "灯亮了。"),
+        ("d", "门关了。"),
+    ];
+    let typed = ("n", "屋里没有人。");
+    let rows: [(&str, Text<'_>, (&str, u32)); 5] = [
+        ("a later Block to the point", &[a, b, d, c], ("b", 5)),
+        ("the Block of the point", &[b, a, c, d], ("b", 5)),
+        ("the Block of the point to the end", &[a, c, d, b], ("b", 5)),
+        ("a new Block at the point", &[a, b, typed, d, c], ("n", 6)),
+        (
+            "a new Block after a moved one",
+            &[a, b, d, typed, c],
+            ("b", 5),
+        ),
+    ];
+    let base = blocks(&[a, b, c, d]);
+    for (name, head, (block_id, offset)) in rows {
+        let followed = point("one", caret("b", 5)).follow(&base, "base", &blocks(head));
+        assert_eq!(
+            followed,
+            Some(point("one", caret(block_id, offset))),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_run_step_has_the_place_of_the_step_before_it() {
+    let at = point("one", caret("a", 2));
+    let bounded = WritingScope::PermittedPrefix {
+        insertion_point: at.clone(),
+    };
+    let free = WritingScope::NoLaterText {
+        insertion_point: at.clone(),
+    };
+    for (given, place) in [
+        (GivenPlace::Request(Some(&at)), WritingPlace::At(at.clone())),
+        (
+            GivenPlace::Request(None),
+            WritingPlace::At(point("now", InsertionPlace::ChapterEnd)),
+        ),
+        (
+            GivenPlace::StepBefore(Some(&bounded)),
+            WritingPlace::At(at.clone()),
+        ),
+        (
+            GivenPlace::StepBefore(Some(&free)),
+            WritingPlace::At(at.clone()),
+        ),
+        (
+            GivenPlace::StepBefore(Some(&WritingScope::WholeBookReview)),
+            WritingPlace::WholeBook,
+        ),
+        (
+            GivenPlace::StepBefore(None),
+            WritingPlace::At(point("now", InsertionPlace::ChapterEnd)),
+        ),
+    ] {
+        assert_eq!(given.place(Some(("now", "base"))), Some(place), "{given:?}");
+    }
+    // The Current Chapter left the manuscript.
+    let review = GivenPlace::StepBefore(Some(&WritingScope::WholeBookReview));
+    assert_eq!(review.place(None), Some(WritingPlace::WholeBook));
+    assert_eq!(GivenPlace::Request(None).place(None), None);
 }

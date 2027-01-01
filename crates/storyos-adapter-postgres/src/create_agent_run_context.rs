@@ -19,7 +19,7 @@ pub(crate) struct PassageContextInput<'a> {
     pub passage_targets: Option<&'a [storyos_core::PassageContextTarget]>,
     pub selection_references: Option<&'a [storyos_core::SelectionReference]>,
     /// The Insertion Point of the request, or of the RunStep before. `None`: the end of the Chapter.
-    pub insertion_point: Option<&'a storyos_core::InsertionPoint>,
+    pub place: storyos_core::GivenPlace<'a>,
     /// The Skill requirements of the Run, in the order of the Skill names (ADR 0089).
     pub skill_requirements: &'a [storyos_core::SkillRequirement],
     /// The Memory revision that the Run pinned. Each RunStep of the Run copies it (ADR 0094).
@@ -159,14 +159,9 @@ pub(crate) async fn assemble(
         }
     };
     let mut record = record;
-    record.operation_requirement.writing_scope = crate::insertion_point::writing_scope(
-        client,
-        scope,
-        working,
-        chapter,
-        command.insertion_point,
-    )
-    .await?;
+    record.operation_requirement.writing_scope =
+        crate::insertion_point::writing_scope(client, scope, working, chapter, command.place)
+            .await?;
     crate::open_candidates::record_shown(&mut record, &working.reserved.candidates);
     let bound = match &command.run_facts {
         RunFacts::Stored => bound_instruction(client, scope, command.run_id).await?,

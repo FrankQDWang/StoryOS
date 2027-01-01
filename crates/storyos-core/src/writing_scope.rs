@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChapterListEntry, ManuscriptBlock, TextPoint};
+use crate::{ChapterListEntry, ManuscriptBlock, TextPoint, utf16_offset_to_byte};
 
 /// The place in one Chapter Revision where the text of a request of the author goes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -35,6 +35,46 @@ pub enum WritingScope {
     WholeBookReview,
 }
 
+/// The facts that give the place of the work of a RunStep.
+#[derive(Clone, Copy, Debug)]
+pub enum GivenPlace<'a> {
+    /// The Insertion Point of the request. A request with no caret of the author has none.
+    Request(Option<&'a InsertionPoint>),
+    /// The Writing Scope of the RunStep before it.
+    StepBefore(Option<&'a WritingScope>),
+}
+
+/// The place of the work of a RunStep.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WritingPlace {
+    At(InsertionPoint),
+    /// The work is a Whole-Book Review, which has no Insertion Point.
+    WholeBook,
+}
+
+impl GivenPlace<'_> {
+    /// The place of the RunStep. With no point it is the end of the Current Chapter, which `current`
+    /// gives with its id and its head Revision. A Whole-Book Review stays one. `None`: the work has
+    /// no point, and the manuscript has no Current Chapter.
+    pub fn place(&self, current: Option<(&str, &str)>) -> Option<WritingPlace> {
+        let point = match self {
+            Self::StepBefore(Some(WritingScope::WholeBookReview)) => {
+                return Some(WritingPlace::WholeBook);
+            }
+            Self::StepBefore(scope) => scope.and_then(WritingScope::insertion_point),
+            Self::Request(point) => *point,
+        };
+        let end = || {
+            current.map(|(chapter_id, head_revision_id)| InsertionPoint {
+                chapter_id: chapter_id.to_owned(),
+                base_authoritative_revision_id: head_revision_id.to_owned(),
+                place: InsertionPlace::ChapterEnd,
+            })
+        };
+        point.cloned().or_else(end).map(WritingPlace::At)
+    }
+}
+
 /// The text of one Chapter before an Insertion Point.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChapterPrefix<'a> {
@@ -51,8 +91,10 @@ impl InsertionPoint {
         chapters: &[ChapterListEntry],
         chapter_id: &str,
     ) -> ChapterPrefix<'_> {
-        let position = |id: &str| chapters.iter().position(|chapter| chapter.chapter_id == id);
-        match (position(chapter_id), position(&self.chapter_id)) {
+        match (
+            position(chapters, chapter_id),
+            position(chapters, &self.chapter_id),
+        ) {
             (Some(chapter), Some(point)) if chapter < point => ChapterPrefix::Whole,
             (Some(chapter), Some(point)) if chapter == point => ChapterPrefix::UpTo(&self.place),
             _ => ChapterPrefix::Nothing,
@@ -66,17 +108,16 @@ impl InsertionPoint {
         chapters: &[ChapterListEntry],
         blocks: &[ManuscriptBlock],
     ) -> WritingScope {
-        let size = |prefix| -> usize {
-            let text = permitted_text(prefix, blocks);
-            text.iter().map(|(_, text)| text.len()).sum()
-        };
-        let later = chapters.iter().any(|chapter| {
-            match self.chapter_prefix(chapters, &chapter.chapter_id) {
-                ChapterPrefix::Whole => false,
-                prefix @ ChapterPrefix::UpTo(_) => size(prefix) < size(ChapterPrefix::Whole),
-                ChapterPrefix::Nothing => chapter.length > 0,
+        let in_chapter = match &self.place {
+            InsertionPlace::ChapterEnd => false,
+            InsertionPlace::Caret { point } => {
+                let (index, before) = before_point(point, blocks).unwrap_or((0, ""));
+                let text: usize = (blocks[index..].iter()).map(|block| block.text.len()).sum();
+                text > before.len()
             }
-        });
+        };
+        let after = position(chapters, &self.chapter_id).map_or(0, |index| index + 1);
+        let later = in_chapter || chapters[after..].iter().any(|chapter| chapter.length > 0);
         match later {
             true => WritingScope::PermittedPrefix {
                 insertion_point: self,
@@ -121,7 +162,8 @@ impl WritingScope {
         }
     }
 
-    /// The part of the Chapter `chapter_id` that this scope lets the work use.
+    /// The part of the Chapter `chapter_id` that this scope lets the work use. `chapters` has each
+    /// live Chapter in manuscript order, and a Chapter that is not in it has nothing.
     pub fn chapter_prefix(
         &self,
         chapters: &[ChapterListEntry],
@@ -131,7 +173,12 @@ impl WritingScope {
             Self::PermittedPrefix { insertion_point } => {
                 insertion_point.chapter_prefix(chapters, chapter_id)
             }
-            Self::NoLaterText { .. } | Self::WholeBookReview => ChapterPrefix::Whole,
+            Self::NoLaterText { .. } | Self::WholeBookReview => {
+                match position(chapters, chapter_id) {
+                    Some(_) => ChapterPrefix::Whole,
+                    None => ChapterPrefix::Nothing,
+                }
+            }
         }
     }
 }
@@ -165,17 +212,12 @@ pub fn permitted_text(
 fn before_point<'a>(point: &TextPoint, blocks: &'a [ManuscriptBlock]) -> Option<(usize, &'a str)> {
     let index = index_of(blocks, &point.manuscript_block_id)?;
     let text = &blocks[index].text;
-    let mut units = 0;
-    let offset = usize::try_from(point.offset).ok()?;
-    let end = (text.char_indices())
-        .map(|(start, letter)| (start, letter.len_utf16()))
-        .chain([(text.len(), 0)])
-        .find_map(|(start, length)| {
-            let at = units;
-            units += length;
-            (at == offset).then_some(start)
-        })?;
+    let end = utf16_offset_to_byte(text, point.offset)?;
     Some((index, &text[..end]))
+}
+
+fn position(chapters: &[ChapterListEntry], id: &str) -> Option<usize> {
+    (chapters.iter()).position(|chapter| chapter.chapter_id == id)
 }
 
 fn index_of(blocks: &[ManuscriptBlock], id: &str) -> Option<usize> {
@@ -183,7 +225,8 @@ fn index_of(blocks: &[ManuscriptBlock], id: &str) -> Option<usize> {
 }
 
 /// Compares the text from the Block of the point, or from the nearest Block before it that stays, up
-/// to the next Block that stays. So a split, a join, and a removed Block are one change of that text.
+/// to the next Block that both texts have. So a split, a join, and a removed Block are one change of
+/// that text, and a Block that moved to the point is not a part of it.
 fn follow_point(
     point: &TextPoint,
     base: &[ManuscriptBlock],
@@ -194,12 +237,12 @@ fn follow_point(
     let stays = (base[..=index].iter().enumerate().rev())
         .find_map(|(at, block)| Some((at, in_head(block)?)));
     let (from, head_from) = stays.unwrap_or((0, 0));
-    let (to, head_to) = (base.iter().enumerate().skip(index + 1))
-        .find_map(|(at, block)| {
-            let next = in_head(block)?;
-            (stays.is_none() || next > head_from).then_some((at, next))
-        })
-        .unwrap_or((base.len(), head.len()));
+    let to = (index + 1..base.len())
+        .find(|at| in_head(&base[*at]).is_some())
+        .unwrap_or(base.len());
+    let head_to = (head_from + usize::from(stays.is_some())..head.len())
+        .find(|at| index_of(base, &head[*at].manuscript_block_id).is_some())
+        .unwrap_or(head.len());
     let joined = |blocks: &[ManuscriptBlock]| -> Vec<char> {
         let texts: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
         texts.join("\n").chars().collect()

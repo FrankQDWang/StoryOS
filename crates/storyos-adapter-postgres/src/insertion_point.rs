@@ -1,7 +1,7 @@
 //! The Insertion Point of a Run in the current text of its Chapter.
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::{ChapterListEntry, InsertionPlace, InsertionPoint, WritingScope};
+use storyos_core::{ChapterListEntry, GivenPlace, InsertionPoint, WritingPlace, WritingScope};
 
 use crate::create_agent_run::agent_run_database_error;
 use crate::listed_chapters::{ListedChapter, WorkingChapters};
@@ -29,30 +29,31 @@ pub(crate) async fn follow(
     Ok(base.and_then(|base| point.follow(&base, &chapter.head_revision_id, head)))
 }
 
-/// The Writing Scope of a RunStep at `point`, or at the end of the Current Chapter with no point.
-/// `None`: the Current Chapter left the manuscript.
+/// The Writing Scope of a RunStep at the `given` place. `None`: the Current Chapter left the
+/// manuscript, and the work is no Whole-Book Review.
 pub(crate) async fn writing_scope(
     client: &Client,
     scope: &ProjectScope,
     working: &WorkingChapters,
     current: Option<&ListedChapter>,
-    point: Option<&InsertionPoint>,
+    given: GivenPlace<'_>,
 ) -> Result<Option<WritingScope>, CreateAgentRunError> {
-    let Some(current) = current else {
-        return Ok(None);
-    };
-    let point = match point {
-        Some(point) => follow(client, scope, working, point).await?,
-        None => Some(InsertionPoint {
-            chapter_id: current.entry.chapter_id.clone(),
-            base_authoritative_revision_id: current.head_revision_id.clone(),
-            place: InsertionPlace::ChapterEnd,
-        }),
+    let chapter = current.map(|chapter| (&*chapter.entry.chapter_id, &*chapter.head_revision_id));
+    let point = match given.place(chapter) {
+        Some(WritingPlace::WholeBook) => return Ok(Some(WritingScope::WholeBookReview)),
+        Some(WritingPlace::At(point)) => follow(client, scope, working, &point).await?,
+        None => None,
     };
     let chapters: Vec<ChapterListEntry> = (working.chapters.iter())
-        .map(|chapter| chapter.entry.clone())
+        .map(|chapter| ChapterListEntry {
+            length: chapter.entry.length + chapter.old_form_length,
+            ..chapter.entry.clone()
+        })
         .collect();
-    Ok(point.map(|point| point.writing_scope(&chapters, &current.blocks)))
+    Ok(
+        (point.zip(current))
+            .map(|(point, current)| point.writing_scope(&chapters, &current.blocks)),
+    )
 }
 
 #[cfg(test)]
