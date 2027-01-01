@@ -260,7 +260,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
     },
     send: (fields: Partial<SendInput> = {}) => module.send({ message: "Next.", chapterId: CHAPTER, canSubmit: true,
       available: true, model: undefined, chosen: undefined, references: { references: [], labels: [], keys: [] },
-      selected: undefined, onAdmitted: () => {}, onRecorded: undefined, onReturned: () => {}, ...fields }),
+      selected: undefined, insertionPoint: undefined, onAdmitted: () => {}, onRecorded: undefined, onReturned: () => {}, ...fields }),
     /** A message that waits for the automatic save. */
     hold: (fields: Partial<HeldSend> = {}) => module.hold({ message: "Next.", chapterId: CHAPTER,
       references: { references: [], labels: [], keys: [] }, selected: undefined, onReturned: () => {}, ...fields }),
@@ -2053,7 +2053,9 @@ describe("the versions of a turn", () => {
     });
     return sent;
   }
-  const regenerate = (record: Handle) => record.send({ message: "", regenerate: true });
+  const POINT = { base_authoritative_revision_id: RUN, coordinate_profile: "storyos.editor.utf16-code-unit.v1",
+    point: { manuscript_block_id: RUN, offset: 3 } } as const;
+  const regenerate = (record: Handle) => record.send({ message: "", regenerate: true, insertionPoint: POINT });
   const turnOf = (reference: RequestReference | undefined) => reference === undefined ? undefined
     : { message: reference.message, runId: reference.runId, versions: reference.versions,
       versionOf: reference.versionOf };
@@ -2074,7 +2076,7 @@ describe("the versions of a turn", () => {
     const input = sent.body?.create_agent_run_input;
 
     expect({ started, atClick, conversation: input?.conversation,
-      left: ["author_message", "working_target", "skill_selections"].filter((name) => input !== undefined
+      left: ["author_message", "working_target", "skill_selections", "insertion_point"].filter((name) => input !== undefined
         && name in input),
       shown: turnOf(record.module.snapshot().reference), stored: turnOf(stored(record.storage) ?? undefined),
       references: stored(record.storage)?.references, replaced: replacedOf(record),

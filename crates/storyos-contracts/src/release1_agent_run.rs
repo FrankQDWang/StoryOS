@@ -7,7 +7,8 @@ use crate::release1_memory_entries::MemoryEntryTypeInspect;
 use crate::release1_readable_export::ExportAcknowledgement;
 use crate::release1_replacement_suggestion::{ReplacementPairInspect, ReplacementStateInspect};
 pub use crate::release1_selection_reference::{
-    SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
+    InsertionPoint, SelectionCoordinateProfile, SelectionPoint, SelectionReference,
+    SelectionReferenceInspect,
 };
 
 pub const CREATE_AGENT_RUN_REQUEST_SCHEMA_ID: &str = "storyos.command.create-agent-run.request.v2";
@@ -198,6 +199,16 @@ pub struct CreateAgentRunInput {
     #[schemars(with = "AssistanceWorkingTarget")]
     #[ts(optional)]
     pub working_target: Option<AssistanceWorkingTarget>,
+    // A message with no Insertion Point works at the end of the Current Chapter. The field can be
+    // absent, but its value cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::optional_field::present"
+    )]
+    #[schemars(with = "InsertionPoint")]
+    #[ts(optional)]
+    pub insertion_point: Option<InsertionPoint>,
     pub instruction: InstructionBinding,
     pub cause: AssistanceCause,
     // The Skills that the author selected for this Run (ADR 0089). The field can be

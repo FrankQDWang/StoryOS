@@ -98,7 +98,7 @@ pub use release1_agent_run::{
     ConversationSelection, CreateAgentRunEffect, CreateAgentRunRequest, CreateAgentRunResponse,
     CurrentAvailabilityInspect, DestinationIo, EvidenceAvailability, GET_AGENT_RUN_METHOD,
     GET_AGENT_RUN_PATH, GET_AGENT_RUN_RESPONSE_SCHEMA_ID, GetAgentRunRequest, GetAgentRunResponse,
-    HostControlInspect, MemoryWriteActionInspect, OptionalActiveCompactionInspect,
+    HostControlInspect, InsertionPoint, MemoryWriteActionInspect, OptionalActiveCompactionInspect,
     OptionalCompactionInstallInspect, OptionalContinuationInspect, OptionalDecisionInspect,
     OptionalManifestRef, OptionalModelAttemptInspect, OptionalOpenedProposalInspect,
     OptionalOriginalResultRetrievalInspect, OptionalReferenceRecoveryInspect,

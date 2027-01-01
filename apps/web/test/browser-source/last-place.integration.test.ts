@@ -453,7 +453,7 @@ it("keeps the place when the page goes away or to the back, for the Chapters of 
   document.dispatchEvent(new Event("visibilitychange"));
   Reflect.deleteProperty(document, "visibilityState");
   expect([Object.keys(gone), gone[CHAPTER]?.caret, stored()[CHAPTER]?.caret])
-    .toEqual([[CHAPTER], { owner: blockId(12), offset: 5 }, { owner: blockId(12), offset: 6 }]);
+    .toEqual([[CHAPTER], { owner: blockId(12), offset: 5, placed: true }, { owner: blockId(12), offset: 6, placed: true }]);
 });
 
 const FIELDS = {
