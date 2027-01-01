@@ -36,6 +36,7 @@ fn requirement(input: &CurrentPassageAssembly) -> OperationRequirementRecord {
         skill_catalog: None,
         memory_revision: None,
         changed_chapters: Vec::new(),
+        continued_changed_chapters: Vec::new(),
         limited_blocks: Vec::new(),
         writing_scope: None,
         instruction: input.instruction.clone(),

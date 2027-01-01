@@ -197,7 +197,7 @@ fn each_block_has_the_text_that_the_run_read_last() {
 fn the_sentence_gives_the_number_of_each_changed_chapter() {
     assert_eq!(
         changed_chapters_sentence(&[2, 5]),
-        "The text of Chapter 2, Chapter 5 changed after you read it in this work: read the Chapter \
+        "The text of Chapter 2, Chapter 5 changed after you read it in this conversation: read the Chapter \
          again before you use that text."
     );
 }

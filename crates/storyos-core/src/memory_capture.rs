@@ -181,6 +181,7 @@ pub fn assemble_memory_capture_context(
             skill_catalog: None,
             memory_revision: None,
             changed_chapters: Vec::new(),
+            continued_changed_chapters: Vec::new(),
             limited_blocks: Vec::new(),
             writing_scope: None,
             instruction: InstructionBindingInput::Absent,

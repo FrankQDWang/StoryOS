@@ -10,6 +10,12 @@ import insertion from "../../../../fixtures/continuation-cases/insertion-halfway
 import key from "../../../../fixtures/continuation-cases/key-in-inside-pocket.json" with { type: "json" };
 import promise from "../../../../fixtures/continuation-cases/old-promise-with-no-cue.json" with { type: "json" };
 import selfContained from "../../../../fixtures/continuation-cases/self-contained-scene.json" with { type: "json" };
+import trainingGrounds from "../../../../fixtures/continuation-cases/apprenticeship-and-training-grounds.json" with { type: "json" };
+import debt from "../../../../fixtures/continuation-cases/debt-and-lie.json" with { type: "json" };
+import ledger from "../../../../fixtures/continuation-cases/ledger-changes-hands.json" with { type: "json" };
+import lighthouse from "../../../../fixtures/continuation-cases/lighthouse-again.json" with { type: "json" };
+import seal from "../../../../fixtures/continuation-cases/seal-from-the-sea.json" with { type: "json" };
+import suggestion from "../../../../fixtures/continuation-cases/waiting-suggestion.json" with { type: "json" };
 
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
 type Point = { block: number; offset: number };
@@ -51,8 +57,8 @@ export type ContinuationCase = {
   evaluator: { subject: string; checks: Check[] };
 };
 
-export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise] as
-  ContinuationCase[];
+export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
+  trainingGrounds, debt, ledger, lighthouse, seal, suggestion] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 

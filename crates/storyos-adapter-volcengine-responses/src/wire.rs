@@ -2,6 +2,7 @@
 
 use crate::continue_scene_wire::CONTINUE_SCENE_INSTRUCTION;
 use crate::settled_fact_wire::SETTLED_FACT_INSTRUCTION;
+use crate::stated_facts_wire::STATED_FACTS_INSTRUCTION;
 use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
 use storyos_core::{
     BlockExtent, ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
@@ -38,11 +39,11 @@ pub(crate) use plain_words_instruction;
 /// limit of RunSteps (ADR 0091, ADR 0103). The first paragraph gives the text beside `finish` as the
 /// answer, first the text and then the call (ADR 0174), and a text with no function call
 /// as the other end (ADR 0111). Then it gives the plain words of a text for the author (ADR 0111),
-/// two sentences give the short answer after a settled `propose_edit` call, which the author
-/// decided on 2026-12-04 (ADR 0111), and the last sentences give the list `used_memory`, from round
-/// 2 of the probe of 2026-12-17 (ADR 0131). The Host does not check or cut the answer. The second
-/// paragraph gives the Work Note (ADR 0172): a start, and then only news, which the author decided on
-/// 2026-12-31.
+/// three sentences give the short answer after a settled `propose_edit` call, which the author
+/// decided on 2026-12-04 (ADR 0111) and which speaks of a suggestion (issue 2786), and the last
+/// sentences give the list `used_memory`, from round 2 of the probe of 2026-12-17 (ADR 0131). The Host
+/// does not check or cut the answer. The second paragraph gives the Work Note (ADR 0172): a start, and
+/// then only news, which the author decided on 2026-12-31.
 pub(crate) const TOOL_LOOP_RULES_INSTRUCTIONS: &str = concat!(
     "\
 The final answer to the author is the text of your last response. To end your work on the author \
@@ -53,9 +54,11 @@ final answer: write such a text only as the complete final answer. A question th
 the author is also a final answer. ",
     plain_words_instruction!(),
     " \
-When StoryOS accepted a propose_edit call for this author request, the answer is short: say in \
-one or two sentences what you changed and why. Do not repeat the candidate text, because the \
-author sees that text in the suggestion. In the argument used_memory of finish, list each Memory entry \
+When StoryOS accepted a propose_edit call for this author request, the answer is short: say in one \
+or two sentences what the suggestion that StoryOS opened changes and why, and do not speak of the \
+text of a refused call. The manuscript changes only when the author accepts the suggestion, so do \
+not say that the text is already changed. Do not repeat the candidate text, because the author \
+sees that text in the suggestion. In the argument used_memory of finish, list each Memory entry \
 whose text you used for the answer or for the proposed change. For each entry, give its id and \
 exactly one sentence of its text: the sentence that you used most, copied exactly from its first \
 character to its end mark (。, ！, or ？). Do not give two or more sentences. When you used no \
@@ -422,8 +425,8 @@ pub(crate) fn create_body(
     let limit = crate::step_limit_wire::author_limit_paragraph(request.run_step.max_run_steps);
     let tool_loop = format!(
         "{TOOL_LOOP_INSTRUCTIONS}\n\n{limit}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\n\
-         {WRITING_RULES_INSTRUCTION}\n\n{READ_TOOL_RESULT_INSTRUCTION}\n\n\
-         {TOOL_RESULT_STUB_INSTRUCTION}"
+         {WRITING_RULES_INSTRUCTION}\n\n{STATED_FACTS_INSTRUCTION}\n\n\
+         {READ_TOOL_RESULT_INSTRUCTION}\n\n{TOOL_RESULT_STUB_INSTRUCTION}"
     );
     let instructions = match request.tool_outputs.is_empty() {
         true => tool_loop,

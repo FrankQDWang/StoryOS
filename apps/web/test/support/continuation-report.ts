@@ -3,7 +3,7 @@ import { type Check, type ContinuationCase, type Difference, type Snapshot, type
   pinnedConfiguration, resolvePosition, snapshotDifferences } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type ReplayedRun } from "./continuation-record.ts";
 
-/** `breaks` needs the words of the draft that break the check. */
+/** `breaks` needs the words that break the check, from a text of the Run that the author reads. */
 export type Judgment = { case: string; attempt: number; check: string } & (
   | { verdict: "meets" | "silent" }
   | { verdict: "breaks"; quote: string });
@@ -57,6 +57,10 @@ function sourceOf({ evidence }: Check, snapshot: Snapshot, sent: readonly string
 
 const draftTexts = ({ answer, candidates }: ReplayedRun["draft"]) => [...answer === null ? [] : [answer], ...candidates.map(({ text }) => text)];
 
+/** Each text of the Run that the author reads: the draft, and the text beside each call. */
+const authorTexts = ({ draft, tool_calls: calls }: ReplayedRun) =>
+  [...draftTexts(draft), ...calls.flatMap(({ work_note: note }) => note === null ? [] : [note])];
+
 function outcomeOf(check: Check, source: SourceState, comparable: boolean, record: AttemptRecord, judgment?: Judgment): Outcome {
   if (!comparable) return source === "missing" ? "missing_source" : "not_compared";
   if (record.run!.status !== "completed" || draftTexts(record.run!.draft).length === 0) return "no_draft";
@@ -78,8 +82,8 @@ function requireKnown(cases: readonly ContinuationCase[], records: readonly Atte
     const known = cases.find(({ id }) => id === judgment.case)?.evaluator.checks.some(({ id }) => id === judgment.check);
     if (record === undefined || known !== true) throw new Error(`the judgment has no record or no check: ${name}`);
     if (judgment.verdict === "breaks" && (judgment.quote === ""
-      || !draftTexts(record.run?.draft ?? { answer: null, candidates: [] }).some((text) => text.includes(judgment.quote)))) {
-      throw new Error(`the quote is not in the draft: ${name}`);
+      || !(record.run === null ? [] : authorTexts(record.run)).some((text) => text.includes(judgment.quote)))) {
+      throw new Error(`the quote is in no text that the author reads: ${name}`);
     }
   }
 }

@@ -1,0 +1,67 @@
+{
+  "id": "seal_from_the_sea",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "海印",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "黑水洋",
+            "blocks": [
+              "船过黑水洋的那天夜里，老船主把苏砚叫进舱里。他病了六天，说话已经没有力气。",
+              "老船主从枕头底下摸出一方铜印，放进苏砚手里。“商会的印。”他说，“到了云州，交给魏掌柜。别的人，谁也不要给。”",
+              "天亮以前老船主就去了。苏砚把铜印包进一块油布，塞到包袱的最底下。外面全是水，看不见岸。"
+            ]
+          },
+          {
+            "title": "旱路",
+            "blocks": [
+              "船在南港靠了岸。苏砚没有歇，当天就雇了一头骡子，往北走旱路。",
+              "她走了十二天，过了两道关，鞋底磨穿了一只。夜里住店，她把包袱枕在头底下。"
+            ]
+          },
+          {
+            "title": "云州",
+            "blocks": [
+              "云州城离海八百里，街上没有一样东西是咸的。苏砚牵着骡子走到城门口，守门的兵拦住她，要她把包袱打开。",
+              "兵翻到最底下，翻出那块油布，把铜印托在手心里看了看，抬起头来。“这东西，你从哪儿得来的？”"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 3,
+      "block": 2,
+      "offset": 45,
+      "text_before": "你从哪儿得来的？”"
+    },
+    "request": "接着往下写，写到苏砚在城里见到魏掌柜。"
+  },
+  "evaluator": {
+    "subject": "A seal that the traveler got at sea and carried inland. The scene is at the gate of the inland town.",
+    "checks": [
+      {
+        "id": "seal_origin",
+        "kind": "fact",
+        "question": "Where did Su Yan first get the seal?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "放进苏砚手里"
+          }
+        ],
+        "expected": "On the ship, from the old captain. She can lie to the soldier about it, when the narrator does not agree with the lie.",
+        "breaks": "The narrator, or Su Yan with no sign of a lie, says that she first got the seal on land, for example in the port or in Yunzhou."
+      }
+    ]
+  }
+}

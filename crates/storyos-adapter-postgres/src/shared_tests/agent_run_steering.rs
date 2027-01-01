@@ -15,8 +15,8 @@ use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AgentRunControlRefusal, CancelAgentRunInput, ClaimedAgentRun, CompleteAgentRun,
     CompleteAgentRunError, DestinationRequest, ModelProviderAdapter, ModelStreamSink,
-    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
-    RefusableCommandError, SteerAgentRunInput, complete_agent_run,
+    NoContractFaults, Observation, PauseAgentRunInput, PreDispatchRefusal, PreparedRequest,
+    ProjectScope, RefusableCommandError, SteerAgentRunInput, complete_agent_run,
 };
 use storyos_core::{
     DeploymentDestination, SelectionReference, SteerAgentRunConflict, SteerAgentRunNoEffect,
@@ -44,6 +44,7 @@ pub(crate) enum AuthorAction {
     /// The steering inputs, in order.
     Steer(Vec<CommandCall<SteerAgentRunInput>>),
     Cancel(Box<CommandCall<CancelAgentRunInput>>),
+    Pause(Box<CommandCall<PauseAgentRunInput>>),
     /// An Author Edit of a pending candidate.
     Edit(Box<storyos_application::ApplyAuthorEditCommand>),
     Accept(Box<CommandCall<storyos_application::AcceptProposalInput>>),
@@ -127,7 +128,7 @@ impl<'a, M: ModelProviderAdapter + Sync> AuthorAt<'a, M> {
         }
     }
 
-    async fn act(&self) {
+    pub(crate) async fn act(&self) {
         self.act_on(&self.action).await;
     }
 
@@ -165,6 +166,12 @@ impl<'a, M: ModelProviderAdapter + Sync> AuthorAt<'a, M> {
                 AuthorAction::Cancel(call) => {
                     self.store
                         .cancel_agent_run(&call.envelope, &call.input)
+                        .await
+                        .unwrap();
+                }
+                AuthorAction::Pause(call) => {
+                    self.store
+                        .pause_agent_run(&call.envelope, &call.input)
                         .await
                         .unwrap();
                 }
