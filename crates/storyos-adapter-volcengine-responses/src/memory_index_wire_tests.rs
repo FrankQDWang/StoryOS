@@ -25,7 +25,9 @@ const USE_WITHOUT_INDEX: &str = "You are the writing assistant of one novel auth
     function, the identifier of a Skill, a block_id, an id of a Memory entry, or another internal \
     name. When you cannot do a thing that you were asked, say so in plain words. When StoryOS \
     accepted a propose_edit call for this author request, the answer is short: say in one or two \
-    sentences what you changed and why. Do not repeat the candidate text, because the author sees \
+    sentences what the suggestion that StoryOS opened \
+changes and why, and do not speak of the text of a refused call. The manuscript changes only when the author accepts the \
+suggestion, so do not say that the text is already changed. Do not repeat the candidate text, because the author sees \
     that text in the suggestion. In the argument used_memory of finish, list each Memory entry whose text \
     you used for the answer or for the proposed change. For each entry, give its id and exactly \
     one sentence of its text: the sentence that you used most, copied exactly from its first \

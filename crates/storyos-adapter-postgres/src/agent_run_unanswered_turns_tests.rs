@@ -5,18 +5,21 @@
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, NoContractFaults, PauseAgentRunInput,
-    ProjectScope, RefusableCommandError, RunPlace, SteerAgentRunInput, complete_agent_run,
+    AgentRunDecisionInspect, AgentRunReadSelection, DestinationRequest, ModelProviderAdapter,
+    ModelStreamSink, NoContractFaults, Observation, PauseAgentRunInput, PreDispatchRefusal,
+    PreparedRequest, ProjectScope, RefusableCommandError, ResponseReference, RunPlace,
+    SteerAgentRunInput, StreamControl, complete_agent_run,
 };
 use storyos_core::{
     ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus, CreateAgentRunRefusal,
-    ReceiptResult, SteerAgentRunConflict, TransitionOutcome,
+    ModelAdapter, NativeStreamItem, ReceiptResult, SteerAgentRunConflict, TransitionOutcome,
 };
 
 use super::tests::{Refusing, next_run, sent, status, turns};
 use crate::PostgresProjectReader;
 use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
+use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::agent_run_retrieval::{complete_plan, input_text, plan, plan_run};
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, cancellation, claim_duties, queued, settle, steering,
@@ -62,6 +65,41 @@ async fn settle_stopped(author: &AuthorAt<'_>, admin: &Client, scope: &ProjectSc
     let _fenced = settle(author.store, admin, scope, run_id, author).await;
 }
 
+/// The fake model whose response arrives complete, also after the stop of its Run.
+struct Late;
+
+struct NoCommit;
+
+impl ModelStreamSink for NoCommit {
+    async fn append(&mut self, _events: &[NativeStreamItem]) -> StreamControl {
+        StreamControl::Continue
+    }
+
+    async fn retain_reference(&mut self, _reference: &ResponseReference) -> StreamControl {
+        StreamControl::Continue
+    }
+}
+
+impl ModelProviderAdapter for Late {
+    const ADAPTERS: &'static [ModelAdapter] = FakeDestination::ADAPTERS;
+    type Prepared = <FakeDestination as ModelProviderAdapter>::Prepared;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        FakeDestination.prepare(request).await
+    }
+
+    async fn exchange(
+        &self,
+        prepared: Self::Prepared,
+        _sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        FakeDestination.exchange(prepared, &mut NoCommit).await
+    }
+}
+
 /// Does the cancellation duties of a stopped Run whose request was out: its late response arrives.
 async fn late_response(
     store: &PostgresProjectReader,
@@ -70,14 +108,13 @@ async fn late_response(
     run_id: &str,
 ) {
     if let Some(claim) = claim_duties(admin, scope, run_id).await {
-        let model = &FakeDestination;
-        complete_agent_run(store, model, &NoContractFaults, &RuntimeClock, &claim)
+        complete_agent_run(store, &Late, &NoContractFaults, &RuntimeClock, &claim)
             .await
             .unwrap();
     }
 }
 
-/// The closure of each Proposal of the Run, and whether the Run has a late response as evidence.
+/// The closure of each Proposal of the Run, and the calls of its late response, which is evidence.
 async fn left(admin: &Client, run_id: &str) -> Value {
     json_of(
         admin,
@@ -87,17 +124,18 @@ async fn left(admin: &Client, run_id: &str) -> Value {
                      JOIN storyos.proposal_revisions AS revision
                        USING (owner_user_id, project_id, proposal_id)
                     WHERE proposal.source_run_id = $1::text::uuid),
-                  EXISTS (SELECT 1 FROM storyos.model_attempts
-                           WHERE run_id = $1::text::uuid
-                             AND payload ? 'observed_after_cancellation'))::text",
+                  (SELECT jsonb_path_query_array(payload, '$.observed_items[*].name ? (@ != null)')
+                     FROM storyos.model_attempts
+                    WHERE run_id = $1::text::uuid
+                      AND payload ? 'observed_after_cancellation'))::text",
         &[&run_id],
     )
     .await
 }
 
 /// After a stop at each moment of a Run, the next Run works. Its request continues the response of
-/// the completed Run and sends only the stopped turn. An open Proposal stays open, and a response that arrives after the
-/// stop stays evidence (ADR 0033).
+/// the completed Run and sends only the stopped turn. An open Proposal stays open, and the `propose_edit`
+/// call of a response that arrives after the stop is only evidence (ADR 0033). The Chapter does not change.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
@@ -112,15 +150,15 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
             0x0f40,
             NEXT,
             None,
-            [json!([]), json!(false)],
+            [json!([]), json!(null)],
         ),
         (
             "during a request",
             ["033", "034", "035"],
             0x0f50,
-            NEXT,
+            revise,
             Some(Moment::DuringRequest(1)),
-            [json!([]), json!(true)],
+            [json!([]), json!(["propose_edit", "finish"])],
         ),
         (
             "between two steps, after a Proposal opened",
@@ -128,13 +166,14 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
             0x0f60,
             &two_steps,
             Some(Moment::BeforeRequest(2)),
-            [json!(["open"]), json!(false)],
+            [json!(["open"]), json!(null)],
         ),
     ];
     for (case, [first, stopped, next], suffix, message, moment, expected) in cases {
         let (scope, chapter_id, first_run) = queued(&store, first).await;
         complete(&store, &admin, &scope, &first_run).await;
         let project = (&scope, chapter_id.as_str());
+        let chapter = read_head(&admin, &chapter_id).await.revision_id;
         let stopped_run = admit(&store, project, (first, stopped), message).await;
         match moment {
             None => cancel(&store, &scope, suffix, &stopped_run).await,
@@ -146,6 +185,8 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
         }
         let next_run = next_run(&store, &admin, project, first, "Name the dog.", next).await;
         late_response(&store, &admin, &scope, &stopped_run).await;
+        let after = read_head(&admin, &chapter_id).await.revision_id;
+        assert_eq!(after, chapter, "{case}");
         let earlier = turns(&[&[("author", message), ("no_answer", "stopped")]]);
 
         assert_eq!(
@@ -634,7 +675,7 @@ async fn a_message_that_loses_a_race_with_the_settlement_of_a_stopped_run_gets_i
         let late = left(&admin, &stopped_run).await[1].clone();
         assert_eq!(
             (sent.map(|_| ()).map_err(|error| format!("{error:?}")), late),
-            (Ok(()), json!(true)),
+            (Ok(()), json!(["finish"])),
             "{case}"
         );
         assert_eq!(

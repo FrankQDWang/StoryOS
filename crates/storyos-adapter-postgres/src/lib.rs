@@ -129,6 +129,7 @@ mod agent_run_before_request;
 mod agent_run_claim;
 mod agent_run_compaction;
 mod agent_run_continuation;
+mod agent_run_continued_reads;
 mod agent_run_control;
 mod agent_run_create_dispatch;
 mod agent_run_current_candidate;

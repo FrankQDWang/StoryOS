@@ -15,6 +15,7 @@ import debt from "../../../../fixtures/continuation-cases/debt-and-lie.json" wit
 import ledger from "../../../../fixtures/continuation-cases/ledger-changes-hands.json" with { type: "json" };
 import lighthouse from "../../../../fixtures/continuation-cases/lighthouse-again.json" with { type: "json" };
 import seal from "../../../../fixtures/continuation-cases/seal-from-the-sea.json" with { type: "json" };
+import suggestion from "../../../../fixtures/continuation-cases/waiting-suggestion.json" with { type: "json" };
 import bridgeAfter from "../../../../fixtures/continuation-cases/bridge-signal-after.json" with { type: "json" };
 import bridgeBefore from "../../../../fixtures/continuation-cases/bridge-signal-before.json" with { type: "json" };
 import messageHeard from "../../../../fixtures/continuation-cases/message-heard.json" with { type: "json" };
@@ -68,7 +69,7 @@ export type ContinuationCase = {
 };
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
-  trainingGrounds, debt, ledger, lighthouse, seal,
+  trainingGrounds, debt, ledger, lighthouse, seal, suggestion,
   bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };

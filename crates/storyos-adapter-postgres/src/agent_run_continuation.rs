@@ -252,21 +252,13 @@ pub(crate) async fn load_prior_binding(
     let rows = client
         .query(
             concat!(
-                "WITH latest_completed AS (
-               SELECT run.run_id, run.active_decision_position
-                 FROM ",
-                crate::agent_run_path::run_path_rows!(
-                    "$1::text::uuid",
-                    "$2::text::uuid",
-                    "$4::text::uuid"
+                "WITH latest_completed AS (",
+                crate::agent_run_continued_reads::newest_completed_run!(
+                    "$4::text::uuid",
+                    "$4::text::uuid",
+                    "$3::text::uuid"
                 ),
-                " AS path
-                 JOIN storyos.agent_runs AS run
-                   ON (run.owner_user_id, run.project_id, run.run_id) =
-                      ($1::text::uuid, $2::text::uuid, path.run_id)
-                WHERE path.depth > 0 AND path.conversation_id = $3::text::uuid
-                  AND run.status = 'completed'
-                ORDER BY path.depth LIMIT 1)
+                ")
              SELECT attempt.attempt_role,
                     attempt.continuation_binding_id IS NOT NULL
                     AND attempt.dispatch_state = 'settled'

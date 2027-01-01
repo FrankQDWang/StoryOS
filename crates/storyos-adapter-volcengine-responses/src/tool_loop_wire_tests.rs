@@ -301,7 +301,9 @@ async fn the_mapping_asks_for_the_answer_as_text_beside_finish_and_a_short_one_a
          not use the name of a function, the identifier of a Skill, a block_id, an id of a Memory \
          entry, or another internal name. When you cannot do a thing that you were asked, say so \
          in plain words. When StoryOS accepted a propose_edit call for this author request, the \
-         answer is short: say in one or two sentences what you changed and why. Do not repeat the \
+         answer is short: say in one or two sentences what the suggestion that StoryOS opened \
+changes and why, and do not speak of the text of a refused call. The manuscript changes only when the author accepts the \
+suggestion, so do not say that the text is already changed. Do not repeat the \
          candidate text, because the author sees that text in the suggestion. In the argument \
          used_memory of finish, list each Memory entry whose text you used for the answer or for the \
          proposed change. For each entry, give its id and exactly one sentence of its text: the \
@@ -317,7 +319,7 @@ async fn the_mapping_asks_for_the_answer_as_text_beside_finish_and_a_short_one_a
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v37",
+            "storyos.volcengine-agent-plan.responses.create.v38",
             &json!(
                 "Ends your work on the request. The author gets the text of this response as the \
                  answer, so write the complete final answer as text before this call."
@@ -400,7 +402,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v37",
+            "storyos.volcengine-agent-plan.responses.create.v38",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \

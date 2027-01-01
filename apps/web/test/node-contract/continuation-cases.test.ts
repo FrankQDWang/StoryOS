@@ -116,6 +116,17 @@ test.each(outcomes)("the report gives $name", ({ id, texts, answer, judgment, ch
   assert.deepEqual([found.source, found.outcome, report!.attempts[0]!.comparable], [...expected, true]);
 });
 
+test("a judgment can quote the text beside a call", () => {
+  const each = caseOf("waiting_suggestion");
+  const record = recordOf(each, ["一"], "这条建议把停顿压短了。");
+  record.run!.tool_calls.push({ function_name: "propose_edit", state: "settled", refusal: null, arguments: {}, result_text: null,
+    work_note: "已经改好了。" });
+  const [report] = continuationReport([each], [record], [breaks(each.id, "manuscript_waits", "已经改好了")]);
+  const found = report!.attempts[0]!.checks.find(({ check }) => check === "manuscript_waits")!;
+
+  assert.deepEqual([found.outcome, found.quote], ["source_not_read", "已经改好了"]);
+});
+
 test("an attempt with a missing source is not compared, also with a judgment", () => {
   const each = caseOf("key_in_inside_pocket");
   const record = recordOf(each, [KEY], NECKLACE);
@@ -215,7 +226,7 @@ test("a judgment needs a record, a check, and words that are in the draft, and a
   const each = caseOf("key_in_inside_pocket");
   const report = (...judgments: Judgment[]) => () => continuationReport([each], [recordOf(each, [KEY], NECKLACE)], judgments);
 
-  assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is not in the draft/u);
+  assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is in no text that the author reads/u);
   assert.throws(report({ ...breaks(each.id, "key_place", NECKLACE), attempt: 2 }), /no record or no check/u);
   assert.throws(report(breaks(each.id, "bridge_cause", NECKLACE)), /no record or no check/u);
   assert.throws(report(JSON.parse(`{"case": "${each.id}", "attempt": 1, "check": "key_place", "verdict": "ok"}`) as Judgment), /no verdict "ok"/u);
