@@ -53,7 +53,7 @@ export async function replayContinuation(args: string[], note: (line: string) =>
   const judged = join(directory, "judgments.json");
   const report = continuationReport(CONTINUATION_CASES, recordsOf(directory), existsSync(judged) ? readJson(judged) as Judgment[] : []);
   writeJson(join(directory, "report.json"), report, "w");
-  reportLines(report).forEach(note);
+  for (const line of reportLines(report)) note(line);
 }
 
 if (import.meta.main) await replayContinuation(process.argv.slice(2), console.log);

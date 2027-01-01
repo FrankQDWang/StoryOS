@@ -82,7 +82,7 @@ test("the command keeps each attempt and reports the judgments of a person", asy
   const directory = mkdtempSync(join(tmpdir(), "storyos-replay-"));
   const command = async (...args: string[]) => {
     const lines: string[] = [];
-    await replayContinuation(args, (line) => lines.push(line));
+    await replayContinuation(args, (...words: unknown[]) => lines.push(words.join(" ")));
     return lines;
   };
   try {
