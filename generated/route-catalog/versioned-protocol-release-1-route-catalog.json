@@ -375,7 +375,7 @@
       "method": "GET",
       "operation_id": "getProjectConversation",
       "path": "/api/v1/projects/{project_id}/conversations/{conversation_id}",
-      "response_schema": "storyos.query.project-conversation.response.v3"
+      "response_schema": "storyos.query.project-conversation.response.v4"
     },
     {
       "method": "POST",

@@ -362,7 +362,7 @@ it.each(["", " during a drag in the tree"])("leaves the view of a new Chapter at
   await expect.poll(page.saveState, { timeout: 5_000 }).toBe("saved");
   await frames(5);
   if (drag !== "") {
-    expect([panel().scrollTop, document.querySelector(".chapter-drag-card")?.textContent]).toEqual([before, "Chapter C"]);
+    expect([panel().scrollTop, document.querySelector(".chapter-drag-card")?.textContent]).toEqual([before, "第3章 Chapter C"]);
     await userEvent.keyboard("{Escape}");
   }
   expect([before > 300, panel().scrollTop, inText(page)]).toEqual([true, before, true]);
@@ -481,14 +481,14 @@ it.each((Object.keys(FIELDS) as (keyof typeof FIELDS)[]).flatMap((item) =>
       .toEqual(end === "a click elsewhere" ? { view: left.view, inText: false } : left);
   });
 
-it.each(["the Project", "a Chapter"] as const)("keeps the title field of %s with its focus and its selection when Enter does not close it", async (item) => {
+it.each(["the Project", "a Volume"] as const)("keeps the title field of %s with its focus and its selection when Enter does not close it", async (item) => {
   const page = await start((server) => {
     server.undoEdits = true;
     server.routes.set(`PATCH ${P}`, () => jsonResponse({ ...updateProjectFixture, project_scope: SCOPE,
       receipt: { ...updateProjectFixture.receipt, project_scope: SCOPE } }));
   });
   await writesAt(page);
-  await userEvent.click(document.querySelector(item === "the Project" ? ".project-heading [data-project-menu]" : `li[data-chapter-id="${CHAPTER_B}"] [data-chapter-menu]`)!, { force: true });
+  await userEvent.click(document.querySelector(item === "the Project" ? ".project-heading [data-project-menu]" : "[data-create-chapter-menu]")!, { force: true });
   await userEvent.click(document.querySelector(FIELDS[item][0])!);
   const field = () => document.querySelector<HTMLInputElement>(FIELDS[item][1]);
   await expect.poll(() => document.activeElement === field()).toBe(true);

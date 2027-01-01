@@ -21,7 +21,7 @@ import {
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The words of the live line when no step works and no text grows. */
-const PROCESSING_WORDS = "正在处理…";
+const PROCESSING_WORDS = "正在思考…";
 const STOPPING_WORDS = "正在停止…";
 
 /**
@@ -72,7 +72,7 @@ function LiveTime({ startedAt }: { startedAt: string }) {
 }
 
 /**
- * The live line: the symbol of the step that works and its present words, or `正在处理…`, with the shimmer. With
+ * The live line: the symbol of the step that works and its present words, or `正在思考…`, with the shimmer. With
  * `startedAt`, the start of the Run, it shows the time.
  */
 function LiveText({ step, startedAt, words = PROCESSING_WORDS }: { step: WorkStep | undefined; startedAt: string | undefined;
@@ -84,7 +84,7 @@ function LiveText({ step, startedAt, words = PROCESSING_WORDS }: { step: WorkSte
   </>;
 }
 
-/** The live line `正在处理…`, or `正在停止…` from 停止 of a Run to its end. */
+/** The live line `正在思考…`, or `正在停止…` from 停止 of a Run to its end. */
 export function ProcessingLine({ startedAt, stopping = false }: { startedAt: string | undefined; stopping?: boolean }) {
   return <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} startedAt={startedAt}
     {...stopping ? { words: STOPPING_WORDS } : {}} /></p>;
@@ -241,7 +241,7 @@ function Group({ group, label, live, startedAt, open, steps, notePace, onToggle,
 /**
  * The work of a Run (ADR 0172; the UI standards give the form). While the model writes a change, its live line
  * is the last part of the RunStep that works, above a Steering Input that no RunStep read. With `processing`, the line
- * `正在处理…` follows the parts when no step works and no change shows. The fold changes only the `hidden` attribute of its list, so the panel does not
+ * `正在思考…` follows the parts when no step works and no change shows. The fold changes only the `hidden` attribute of its list, so the panel does not
  * take it as new content.
  */
 export function RunWorkList({ run, processing = false, asEnded = false, context, answers, input, catalog }: {

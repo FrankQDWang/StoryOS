@@ -40,6 +40,7 @@ import {
 import { requestResult } from "../../src/indexed-db-request.ts";
 import { flattenChapterBody } from "../../src/manuscript-doc.ts";
 import type { UnsavedText } from "../../src/text-record.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 interface PendingSurface {
   readonly authoritative_revision_id: string | null;
@@ -96,7 +97,7 @@ function readSurface(frame: HTMLIFrameElement) {
   return {
     alert: root.querySelector('[role="alert"]') !== null,
     bootState: root.getAttribute("data-boot-state"),
-    chapter: root.querySelector("h2")?.textContent ?? null,
+    chapter: withoutNumber(root.querySelector("h2")?.textContent) ?? null,
     heading: root.querySelector("h1")?.textContent ?? null,
     readOnly: currentEditor === null || currentEditor === undefined
       ? null

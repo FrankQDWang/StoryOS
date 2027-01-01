@@ -1,7 +1,7 @@
 //! The Subrun script of the fake model (ADR 0103). An author message
 //! `SCRIPT:start_subrun` gets one `start_subrun` call in its first request, with the call
 //! identifier `call_start_subrun`. Its brief is `SCRIPT:read_chapter <number>`, where `<number>`
-//! is the number of the Current Chapter in the Chapter list, so the Subrun reads the Current
+//! is the address of the Current Chapter in the Chapter list, so the Subrun reads the Current
 //! Chapter, and then calls `finish` with its final answer. The parent then calls `finish`, and
 //! its final answer is `SUBRUN_ANSWER_PREFIX` and the result of each `start_subrun` call, one for
 //! each line. `SCRIPT:start_subrun <count>` gets `<count>` such calls in one response, with
@@ -76,15 +76,15 @@ fn call_count(script: &str) -> Option<Option<usize>> {
     }
 }
 
-/// The number of the Current Chapter in the `chapter_list` item of `request`: the first element
+/// The address of the Current Chapter in the `chapter_list` item of `request`: the first element
 /// of the line whose fourth element is `"current"`. A request with no such line gets 1.
-fn current_chapter(request: &CreateRequest) -> u64 {
+fn current_chapter(request: &CreateRequest) -> i64 {
     (request.context.iter())
         .filter(|item| item.source_class == ContextSourceClass::ChapterList)
         .flat_map(|item| item.content.lines())
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find(|line| line.get(3).and_then(serde_json::Value::as_str) == Some("current"))
-        .and_then(|line| line.get(0).and_then(serde_json::Value::as_u64))
+        .and_then(|line| line.get(0).and_then(serde_json::Value::as_i64))
         .unwrap_or(1)
 }
 

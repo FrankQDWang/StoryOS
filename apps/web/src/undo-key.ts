@@ -27,7 +27,7 @@ export function pageUndoKey(event: KeyboardEvent): "undo" | "redo" | undefined {
 
 /** True while a menu, a card, or a drawer is open over the workspace. The card of a selection can be hidden. */
 export const workspaceCovered = (): boolean => modalOpen()
-  || document.querySelector(".menu:not([hidden]), [data-paragraph-rail-card]") !== null;
+  || document.querySelector(".menu:not([hidden])") !== null;
 
 /**
  * Chrome has one undo list for the page, and its undo changes the element of the latest step also when the focus is in

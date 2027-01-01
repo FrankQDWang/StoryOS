@@ -154,7 +154,7 @@ fn the_request_text_has_one_context_line_and_the_digest_does_not_include_it() {
 
     assert_eq!(
         passage_embedding_text("第一卷 潮汐", "第三章 灯塔", &passages[0].text),
-        "第一卷 潮汐 / 第三章 灯塔\n潮水退去，灯塔亮了。"
+        "第一卷 潮汐 / 灯塔\n潮水退去，灯塔亮了。"
     );
     assert_eq!(
         passages[0].digest,

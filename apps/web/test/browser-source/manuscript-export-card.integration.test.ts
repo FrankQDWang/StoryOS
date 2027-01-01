@@ -24,6 +24,7 @@ import {
 import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase, noConversations }
   from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
@@ -415,9 +416,9 @@ const C3 = "018f0000-0000-7001-8000-000000000a03";
 const chapterOf = (chapter_id: string, title: string, order: string) => ({ chapter_id, title, order });
 const VOLUMES = (): Volume[] => [
   { volume_id: "018f0000-0000-7001-8000-000000000a11", title: "卷一", order: "1",
-    chapters: [chapterOf(C1, "第一章", "1"), chapterOf(C2, "第二章", "2")] },
+    chapters: [chapterOf(C1, "晨雾", "1"), chapterOf(C2, "来信", "2")] },
   { volume_id: VOLUME, title: "卷二", order: "2",
-    chapters: [chapterOf(CHAPTER, "Chapter A", "1"), chapterOf(C3, "第三章", "2")] },
+    chapters: [chapterOf(CHAPTER, "Chapter A", "1"), chapterOf(C3, "渡口", "2")] },
   { volume_id: "018f0000-0000-7001-8000-000000000a13", title: "卷三", order: "3", chapters: [] },
 ];
 const inCard = <E extends Element>(selector: string) => [...document.querySelectorAll<E>(`dialog[open] ${selector}`)];
@@ -426,7 +427,7 @@ const volumeCheck = (title: string) => inCard<HTMLElement>("[data-export-volume]
   .find((volume) => volume.querySelector(".export-volume-row .export-check-name")?.textContent === title)
   ?.querySelector<HTMLInputElement>(".export-volume-row input");
 const chapterCheck = (title: string) => inCard<HTMLElement>("[data-export-chapter]")
-  .find((row) => row.textContent === title)?.querySelector("input");
+  .find((row) => withoutNumber(row.textContent) === title)?.querySelector("input");
 const fold = (title: string) => volumeCheck(title)?.closest(".export-volume-row")
   ?.querySelector<HTMLButtonElement>("[data-export-fold]");
 /** The list as the author sees it: each Volume, its open state and check, and each Chapter row that shows. */
@@ -436,7 +437,7 @@ const listOf = () => inCard<HTMLElement>("[data-export-volume]").map((volume) =>
     open: volume.querySelector("[data-export-fold]")?.getAttribute("aria-expanded") === "true",
     check: check.indeterminate ? "mixed" : check.checked ? "checked" : "none",
     chapters: [...volume.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-      .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${row.textContent}`) };
+      .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${withoutNumber(row.textContent)}`) };
 });
 
 it("opens with 全部稿件, and 选择卷和章 shows each Volume with a Chapter, with only the Current Chapter selected", async () => {
@@ -459,13 +460,14 @@ it("opens with 全部稿件, and 选择卷和章 shows each Volume with a Chapte
       .toEqual({
         atOpen: { all: true, list: [], card: OPEN, top: atOpen.top, middle: true },
         list: [{ title: "卷一", open: false, check: "none", chapters: [] },
-          { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 第三章"] }],
+          { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 渡口"] }],
         card: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
         topStays: true,
         // 全部稿件 counts each row of the tree, also the Volume with no Chapter.
         counts: "3 卷 4 章",
         unexpected: [],
       });
+    expect(inCard("[data-export-chapter]").map((row) => row.textContent)).toEqual(["第3章 Chapter A", "第4章 渡口"]);
     expect(await softEdgeOf(document.querySelector(".export-list")!)).toEqual(SOFT_EDGE);
   } finally {
     style.remove();
@@ -492,18 +494,18 @@ it("selects and clears the Chapters of a Volume, reaches each row with Tab, and 
       for (let step = 0; step < 6; step += 1) {
         if (step > 0) await userEvent.keyboard("{Tab}");
         const focused = document.activeElement;
-        path.push(focused?.getAttribute("aria-label") ?? focused?.closest("label")?.textContent);
+        path.push(focused?.getAttribute("aria-label") ?? withoutNumber(focused?.closest("label")?.textContent));
       }
       await userEvent.keyboard(" ");
       expect({ all, none, path, afterSpace: listOf()[1], card: shown.card(), selections: shown.selections,
         unexpected: shown.unexpected })
         .toEqual({
-          all: { list: { title: "卷二", open: true, check: "checked", chapters: ["☑ Chapter A", "☑ 第三章"] },
+          all: { list: { title: "卷二", open: true, check: "checked", chapters: ["☑ Chapter A", "☑ 渡口"] },
             card: { sentence: "已选 2 章", button: { text: "导出", disabled: false } } },
-          none: { list: { title: "卷二", open: true, check: "none", chapters: ["☐ Chapter A", "☐ 第三章"] },
+          none: { list: { title: "卷二", open: true, check: "none", chapters: ["☐ Chapter A", "☐ 渡口"] },
             card: { sentence: "还没有选择", button: { text: "导出", disabled: true } }, grey: true },
-          path: ["展开 卷一", "卷一", "折叠 卷二", "卷二", "Chapter A", "第三章"],
-          afterSpace: { title: "卷二", open: true, check: "mixed", chapters: ["☐ Chapter A", "☑ 第三章"] },
+          path: ["展开 卷一", "卷一", "折叠 卷二", "卷二", "Chapter A", "渡口"],
+          afterSpace: { title: "卷二", open: true, check: "mixed", chapters: ["☐ Chapter A", "☑ 渡口"] },
           card: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
           selections: [],
           unexpected: [],
@@ -529,11 +531,11 @@ it("exports the selected Chapters in the order of the tree, and two selections d
     range("selected").click();
     await expect.poll(() => listOf().length).toBe(2);
     fold("卷一")!.click();
-    await expect.poll(() => chapterCheck("第二章")).toBeTruthy();
-    chapterCheck("第二章")!.click();
+    await expect.poll(() => chapterCheck("来信")).toBeTruthy();
+    chapterCheck("来信")!.click();
     shown.start()?.click();
     await expect.poll(shown.card).toEqual({ sentence: "这次没有导出成功。", button: { text: "重试", disabled: false } });
-    chapterCheck("第二章")!.click();
+    chapterCheck("来信")!.click();
     shown.start()?.click();
     await expect.poll(shown.card).toBe("closed");
     const [first, retried, other] = shown.keys;
@@ -553,7 +555,7 @@ it("keeps the card open with the sentence after a refused selection, and the lis
     const shown = await exportPage((method, path) => {
       if (path !== EXPORTS || method !== "POST") return undefined;
       posts += 1;
-      // Another tab deleted 第三章 before the command (`crates/storyos-server/src/readable_export.rs`).
+      // Another tab deleted 渡口 before the command (`crates/storyos-server/src/readable_export.rs`).
       volumes = volumes.map((volume) => ({ ...volume,
         chapters: volume.chapters.filter((chapter) => chapter.chapter_id !== C3) }));
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "export_selection_changed",
@@ -563,7 +565,7 @@ it("keeps the card open with the sentence after a refused selection, and the lis
       await shown.open();
       range("selected").click();
       await expect.poll(() => listOf().length).toBe(2);
-      chapterCheck("第三章")!.click();
+      chapterCheck("渡口")!.click();
       shown.start()?.click();
       await expect.poll(() => shown.card()).toEqual({ sentence: "选中的章节有变化，请重新选择。",
         button: { text: "导出", disabled: false } });
@@ -596,7 +598,7 @@ it("ends the last attempt at a change of the choice or of the selection, and tak
       await shown.open();
       range("selected").click();
       await expect.poll(() => listOf().length).toBe(2);
-      chapterCheck("第三章")!.click();
+      chapterCheck("渡口")!.click();
       shown.start()?.click();
       await expect.poll(shown.card).toEqual(FAILED);
       range("all").click();
@@ -606,7 +608,7 @@ it("ends the last attempt at a change of the choice or of the selection, and tak
       const back = { card: shown.card(), list: listOf()[1]?.chapters };
       shown.start()?.click();
       await expect.poll(shown.card).toEqual(FAILED);
-      chapterCheck("第三章")!.click();
+      chapterCheck("渡口")!.click();
       const afterCheck = shown.card();
       shown.arm((path, method) => path === EXPORTS && method === "POST");
       shown.start()?.click();
@@ -630,11 +632,11 @@ it("ends the last attempt at a change of the choice or of the selection, and tak
         .toEqual({
           afterChoice: OPEN,
           back: { card: { sentence: "已选 2 章", button: { text: "导出", disabled: false } },
-            list: ["☑ Chapter A", "☑ 第三章"] },
+            list: ["☑ Chapter A", "☑ 渡口"] },
           afterCheck: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
           during: { card: { ...EXPORTING, sentence: "已选 1 章" }, selected: true,
             list: [{ title: "卷一", open: false, check: "none", chapters: [] },
-              { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 第三章"] }] },
+              { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 渡口"] }] },
           selections: [[CHAPTER, C3], [CHAPTER, C3], [CHAPTER, C3], [CHAPTER, C3], [CHAPTER]],
           keys: [true, true, true, true],
           files: [FILE],
@@ -659,7 +661,7 @@ it("gives the list its first state when it first shows with the tree", async () 
     expect({ before, list: listOf(), card: shown.card(), unexpected: shown.unexpected }).toEqual({
       before: { list: [], card: { sentence: "还没有选择", button: { text: "导出", disabled: true } } },
       list: [{ title: "卷一", open: false, check: "none", chapters: [] },
-        { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 第三章"] }],
+        { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 渡口"] }],
       card: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
       unexpected: [],
     });

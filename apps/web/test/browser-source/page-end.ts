@@ -19,16 +19,22 @@ export async function endPage({ crash = false } = {}): Promise<void> {
   given.now = {};
 }
 
-/** The requests of one page. After `end`, the page sends nothing and gets no answer, as after a load of the browser. */
+/** The requests of one page. After `end`, the page sends nothing and gets no answer and no body, as after a load of the browser. */
 export function pageFetch(fetchImpl: typeof fetch): { fetchImpl: typeof fetch; end: () => void } {
   let ended = false;
   const never = new Promise<never>(() => {});
+  /** Gives `value` only to a page that did not end. */
+  const live = async <Value>(value: Promise<Value>): Promise<Value> => {
+    try { return await value; } finally { if (ended) await never; }
+  };
+  /** An open that reads its last body goes on to the owner of the unsaved text, which the next page then gets. */
+  const ofPage = (response: Response): Response => Object.defineProperties(response, {
+    clone: { value: () => ofPage(Response.prototype.clone.call(response)) },
+    arrayBuffer: { value: () => live(Response.prototype.arrayBuffer.call(response)) },
+    text: { value: () => live(Response.prototype.text.call(response)) },
+  });
   return { fetchImpl: async (input, init) => {
     if (ended) return never;
-    try {
-      return await fetchImpl(input, init);
-    } finally {
-      if (ended) await never;
-    }
+    return ofPage(await live(fetchImpl(input, init)));
   }, end: () => { ended = true; } };
 }

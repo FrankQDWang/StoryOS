@@ -22,6 +22,7 @@ import {
   typeIntoCurrent,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The Arriving Chapter of a selection in the contents, with the real Server (ADR 0168). ICS-03 and ICS-04 add their
 // steps to this journey.
@@ -73,7 +74,7 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
       ?.getAttribute("data-chapter-id") ?? "");
     expect([projectId, a, b, c].every((value) => value.length > 0)).toBe(true);
     await typeIntoCurrent(frame, "Alpha");
-    const shown = (editor: HTMLElement) => ({ title: root().querySelector("h2")?.textContent,
+    const shown = (editor: HTMLElement) => ({ title: withoutNumber(root().querySelector("h2")?.textContent),
       body: manuscriptBody(editor), editable: manuscriptIsEditable(editor) });
     /**
      * Waits with no new click until the switch of the selection has the editor of the Chapter `title`. An Arriving

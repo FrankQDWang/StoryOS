@@ -1,10 +1,11 @@
 //! The read of one Project Conversation with the shown data of each Run (ADR 0115). It uses the
 //! reads of the shown data of the Run read. The reads of all Runs go together in two groups, so
-//! the count of waits does not grow with the Runs.
+//! the count of waits does not grow with the Runs. The Run read of the newest Run goes beside them
+//! (ADR 0175).
 
 use storyos_application::{
-    AgentRunShown, ConversationBranchPoint, CreateAgentRunError, ProjectConversationRunItem,
-    ProjectScope, StoredConversationRuns,
+    AgentRunReadSelection, AgentRunShown, ConversationBranchPoint, CreateAgentRunError,
+    ProjectConversationRunItem, ProjectScope, StoredConversationRuns,
 };
 use storyos_core::AgentRunStatus;
 
@@ -161,12 +162,38 @@ pub(super) async fn read(
     let older = rows
         .first()
         .is_some_and(|row| row.get::<_, i64>(/*idx*/ 12) > rows_limit - 1);
-    if rows.is_empty() {
-        return Err(CreateAgentRunError::Unavailable(Box::new(
-            std::io::Error::other("the Project Conversation has no Run"),
-        )));
-    }
     let heads = rows.iter().map(head).collect::<Result<Vec<_>, _>>()?;
+    let no_run = || {
+        CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
+            "the Project Conversation has no Run",
+        )))
+    };
+    let newest_run_id = heads.first().ok_or_else(no_run)?.run_id.clone();
+    let (newest_first, newest_run) = tokio::join!(biased;
+        Box::pin(shown_runs(client, scope, heads)),
+        Box::pin(super::read::load_agent_run(
+            client,
+            scope,
+            &newest_run_id,
+            &AgentRunReadSelection::Current,
+        )),
+    );
+    let newest_first = own_failure(newest_first)?;
+    let newest_run = own_failure(newest_run)?;
+    Ok(Some(StoredConversationRuns {
+        newest_first: newest_first?,
+        newest_run: newest_run?.ok_or_else(no_run)?,
+        older,
+        branched_from,
+    }))
+}
+
+/// The Runs of `heads` with their shown data, in the order of `heads`.
+async fn shown_runs(
+    client: &Client,
+    scope: &ProjectScope,
+    heads: Vec<Head>,
+) -> Result<Vec<ProjectConversationRunItem>, CreateAgentRunError> {
     let first = in_statement_order(
         together(heads.iter().map(|head| first_group(client, scope, head))).await,
     )?;
@@ -221,8 +248,7 @@ pub(super) async fn read(
         }))
         .await,
     )?;
-    let newest_first = runs
-        .into_iter()
+    runs.into_iter()
         .map(|(head, steering_inputs, unknown_create_successor, shown)| {
             let timeline = super::read_groups::timeline(
                 &shown.texts,
@@ -250,12 +276,7 @@ pub(super) async fn read(
                 },
             })
         })
-        .collect::<Result<_, CreateAgentRunError>>()?;
-    Ok(Some(StoredConversationRuns {
-        newest_first,
-        older,
-        branched_from,
-    }))
+        .collect()
 }
 
 fn head(row: &tokio_postgres::Row) -> Result<Head, CreateAgentRunError> {

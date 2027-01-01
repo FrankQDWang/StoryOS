@@ -72,13 +72,19 @@ pub(super) async fn get_project_conversation(
     else {
         return Err(resource_unavailable());
     };
+    let correlation_id = Uuid::now_v7().to_string();
     Ok(Json(contracts::GetProjectConversationResponse {
         schema_id: contracts::GET_PROJECT_CONVERSATION_RESPONSE_SCHEMA_ID.to_owned(),
-        correlation_id: Uuid::now_v7().to_string(),
+        correlation_id: correlation_id.clone(),
         project_scope: contract_scope(&scope),
         conversation_id,
         completeness: read.completeness,
         runs: read.runs.into_iter().map(conversation_run).collect(),
+        newest_run: super::create_agent_run::agent_run_response(
+            &scope,
+            read.newest_run,
+            correlation_id,
+        ),
         branched_from: read.branched_from.map(branch_point),
     }))
 }

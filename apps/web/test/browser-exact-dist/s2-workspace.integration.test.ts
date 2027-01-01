@@ -18,6 +18,7 @@ import {
   openEmptyProject,
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -73,7 +74,7 @@ it("the production page uses the approved workspace without losing writing state
     return nextAssistant instanceof nextWindow.HTMLElement
       && nextToggle instanceof nextWindow.HTMLButtonElement
       && nextChapter !== null
-      && nextChapter.textContent === "Chapter A";
+      && withoutNumber(nextChapter.textContent) === "Chapter A";
   }, { timeout: 10_000 }).toBe(true);
 
   const root = appRoot(frame);
@@ -99,8 +100,8 @@ it("the production page uses the approved workspace without losing writing state
     renameVolume: root.querySelector("[data-create-chapter-menu]") !== null,
     renameChapter: root.querySelector("[data-chapter-menu]") !== null,
     expandVolume: root.querySelector("[data-volume-expand]") !== null,
-    chapter: currentChapter.textContent,
-    heading: root.querySelector("h2")?.textContent ?? null,
+    chapter: withoutNumber(currentChapter.textContent),
+    heading: withoutNumber(root.querySelector("h2")?.textContent) ?? null,
     availability: assistant.getAttribute("data-assistant-availability"),
   }).toEqual({
     tree: true,
@@ -139,7 +140,7 @@ it("the production page uses the approved workspace without losing writing state
     readOnly: !manuscriptIsEditable(editor),
   }).toEqual({
     body: "Quiet prose",
-    chapter: "Chapter A",
+    chapter: "第1章 Chapter A",
     readOnly: false,
   });
 

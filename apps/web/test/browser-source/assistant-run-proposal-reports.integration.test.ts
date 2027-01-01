@@ -17,8 +17,9 @@ import "../support/short-poll.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases, createBrowserScenario,
-  deleteJournal, emptyActivityStream, jsonResponse, trackDatabase,
+  deleteJournal, emptyActivityStream, jsonResponse, trackDatabase, noConversations,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // #2072: a Run answer whose Proposal results the editor already has starts no read of the open suggestions. The first
 // answer comes from the Run read, and each later answer from an event of the Run Watch (ADR 0112).
@@ -249,6 +250,7 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     if (name === `GET ${P}/activity`) return emptyActivityStream();
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
     // The tests are not about this read.
     if (name === `GET ${P}/manuscript/statistics`) {
       return problem(404, "resource_unavailable");
@@ -356,7 +358,7 @@ async function openWorkspace(server: Server) {
     /** True when the panel shows no Run that works. */
     settled: () => root.querySelector("[data-assistant-run-status]") === null,
     /** The heading of the Chapter that the editor shows. */
-    title: () => root.querySelector(".editor-panel h2")?.textContent,
+    title: () => withoutNumber(root.querySelector(".editor-panel h2")?.textContent),
     /** The button of `chapterId` in the contents. */
     chapter: (chapterId: string) => root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${chapterId}"]`)!,
     /** True when the editor accepts input. */

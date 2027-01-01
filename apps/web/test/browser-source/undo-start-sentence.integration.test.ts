@@ -9,6 +9,7 @@ import { AUTHOR_EDITS, CHAPTER_B, READ_B, UNDO, openWorkspace } from "./chapter-
 import { CHAPTER } from "./scenario.ts";
 import { cards, click, ONE, RECOVERY, useDecisionPage } from "./decision-page.ts";
 import { createsD, rename, start, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The sentence `正在撤销…` of an Author Undo shows in the save state line from the key to the end of the Undo
 // (ADR 0123, #2303). Each end shows the page of `main`.
@@ -86,7 +87,7 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
   expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([UNDO]);
   workspace.server.release(UNDO);
   await expect.poll(() => [new Set(workspace.server.undoKeys).size, workspace.footer(), workspace.saveState(),
-    workspace.button(CHAPTER_B).textContent]).toEqual([2, "", "saved", "Chapter B"]);
+    withoutNumber(workspace.button(CHAPTER_B).textContent)]).toEqual([2, "", "saved", "Chapter B"]);
 });
 
 it.each([["a rename", true], ["no act", false]])("does the key in an Arriving Chapter after the arrival with %s of this page", async (_name, acts) => {

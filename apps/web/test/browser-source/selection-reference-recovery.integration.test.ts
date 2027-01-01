@@ -8,7 +8,7 @@ import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c71";
 const CORRELATION = "018f0000-0000-7001-8000-000000000c72";
@@ -43,6 +43,7 @@ it("removes the sent references when the answer comes after a reload", async () 
     const project = `/api/v1/projects/${PROJECT}`;
     if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (route === `GET ${project}/conversations`) return jsonResponse(noConversations(scope));
     if (route === `POST ${project}/agent-runs`) return jsonResponse({ ...createFixture, project_scope: scope,
       conversation_id: agentRunFixture.conversation_id, effect: { ...createFixture.effect, run_id: RUN,
         conversation_id: agentRunFixture.conversation_id } }, 202);

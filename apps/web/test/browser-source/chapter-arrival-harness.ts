@@ -40,6 +40,7 @@ import {
   createAppliedActivityEvent, createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
   requireDigestValue, trackDatabase, saveDigest,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The Arriving Chapter of a selection in the contents (ADR 0168).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
@@ -1425,7 +1426,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       status: (error as { status?: number } | undefined)?.status, stack: (error as Error | undefined)?.stack };
   }).toBe(editable);
   const editor = () => manuscriptEditor(root, window);
-  const shown = () => ({ title: root.querySelector(".editor-panel h2")?.textContent, body: manuscriptBody(editor()),
+  const shown = () => ({ title: withoutNumber(root.querySelector(".editor-panel h2")?.textContent), body: manuscriptBody(editor()),
     editable: manuscriptIsEditable(editor()), alert: root.querySelector('.editor-panel [role="alert"]')?.textContent });
   /**
    * The screen when no arrival is in progress. An Arriving Chapter can be editable, so during an arrival the result has
@@ -1490,10 +1491,9 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   if (editable) {
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))
       .toEqual([]);
-    // An empty assistant panel reads the list of Conversations after the reads above.
+    // The assistant panel reads the list of Conversations after the reads above (ADR 0175).
     const list = `GET ${P}/conversations`;
-    await expect.poll(() => sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) !== null
-      || server.answered.includes(list) || [...openReads, list].some((name) => server.isHeld(name))).toBe(true);
+    await expect.poll(() => server.answered.includes(list) || [...openReads, list].some((name) => server.isHeld(name))).toBe(true);
   }
   /** The sentence of the Activity status. */
   const activity = () => root.querySelector("[data-activity-resync]")?.textContent;

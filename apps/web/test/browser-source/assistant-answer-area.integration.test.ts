@@ -62,7 +62,7 @@ type Row = {
   /** The text of 复制 of the current turn. */
   copied?: string;
 };
-const working = { decision: { kind: "absent" }, current: [FOLDED, "正在处理…", ...STEPS] };
+const working = { decision: { kind: "absent" }, current: [FOLDED, "正在思考…", ...STEPS] };
 const ROWS: readonly Row[] = [
   { name: "works", run: { status: "claimed", decision: working.decision }, current: working.current },
   { name: "is paused", run: { status: "paused", decision: working.decision }, current: working.current },

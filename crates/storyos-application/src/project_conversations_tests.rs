@@ -2,14 +2,69 @@ use storyos_contracts::{
     PROJECT_CONVERSATION_LABEL_MAX_CHARACTERS as LABEL, PROJECT_CONVERSATION_LIST_MAX_ENTRIES,
     PROJECT_CONVERSATION_RUNS_MAX_ENTRIES, ProjectConversationCompleteness as Completeness,
 };
-use storyos_core::AgentRunStatus;
+use storyos_core::{
+    AgentRunStatus, CurrentPassageAssembly, InstructionBindingInput, ModelAdapter,
+    assemble_current_passage_context,
+};
 
 use super::{
     AgentRunShown, ProjectConversationListItem, ProjectConversationReader,
     ProjectConversationRunItem, StoredConversationRuns, list_project_conversations,
     project_conversation_label, read_project_conversation,
 };
-use crate::{AgentRunDecisionInspect, ProjectId, ProjectReadError, ProjectScope, UserId};
+use crate::{
+    AgentRunContext, AgentRunDecisionInspect, AgentRunRecord, ProjectId, ProjectReadError,
+    ProjectScope, UserId, WorkingTargetAvailability,
+};
+
+/// The Run read of the Run `run_id`.
+fn record(run_id: String) -> AgentRunRecord {
+    AgentRunRecord {
+        adapter: ModelAdapter::HostFake,
+        project_agent_id: String::new(),
+        conversation_id: "conversation-a".to_owned(),
+        memory_settings_revision: String::new(),
+        captured_memory_settings: None,
+        context: AgentRunContext {
+            record: assemble_current_passage_context(&CurrentPassageAssembly {
+                operation_requirement_id: String::new(),
+                input_snapshot_id: String::new(),
+                run_id: run_id.clone(),
+                owner_user_id: "user-a".to_owned(),
+                project_id: "project-a".to_owned(),
+                author_message: String::new(),
+                chapter_id: "chapter-a".to_owned(),
+                chapter_revision_id: None,
+                proposal_target_block_ids: None,
+                chapter_body: String::new(),
+                instruction: InstructionBindingInput::Absent,
+                destination_identity: String::new(),
+            }),
+            assembly_manifest_id: String::new(),
+            destination_context_manifest_id: None,
+            outbound_disclosure_manifest_id: None,
+            working_target_availability: WorkingTargetAvailability::Current,
+            reference_availability: Vec::new(),
+            joinable_block_ids: Vec::new(),
+        },
+        run_id,
+        status: AgentRunStatus::Completed,
+        started_at: String::new(),
+        ended_at: None,
+        decision: AgentRunDecisionInspect::Absent,
+        results: None,
+        skill_uses: None,
+        plan: None,
+        timeline: None,
+        unknown_calls: Vec::new(),
+        run_preview: None,
+        model: None,
+        compactions: Vec::new(),
+        reference_recovery: None,
+        original_result_retrieval: None,
+        unknown_create_successor: None,
+    }
+}
 
 /// Gives the first `limit` of `count` stored items, as the store does.
 struct FixtureReader {
@@ -67,6 +122,7 @@ impl ProjectConversationReader for FixtureReader {
         };
         Ok(Some(StoredConversationRuns {
             newest_first: (0..self.count.min(limit)).map(run).collect(),
+            newest_run: record(format!("run-{}", self.count)),
             older: self.count > limit,
             branched_from: None,
         }))
@@ -108,6 +164,7 @@ async fn the_read_keeps_the_newest_runs_at_its_bound_with_the_oldest_of_them_fir
             read_project_conversation(&reader(count), &scope(), "conversation-a", None).await;
         let read = read.unwrap().unwrap();
         let ids = [read.runs.first(), read.runs.last()].map(|run| run.unwrap().run_id.clone());
+        assert_eq!(read.newest_run.run_id, ids[1]);
         results.push((read.runs.len(), ids, read.completeness));
     }
 

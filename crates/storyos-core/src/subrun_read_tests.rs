@@ -57,6 +57,7 @@ fn the_state_of_a_subrun_follows_its_status_and_its_final_answer() {
 fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
     let chapter = ReadableChapter {
         chapter_id: "chapter-1".to_owned(),
+        address: 1,
         title: "渡口".to_owned(),
         revision_id: "revision-1".to_owned(),
         blocks: ["林舟在渡口。林舟不上船。", "风很大，林舟走了。"]
@@ -81,6 +82,7 @@ fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
         .text;
     let passages = ChapterPassages {
         chapter_id: "chapter-1".to_owned(),
+        address: 1,
         title: "渡口".to_owned(),
         revision_id: "revision-1".to_owned(),
         passages: vec![LocatedPassage {

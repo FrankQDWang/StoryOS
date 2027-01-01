@@ -10,7 +10,7 @@ import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 // Plain status words, one Skill use line, and a shown result that stays until the Run settles.
 
@@ -23,6 +23,7 @@ const project = `/api/v1/projects/${PROJECT}`;
 const ROUTES = {
   assistance: `GET ${project}/assistance`,
   skills: `GET ${project}/skills`,
+  conversations: `GET ${project}/conversations`,
   run: `GET ${project}/agent-runs/${RUN}`,
   watch: `GET ${project}/agent-runs/${RUN}/watch`,
 };
@@ -62,6 +63,7 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === ROUTES.skills) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (route === ROUTES.conversations) return jsonResponse(noConversations(scope));
     if (route === ROUTES.watch) return watch.answer(init);
     if (route === ROUTES.run && requested < reads.length) {
       const read = requested;
@@ -136,8 +138,8 @@ it.each([
 
   await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
   expect({ shown, between, settled: panel.shown().status }).toEqual({
-    shown: { status: "正在处理…", results: [text], buttons: [], skills: null },
-    between: { status: "正在处理…", results: [text], buttons: [], skills: null },
+    shown: { status: "正在思考…", results: [text], buttons: [], skills: null },
+    between: { status: "正在思考…", results: [text], buttons: [], skills: null },
     settled: null,
   });
 });
@@ -153,24 +155,24 @@ it("shows the settled outcome, and not the kept text, when the Run settles with 
 });
 
 it.each(["queued", "claimed", "paused"] as const)(
-  "shows only `正在处理…` for a %s Run with no decision",
+  "shows only `正在思考…` for a %s Run with no decision",
   async (status) => {
     const panel = await openPanel([{ status, decision: absent }]);
     await expect.poll(panel.answered).toBe(1);
 
-    await expect.poll(panel.shown).toEqual({ status: "正在处理…", results: [], buttons: [], skills: null });
+    await expect.poll(panel.shown).toEqual({ status: "正在思考…", results: [], buttons: [], skills: null });
     expect(panel.text()).not.toMatch(/请求结果待确认|结果尚未生成|检查结果/);
   },
 );
 
-it("shows `正在处理…` before the first read of the Run answers", async () => {
+it("shows `正在思考…` before the first read of the Run answers", async () => {
   const panel = await openPanel([{ status: "claimed", decision: absent }], { held: [0] });
   await expect.poll(() => panel.shown().status).not.toBeNull();
   const before = panel.shown();
   panel.release(0);
   await expect.poll(panel.answered).toBe(1);
 
-  expect(before).toEqual({ status: "正在处理…", results: [], buttons: [], skills: null });
+  expect(before).toEqual({ status: "正在思考…", results: [], buttons: [], skills: null });
 });
 
 it("names each Skill of a turn one time in one line, with no reason", async () => {

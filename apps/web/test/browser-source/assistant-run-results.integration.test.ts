@@ -11,10 +11,11 @@ import { NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assis
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { inActEnvironment, openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;
+const P = `/api/v1/projects/${PROJECT}`;
 const ARTIFACT = artifactFixture.artifact.research_artifact_id;
 const PROPOSAL = "018f0000-0000-7001-8000-000000000d21";
 const OPERATION = "018f0000-0000-7001-8000-000000000d22";
@@ -90,28 +91,26 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
   const watch = runWatchFake();
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const method = init?.method ?? "GET";
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     // A Run that works opens its Run Watch, which stays open.
-    if (runs.some((item) => path.endsWith(`/agent-runs/${item.run_id}/watch`))) return watch.answer(init);
-    if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (runs.some((item) => name === `GET ${P}/agent-runs/${item.run_id}/watch`)) return watch.answer(init);
+    if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     // The Skills read of the panel, in the form of its golden wire file, with no Skill.
-    if (method === "GET" && path === `/api/v1/projects/${PROJECT}/skills`) {
-      return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    }
-    if (failing !== undefined && method === "GET" && path === `/api/v1/projects/${PROJECT}/agent-runs/${failing.runId}`) {
+    if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
+    if (failing !== undefined && name === `GET ${P}/agent-runs/${failing.runId}`) {
       failing.reads += 1;
       failing.answered();
       // The problem of the Server when its Project store is unavailable (`command_admission.rs`).
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
         message: "The Project store is unavailable." }, 503);
     }
-    const run = runs.find(item => path.endsWith(`/agent-runs/${item.run_id}`));
+    const run = runs.find((item) => name === `GET ${P}/agent-runs/${item.run_id}`);
     if (run !== undefined && run.run_id === held?.runId) await held.released;
     if (run !== undefined) return jsonResponse(run);
-    if (path.endsWith(`/research-artifacts/${ARTIFACT}`)) return jsonResponse({ ...artifactFixture, project_scope: scope });
-    unexpected.push(`${method} ${path}`);
-    throw new Error(`Unexpected request ${path}`);
+    if (name === `GET ${P}/research-artifacts/${ARTIFACT}`) return jsonResponse({ ...artifactFixture, project_scope: scope });
+    unexpected.push(name);
+    throw new Error(`Unexpected request ${name}`);
   };
   const opened: string[] = [];
   const host = openPanelHost();
@@ -124,7 +123,10 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
     }));
   });
   // Each test waits for the results that it reads.
-  return { host: host.host, opened, unexpected, remove: () => host.close() };
+  return { host: host.host, opened, remove: async () => {
+    await host.close();
+    expect(unexpected).toEqual([]);
+  } };
 }
 
 /** The result lines of one exchange in their order, with the controls that go with them. */
@@ -484,8 +486,8 @@ it("keeps the Steering Inputs of a stored record from before the Run Timeline af
       // The Run of the Server of the later record has no Run Timeline, so its turn shows no work.
       await expect.poll(() => work(later.run_id)).toEqual([]);
 
-      expect({ work: work(stored.run_id), reads: failing.reads, unexpected: panel.unexpected })
-        .toEqual({ work: ["读了 1 章", "再短一点。"], reads: 1, unexpected: [] });
+      expect({ work: work(stored.run_id), reads: failing.reads })
+        .toEqual({ work: ["读了 1 章", "再短一点。"], reads: 1 });
     } finally {
       await panel.remove();
     }

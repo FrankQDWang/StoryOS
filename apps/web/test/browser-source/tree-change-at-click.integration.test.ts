@@ -22,6 +22,8 @@ import {
   VOLUME,
 } from "./historical-acknowledgement-fixture.ts";
 import { CHAPTER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase, noConversations } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
+import { movesChapter } from "./chapter-move.ts";
 
 // The tree shows each change of the author at the click, and a failure shows the tree from before the click with one
 // sentence (ADR 0123, #2294). Each test holds its command while it reads the tree.
@@ -308,7 +310,7 @@ async function open(end: End = "applied",
 }
 
 type Opened = Awaited<ReturnType<typeof open>>;
-const title = (row: Element) => row.querySelector("[data-chapter-title], [data-volume-title]")?.textContent
+const title = (row: Element) => withoutNumber(row.querySelector("[data-chapter-title], [data-volume-title]")?.textContent)
   ?? `✎${row.querySelector("input")?.value}`;
 const click = (root: ParentNode, selector: string) => root.querySelector<HTMLButtonElement>(selector)!.click();
 /** The outline after the tree read: another tab renamed the Chapter C. */
@@ -340,6 +342,7 @@ async function type(page: Opened, title: string) {
 }
 
 const NEW_ROW = `li[data-volume-id="${VOLUME}"] li[data-chapter-id]:last-child`;
+const newId = (page: Opened) => page.root.querySelector<HTMLElement>(NEW_ROW)!.dataset.chapterId!;
 const CHAPTER_ROW = (id: string) => `li[data-chapter-id="${id}"]`;
 const VOLUME_ROW = (id: string) => `li[data-volume-id="${id}"] > .volume-row`;
 const NEW_VOLUME_ROW = "li[data-volume-id]:last-child > .volume-row";
@@ -355,9 +358,9 @@ const ACTIONS: { name: string; act: (page: Opened) => Promise<void>; outline: un
   { name: "a rename of a Volume", act: async (page) => {
     await menu(page, VOLUME_ROW(VOLUME_B), "[data-begin-rename-volume]"); await type(page, "New");
   }, outline: [["Volume A", ["A", "B", "C"]], ["New", []]] },
-  { name: "a move up of a Chapter", act: (page) => menu(page, CHAPTER_ROW(CHAPTER_C), '[data-chapter-move="up"]'),
+  { name: "a move up of a Chapter", act: () => movesChapter(CHAPTER_C, "before", CHAPTER_B),
     outline: [["Volume A", ["A", "C", "B"]], ["Volume B", []]] },
-  { name: "a move down of a Chapter", act: (page) => menu(page, CHAPTER_ROW(CHAPTER), '[data-chapter-move="down"]'),
+  { name: "a move down of a Chapter", act: () => movesChapter(CHAPTER, "after", CHAPTER_B),
     outline: [["Volume A", ["B", "A", "C"]], ["Volume B", []]] },
   { name: "a move of a Chapter to another Volume", act: (page) => moveToVolume(page, CHAPTER_ROW(CHAPTER_B)),
     outline: [["Volume A", ["A", "C"]], ["Volume B", ["B"]]] },
@@ -410,8 +413,8 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     });
 
   // #2594: the heading above the manuscript and the tab title have the name that the tree shows.
-  const namesOf = (page: Opened) => [page.root.querySelector(`${CHAPTER_ROW(CHAPTER)} [data-chapter-title]`)?.textContent,
-    page.root.querySelector(".editor-panel h2")?.textContent, document.title.split(" · ")[0]];
+  const namesOf = (page: Opened) => [withoutNumber(page.root.querySelector(`${CHAPTER_ROW(CHAPTER)} [data-chapter-title]`)?.textContent),
+    withoutNumber(page.root.querySelector(".editor-panel h2")?.textContent), withoutNumber(document.title.split(" · ")[0])];
   it.each<[End, string]>([["applied", "New"], ["refused", "A"], ["failure", "A"]])(
     "shows one name of the shown Chapter in the tree, the heading, and the tab title when its rename ends %s", async (end, after) => {
       const page = await open(end);
@@ -885,9 +888,9 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     { name: "a rename of the new Chapter", create: "Chapter", act: async (page) => {
       await menu(page, NEW_ROW, "[data-begin-rename-chapter]"); await type(page, "Name");
     }, outline: [["Volume A", ["A", "B", "C", "Name"]], ["Volume B", []]], refused: NO_CHAPTER },
-    { name: "a move up of the new Chapter", create: "Chapter", act: (page) => menu(page, NEW_ROW, '[data-chapter-move="up"]'),
+    { name: "a move up of the new Chapter", create: "Chapter", act: (page) => movesChapter(newId(page), "before", CHAPTER_C),
       outline: [["Volume A", ["A", "B", "New", "C"]], ["Volume B", []]], refused: NO_CHAPTER },
-    { name: "a move down of the Chapter above it", create: "Chapter", act: (page) => menu(page, CHAPTER_ROW(CHAPTER_C), '[data-chapter-move="down"]'),
+    { name: "a move down of the Chapter above it", create: "Chapter", act: (page) => movesChapter(CHAPTER_C, "after", newId(page)),
       outline: [["Volume A", ["A", "B", "New", "C"]], ["Volume B", []]], refused: NO_CHAPTER },
     { name: "a delete of the new Chapter", create: "Chapter", act: async (page) => {
       await menu(page, NEW_ROW, "[data-delete-chapter]"); click(page.root, `${NEW_ROW} [data-confirm-delete-chapter]`);
@@ -975,7 +978,7 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     const page = await open("applied", { ends: ["refused"] });
     await action("a move up of a Chapter").act(page);
     await page.gate.reached;
-    await action("a move up of a Chapter").act(page);
+    await movesChapter(CHAPTER_C, "before", CHAPTER);
     const atPress = page.outline();
     page.gate.release();
     await expect.poll(() => page.commands()).toBe(2);

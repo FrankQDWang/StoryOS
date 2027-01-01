@@ -13,6 +13,7 @@ import {
   openProjectWithChapters,
   reloadProject,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // #1960, with the real Server: the switch finds no letter and changes the editor. A key in the Arriving Chapter
 // in the same task, after that check, goes into the stored text of the Chapter.
@@ -59,7 +60,7 @@ it("stores a key typed in an Arriving Chapter after the switch found no letter, 
   await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });
   await selectTreeChapter(root(), chapterB, { arrival: "in-progress" });
   await expect.poll(() => win.document.documentElement.dataset.storyosHeldRequests, { timeout: 15_000 }).toBe("1");
-  const shown = () => ({ title: root().querySelector("h2")?.textContent,
+  const shown = () => ({ title: withoutNumber(root().querySelector("h2")?.textContent),
     editable: manuscriptIsEditable(manuscriptEditor(root(), win)),
     arriving: root().querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion") });
   await expect.poll(shown, { timeout: 15_000 }).toEqual({ title: "Chapter B", editable: true, arriving: "true" });
@@ -88,7 +89,7 @@ it("stores a key typed in an Arriving Chapter after the switch found no letter, 
   const loaded = applicationWindow(frame);
   const stored = await getChapter({ baseUrl: loaded.location.origin, projectId, chapterId: chapterB,
     fetchImpl: loaded.fetch.bind(loaded) });
-  expect({ title: reloaded.querySelector("h2")?.textContent, body: manuscriptBody(manuscriptEditor(reloaded, loaded)),
+  expect({ title: withoutNumber(reloaded.querySelector("h2")?.textContent), body: manuscriptBody(manuscriptEditor(reloaded, loaded)),
     stored: stored.chapter.current_revision.blocks.map((block) => block.text) })
     .toEqual({ title: "Chapter B", body: "?", stored: ["?"] });
 });

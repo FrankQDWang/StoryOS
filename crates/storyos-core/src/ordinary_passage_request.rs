@@ -18,7 +18,9 @@ pub enum OrdinaryPassageResolution {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum HumanChapterReference {
+    /// A shown title, or only the name in it.
     Title(String),
+    /// The shown number.
     Ordinal(usize),
     Current,
 }

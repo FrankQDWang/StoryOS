@@ -12,9 +12,10 @@ use crate::{
     ToolExposure, ToolIntake, ToolResultProjection,
 };
 
-fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
+fn chapter(address: i64, title: &str, blocks: &[&str]) -> ReadableChapter {
     ReadableChapter {
         chapter_id: format!("chapter-{title}"),
+        address,
         title: title.to_owned(),
         revision_id: format!("revision-{title}"),
         blocks: (blocks.iter().enumerate())
@@ -183,9 +184,13 @@ fn the_exact_match_finds_each_match_of_one_block_from_its_start_with_no_overlap(
 #[test]
 fn a_search_gives_each_block_with_a_match_below_the_line_of_its_chapter() {
     let chapters = [
-        chapter("Harbor", &["Lin <ran>. Lin & \"Mei\".", "No one.", "Lin"]),
-        chapter("Empty", &[]),
-        chapter("Fog", &["Li", "n came.", "Then Lin."]),
+        chapter(
+            1,
+            "Harbor",
+            &["Lin <ran>. Lin & \"Mei\".", "No one.", "Lin"],
+        ),
+        chapter(2, "Empty", &[]),
+        chapter(3, "Fog", &["Li", "n came.", "Then Lin."]),
     ];
     assert_eq!(
         search(&chapters, "Lin"),
@@ -203,7 +208,7 @@ fn a_search_gives_each_block_with_a_match_below_the_line_of_its_chapter() {
 fn a_search_with_no_match_says_that_it_is_not_a_failure() {
     assert_eq!(
         [
-            search(&[chapter("Harbor", &["Rain."])], "lin"),
+            search(&[chapter(1, "Harbor", &["Rain."])], "lin"),
             search(&[], "Lin"),
         ],
         [
@@ -221,8 +226,8 @@ fn a_search_with_no_match_says_that_it_is_not_a_failure() {
 fn the_search_counts_each_match_above_the_limit_of_the_author_search() {
     let full = "x".repeat(MANUSCRIPT_SEARCH_MATCH_LIMIT);
     let chapters = [
-        chapter("Harbor", &[&full, "xx", "y"]),
-        chapter("Fog", &["x"]),
+        chapter(1, "Harbor", &[&full, "xx", "y"]),
+        chapter(2, "Fog", &["x"]),
     ];
     assert_eq!(
         search(&chapters, "x").lines().next(),
@@ -249,9 +254,9 @@ fn the_searches_after_an_incomplete_result_give_each_other_block_one_time() {
         "<".repeat(usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT / 8).unwrap())
     );
     let chapters = [
-        chapter("Harbor", &[&long, "No one.", &long]),
-        chapter("Quay", &["No one."]),
-        chapter("Fog", &[&long, "Lin and Lin."]),
+        chapter(1, "Harbor", &[&long, "No one.", &long]),
+        chapter(2, "Quay", &["No one."]),
+        chapter(3, "Fog", &[&long, "Lin and Lin."]),
     ];
     let mut results = vec![search(&chapters, "Lin")];
     while let Some(block_id) = next_start(results.last().unwrap()) {
@@ -292,8 +297,8 @@ fn the_searches_after_an_incomplete_result_give_each_other_block_one_time() {
 #[test]
 fn the_start_of_a_search_is_a_block_of_the_manuscript() {
     let chapters = [
-        chapter("Harbor", &["Lin ran.", "No one."]),
-        chapter("Fog", &["Then Lin.", "Fog."]),
+        chapter(1, "Harbor", &["Lin ran.", "No one."]),
+        chapter(2, "Fog", &["Then Lin.", "Fog."]),
     ];
     assert_eq!(
         [
@@ -340,7 +345,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     };
     // Each `<` costs four counted tokens after the escape.
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
-    let result = |first: &str, second: &str| search(&[chapter("Long", &[first, second])], "Lin");
+    let result = |first: &str, second: &str| search(&[chapter(1, "Long", &[first, second])], "Lin");
     let two = item_tokens(&format!(
         "{}\n[block 1: 1 match] [block_id: Long-1]\nLin\n[block 2: 1 match] [block_id: Long-2]\nLin",
         header(2)
@@ -418,9 +423,9 @@ fn shown(title: &str, blocks: &[&str]) -> ShownChapter {
 #[test]
 fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
     let chapters = [
-        chapter("Harbor", &["Lin ran.", "Lin met Mei."]),
-        chapter("Quay", &["No one."]),
-        chapter("Fog", &["Then Lin."]),
+        chapter(1, "Harbor", &["Lin ran.", "Lin met Mei."]),
+        chapter(2, "Quay", &["No one."]),
+        chapter(3, "Fog", &["Then Lin."]),
     ];
     let shown_by = |chapters: &[ReadableChapter], query, after| {
         admit_manuscript_search(chapters, query, after, "call-1")
@@ -432,7 +437,10 @@ fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
         "Lin{}",
         "<".repeat(usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap())
     );
-    let cut = [chapter("Harbor", &[&fills]), chapter("Fog", &["Then Lin."])];
+    let cut = [
+        chapter(1, "Harbor", &[&fills]),
+        chapter(2, "Fog", &["Then Lin."]),
+    ];
 
     assert_eq!(
         (

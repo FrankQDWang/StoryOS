@@ -520,7 +520,7 @@ it("keeps the origin of a split or a join in a replacement apart from the origin
     ], shown: ["p:indented", "p:flush"] });
 });
 
-it("keeps the lines at the right edge and the character count when the first line changes", async () => {
+it("keeps the character count when the first line changes", async () => {
   const counts: (number | undefined)[] = [];
   const host = document.createElement("div");
   document.body.append(host);
@@ -532,17 +532,12 @@ it("keeps the lines at the right edge and the character count when the first lin
   await withActEnvironment(async () => { await act(async () => { root.render(createElement(Count)); }); });
   try {
     const { editor } = await showEditor(blocks({ heading: "渡口" }, "江上的雾。", "船来了。"));
-    const shown = () => ({ lines: [...document.querySelectorAll(".paragraph-rail-lines span")]
-      .map((line) => `${line.hasAttribute("data-heading") ? "h" : "p"}:${(line as HTMLElement).style.cssText}`),
-    count: counts.at(-1) });
-    await expect.poll(() => shown().lines.length).toBe(3);
-    const before = shown();
+    await expect.poll(() => counts.at(-1)).toBe(11);
     await caretAt(editor, 1, 0);
     await userEvent.keyboard("{Backspace}");
     await frames(2);
-    expect({ indents: indents(editor), after: shown() }).toEqual({ indents: ["h:flush", "p:flush", "p:indented"],
-      after: before });
-    expect(before.count).toBe(11);
+    expect({ indents: indents(editor), count: counts.at(-1) })
+      .toEqual({ indents: ["h:flush", "p:flush", "p:indented"], count: 11 });
   } finally {
     await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
     host.remove();

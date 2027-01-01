@@ -15,6 +15,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, 
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 import { rename, renames } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
 // at the command, so the command goes after the end of each work that the click shows. The card is a modal dialog, so
@@ -60,7 +61,7 @@ const card = () => ({ outcome: outcome(), button: document.querySelector("[data-
 /** The Chapters of the tree and the counts of the card. */
 const page = () => ({
   chapters: [...document.querySelectorAll(".tree-panel li[data-chapter-id] [data-chapter-title]")]
-    .map((title) => title.textContent),
+    .map((title) => withoutNumber(title.textContent)),
   counts: document.querySelector(".export-choice small")?.textContent,
 });
 /** The Chapters and the counts of a file. Each title of these tests starts with its kind. */
@@ -94,7 +95,7 @@ async function createChapterD() {
   const input = document.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
   input.value = "Chapter D";
   input.form!.requestSubmit();
-  await expect.poll(() => [...document.querySelectorAll(".tree-panel li[data-chapter-id]")].at(-1)?.textContent).toBe("Chapter D");
+  await expect.poll(() => withoutNumber([...document.querySelectorAll(".tree-panel li[data-chapter-id]")].at(-1)?.textContent)).toBe("Chapter D");
 }
 
 /** Opens the card, clicks 导出, and gives the page at the click and the card when the wait shows. */
@@ -170,13 +171,13 @@ it.each([
     prepare: (server: Server) => { server.undoEdits = true; server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       await rename();
-      await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
+      await expect.poll(() => [withoutNumber(workspace.button(CHAPTER_B).textContent), document.querySelector("[aria-busy]")])
         .toEqual(["Chapter B!", null]);
       await workspace.typeAtEnd("x");
       await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
       await userEvent.keyboard("{Backspace}");
       await applyTrustedInput({ operation: "undo_latest_author_action" });
-      await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
+      await expect.poll(() => withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe("Chapter B");
       await workspace.typeAtEnd("!");
     } },
   // The open of the Arriving Chapter sends its letters.
@@ -435,9 +436,9 @@ it.each([
 
 // A new Chapter can be selected before the answer of its create (#2363). The command goes after the wait.
 const exportRow = (title: string) => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-  .filter((row) => row.textContent === title).at(-1)!;
+  .filter((row) => withoutNumber(row.textContent) === title).at(-1)!;
 const exportRows = () => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-  .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${row.textContent}`);
+  .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${withoutNumber(row.textContent)}`);
 async function selectInCard() {
   click("[data-export-entry]");
   await expect.poll(() => document.querySelector('[data-export-range="selected"]')).not.toBeNull();
@@ -526,7 +527,7 @@ it("sends the id of the selected landed new Chapter while a new Chapter with its
   await createChapterD();
   await selectInCard();
   for (const input of document.querySelectorAll<HTMLInputElement>("[data-export-chapter] input:checked")) input.click();
-  [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")].find((row) => row.textContent === "Chapter D")!
+  [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")].find((row) => withoutNumber(row.textContent) === "Chapter D")!
     .querySelector("input")!.click();
   const rows = exportRows();
   click("[data-export-start]");

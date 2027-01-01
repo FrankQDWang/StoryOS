@@ -7,6 +7,7 @@ import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, 
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { createsD, rename, renames } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2562: an Author Undo that changed nothing at the Server shows a sentence, and the editor takes input. After an
 // answer that the page does not know, the editor stays stopped.
@@ -22,7 +23,7 @@ const sent = ({ server }: Workspace, name: string) => server.requests.filter((it
 const press = () => userEvent.keyboard("{Meta>}z{/Meta}");
 const caretAtEnd = () => applyTrustedInput({ operation: "click_block_end", block: 0 });
 const page = (workspace: Workspace) => { const { body, editable, alert } = workspace.shown();
-  return { body, editable, alert, save: workspace.saveState(), footer: workspace.footer(), title: workspace.button(CHAPTER_B).textContent }; };
+  return { body, editable, alert, save: workspace.saveState(), footer: workspace.footer(), title: withoutNumber(workspace.button(CHAPTER_B).textContent) }; };
 
 /** An Undo with no effect: its Receipt has no Author Action and no Revision. */
 const receipt = { ...undoFixture.receipt, author_action_sequence: null, authoritative_commit_ids: [],
@@ -243,11 +244,11 @@ it.each(["the manuscript", "the page body"])("takes the rename back, and no earl
   const reads = sent(workspace, SESSION_READ);
   if (place === "the manuscript") await caretAtEnd();
   await press();
-  expect([sent(workspace, SESSION_READ), sent(workspace, UNDO), workspace.footer(), workspace.button(CHAPTER_B).textContent])
+  expect([sent(workspace, SESSION_READ), sent(workspace, UNDO), workspace.footer(), withoutNumber(workspace.button(CHAPTER_B).textContent)])
     .toEqual([reads, 0, "", "Chapter B"]);
   server.release(RENAME_B);
   await expect.poll(() => [sent(workspace, UNDO), workspace.saveState()]).toEqual([1, "saved"]);
-  expect([workspace.button(CHAPTER_B).textContent, workspace.shown().body, server.texts[CHAPTER]!.body]).toEqual(["Chapter B", "Basex", "Basex"]);
+  expect([withoutNumber(workspace.button(CHAPTER_B).textContent), workspace.shown().body, server.texts[CHAPTER]!.body]).toEqual(["Chapter B", "Basex", "Basex"]);
 });
 
 // Row 10: the Undo of a new Chapter opens the earlier Chapter.
@@ -376,7 +377,7 @@ it("takes input and a click again when the Undo gives the Chapter of the page", 
   await caretAtEnd();
   await press();
   await expect.poll(() => [server.answered.filter((name) => name === UNDO).length, workspace.footer(), chapter(workspace),
-    workspace.button(CHAPTER)?.textContent]).toEqual([1, "", { title: "Chapter C", body: "Gamma", editable: true }, "Chapter A"]);
+    withoutNumber(workspace.button(CHAPTER)?.textContent)]).toEqual([1, "", { title: "Chapter C", body: "Gamma", editable: true }, "Chapter A"]);
   await userEvent.keyboard("y");
   await expect.poll(() => [server.texts[CHAPTER_C]!.body, workspace.saveState()]).toEqual(["Gammay", "saved"]);
   await userEvent.click(workspace.button(CHAPTER));

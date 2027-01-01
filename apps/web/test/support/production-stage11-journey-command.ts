@@ -155,7 +155,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     const assertIntent = async (result: typeof FIRST) => {
       await expect(intent.locator("h4")).toHaveText("接下来想做什么");
       await expect(intent.locator(".character-intent-text")).toHaveText(result.intent);
-      await expect(intent.locator(".character-intent-chapter")).toHaveText("写到《Chapter B》时的想法");
+      await expect(intent.locator(".character-intent-chapter")).toHaveText("写到《第2章 Chapter B》时的想法");
       await expect(questions.locator("h4")).toHaveText("助手还不清楚的事");
       await expect(questions.locator("li")).toHaveText(result.questions);
     };
@@ -199,7 +199,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await expect(file.locator("h3")).toHaveText(NAME);
     await expect(parts).toHaveCount(1);
     await expect(file.locator(".character-part h4")).toHaveText(["档案"]);
-    assert.deepEqual(await part(0), [MANUSCRIPT, "来自章节《Chapter B》"]);
+    assert.deepEqual(await part(0), [MANUSCRIPT, "来自章节《第2章 Chapter B》"]);
     await assertIntent(FIRST);
     // The two sections show one read, and the file came from it. When each entry is a character, the section "记忆"
     // shows no entry and the sentence of #1824.
@@ -224,7 +224,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await openSection("characters");
     await expect(parts).toHaveCount(2);
     assert.deepEqual([await part(0), await part(1)],
-      [[AUTHOR, "你让助手记住的"], [MANUSCRIPT, "来自章节《Chapter B》"]]);
+      [[AUTHOR, "你让助手记住的"], [MANUSCRIPT, "来自章节《第2章 Chapter B》"]]);
     await expect(file.locator(".character-part h4")).toHaveText(["档案"]);
     await expect(intent).toHaveCount(0);
     await expect(questions).toHaveCount(0);
@@ -267,7 +267,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await openSection("characters");
     await expect(page.locator("[data-character-name]")).toHaveText([NAME]);
     assert.deepEqual([await part(0), await part(1)],
-      [[AUTHOR, "你让助手记住的"], [MANUSCRIPT, "来自章节《Chapter B》"]]);
+      [[AUTHOR, "你让助手记住的"], [MANUSCRIPT, "来自章节《第2章 Chapter B》"]]);
     await expect(file.locator(".character-part h4")).toHaveText(["档案"]);
     await assertIntent(SECOND);
     assert.deepEqual(errors, []);

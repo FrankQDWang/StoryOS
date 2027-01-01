@@ -15,7 +15,7 @@ fn read(id: &str, decision_position: u64, call_position: u64) -> PlacedToolUse {
         tool_call_id: id.to_owned(),
         tool_use: ToolUse::ChapterRead {
             state: ToolUseState::Done,
-            number: 1,
+            number: Some(1),
             read: None,
         },
     }

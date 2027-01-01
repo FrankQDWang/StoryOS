@@ -8,7 +8,7 @@ import * as symbols from "../../src/ui-symbols.tsx";
 import { WorkspaceCard } from "../../src/workspace-card.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { baseColour } from "./base-colour.ts";
-import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
@@ -102,7 +102,7 @@ it("gives each row of the tree menus a line symbol of 15 px", async () => {
     project: await menuSymbols(root.querySelector("[data-project-menu]")!, "data-project-choices"),
   };
 
-  expect(shown).toEqual({ chapter: Array(7).fill(symbol), volume: Array(5).fill(symbol), plus: Array(2).fill(symbol),
+  expect(shown).toEqual({ chapter: Array(5).fill(symbol), volume: Array(5).fill(symbol), plus: Array(2).fill(symbol),
     project: Array(2).fill(symbol) });
 });
 
@@ -142,7 +142,7 @@ it("keeps the sentence above the manuscript at the left edge of the text, and th
     narrow: { moved: 0, lines: 2, above: true }, smallest: { moved: 0, lines: 2, above: true } });
 });
 
-it("has the soft edge at the bottom of the tree, a menu, and a card, and their scroll and the scroll of the lines card do not move the page",
+it("has the soft edge at the bottom of the tree, a menu, and a card, and their scroll does not move the page",
   async () => {
     await page.viewport(1440, 860);
     const workspace = await openWorkspace();
@@ -162,12 +162,9 @@ it("has the soft edge at the bottom of the tree, a menu, and a card, and their s
     const card = await edge(document.querySelector(".export-card .workspace-card-content")!);
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => document.querySelector(".export-card")).toBeNull();
-    await userEvent.hover(root.querySelector(".paragraph-rail-lines")!);
-    await expect.poll(() => root.querySelector("[data-paragraph-rail-card]")).not.toBeNull();
 
     const common = { contain: "contain", ...SOFT_EDGE };
-    expect({ tree, free, menu, card, lines: contain(root.querySelector("[data-paragraph-rail-card]")!) })
-      .toEqual({ tree: common, free: "8px", menu: common, card: common, lines: "contain" });
+    expect({ tree, free, menu, card }).toEqual({ tree: common, free: "8px", menu: common, card: common });
   });
 
 it("gives a card button, a symbol button, and each disabled control one look with no opacity", async () => {
@@ -183,8 +180,8 @@ it("gives a card button, a symbol button, and each disabled control one look wit
     start: getComputedStyle(start).backgroundColor };
   await userEvent.keyboard("{Escape}");
   await expect.poll(() => document.querySelector(".export-card")).toBeNull();
-  // 上移 of the first Chapter, with its symbol, in the menu of the tree.
-  await userEvent.click(root.querySelector(`[data-chapter-menu="${CHAPTER}"]`)!);
+  // 上移 of the first Volume, with its symbol, in the menu of the tree.
+  await userEvent.click(root.querySelector(`[data-create-chapter-menu="${VOLUME}"]`)!);
   await expect.poll(() => document.querySelector("[data-tree-item-menu] [data-menu-row='up']")).not.toBeNull();
   const up = document.querySelector<HTMLButtonElement>("[data-tree-item-menu] [data-menu-row='up']")!;
   const row = { disabled: up.disabled, colour: getComputedStyle(up).color, cursor: getComputedStyle(up).cursor,

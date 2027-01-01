@@ -8,7 +8,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c71";
@@ -41,6 +41,7 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (request === `GET ${PREFIX}/conversations`) return jsonResponse(noConversations(scope));
     // The Run Watch sends no event, so only the cancel control makes the panel read the Run again.
     if (request === `GET ${PREFIX}/agent-runs/${RUN}/watch`) return watch.answer(init);
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
@@ -115,7 +116,7 @@ it.each([
   const result = await cancelFrom(state);
 
   expect(result.before).toEqual({ control: "停止", send: false, fieldFocus: false, status: null,
-    line: "正在处理…", dispatch: state, retainedIntent: false });
+    line: "正在思考…", dispatch: state, retainedIntent: false });
   expect(result.commands).toHaveLength(1);
   const [command] = result.commands;
   expect(command!.path).toBe(CANCEL_ROUTE);

@@ -192,7 +192,9 @@ you send to a function.";
 pub(crate) const CHAPTER_LIST_INSTRUCTION: &str = "\
 The section Chapter list has each Chapter of the manuscript in its order. A line with a volume \
 gives the title of a Volume before its Chapters. A Chapter line gives the number of the \
-Chapter, its length in characters, and its title. The Working text is the Chapter with the mark \
+Chapter, its length in characters, and its title. A Chapter with no number in the book, for \
+example a prologue, has a number below 0. That number is only for the functions: in each text \
+for the author, name this Chapter by its title. The Working text is the Chapter with the mark \
 current. When the list is long, its last line gives the count of the Chapters and the ranges of \
 numbers that the list does not show.";
 

@@ -255,7 +255,7 @@ fn a_read_of_a_flagged_entry_gives_the_reason_and_the_source() {
                 changed_at: 2026-11-17T08:00:00.000Z\nconflict_flag: 第三章说桥在下游。\n\
                 conflict_source: ";
     let chapter = MemoryFlagSource::Chapter {
-        number: 3,
+        address: 3,
         title: "雨夜".to_owned(),
     };
     assert_eq!(

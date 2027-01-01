@@ -3,12 +3,13 @@ import type { Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { ProjectScope, SelectionReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ChapterOrder } from "./chapter-number.ts";
 import { readManuscriptParagraphs } from "./manuscript-doc.ts";
 import {
   candidateRange, candidateTextReference, chapterLabel, chapterTextReference, findCandidate,
   formatReferenceLabel, mapReferenceRange, mergeReferences, rangeInCandidate, referenceLabel, referenceRange,
   SELECTION_REFERENCE_LIMIT, type CandidateTarget,
-  type CandidateTextReference, type ChapterOrder, type ChapterTextReference, type ReferenceLabel,
+  type CandidateTextReference, type ChapterTextReference, type ReferenceLabel,
 } from "./selection-reference.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
 

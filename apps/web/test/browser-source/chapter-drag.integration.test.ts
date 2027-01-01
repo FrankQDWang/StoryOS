@@ -9,6 +9,7 @@ import { frames } from "./frames.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
 import { CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
 import { count, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // docs/design/ui-standards.md, "Manuscript tree": the author drags a Chapter to another place (#2658).
 useArrivalWorkspace();
@@ -40,7 +41,7 @@ const short = (title: string | null | undefined) => title?.replace(/^(Chapter|Vo
 /** Each Volume that shows its Chapters, as `A: A B C`, and a closed one as `B`. */
 const tree = () => [...document.querySelectorAll<HTMLElement>("li[data-volume-id]")].map((volume) =>
   short(volume.querySelector("[data-volume-title]")?.textContent) + (volume.dataset.volumeExpanded === "false" ? ""
-    : `: ${[...volume.querySelectorAll(":scope > ul > li")].map((row) => short(row.querySelector("[data-chapter-title]")?.textContent)).join(" ")}`));
+    : `: ${[...volume.querySelectorAll(":scope > ul > li")].map((row) => short(withoutNumber(row.querySelector("[data-chapter-title]")?.textContent))).join(" ")}`));
 const served = ({ server }: Page) => [undefined, VOLUME_B, VOLUME_C].map((volume, index) =>
   `${"ABC"[index]}: ${Object.keys(server.texts).filter((id) => server.volumeOf[id] === volume).map((id) => short(server.texts[id]!.title)).join(" ")}`);
 const FIRST = ["A: A B C", "B: D E", "C: "];
@@ -54,7 +55,7 @@ const over = async (id: string, part: number) => {
   const box = rowOf(id).getBoundingClientRect();
   await move(box.left + 100, box.top + box.height * part);
 };
-const card = () => element(".chapter-drag-card")?.textContent;
+const card = () => withoutNumber(element(".chapter-drag-card")?.textContent);
 const line = () => element(".chapter-drop-line")?.getBoundingClientRect();
 const commands = ({ server }: Page) => server.requests.filter((name) => name.startsWith("PATCH "));
 const quiet = () => expect.poll(() => element("nav[aria-busy]")).toBeNull();
@@ -89,7 +90,7 @@ it("shows the title at the pointer, the earlier place in grey, and a line where 
     row: getComputedStyle(element(titleOf(CHAPTER_B))!).color, height: own.height,
     middle: Math.round((own.top + own.bottom) / 2 - box.bottom), ink: getComputedStyle(element(".chapter-drop-line")!).backgroundColor,
     left: Math.round(own.left + parseFloat(getComputedStyle(element(".chapter-drop-line")!).paddingLeft) - title.getBoundingClientRect().left) })
-    .toEqual({ card: "Chapter B", below: true, under: true, row: color("--faint"), height: 2, middle: 0, ink: color("--ink"), left: 0 });
+    .toEqual({ card: "第2章 Chapter B", below: true, under: true, row: color("--faint"), height: 2, middle: 0, ink: color("--ink"), left: 0 });
   // The line is before the first Chapter too.
   await over(D, 0.2);
   expect(Math.round(line()!.top + 1 - rowOf(D).getBoundingClientRect().top)).toBe(0);
@@ -320,7 +321,6 @@ const menu = async (chapter: string, row: string) => {
 };
 it.each<[string, (page: Page) => Promise<unknown>, string[], number]>([
   ["a drag", () => drop(CHAPTER_C, D, 0.2), ["A: A", "B: C D B E", "C: "], 2],
-  ["上移", () => menu(CHAPTER_C, "up"), ["A: A C", "B: D B E", "C: "], 2],
   ["a delete", async () => { await menu(CHAPTER_C, "delete"); await click("[data-confirm-delete-chapter]"); }, ["A: A", "B: D B E", "C: "], 1],
 ])("sends a drag after %s that waits in their order, and shows the sum at once", async (_name, act, after, moves) => {
   const page = await start((server) => { server.hold(patch(CHAPTER_C)); server.hold(`DELETE ${P}/chapters/${CHAPTER_C}`); });
@@ -384,7 +384,7 @@ it("drags a new Chapter whose create waits, and a Chapter to a place beside it",
   await menu(CHAPTER_C, "after");
   await userEvent.keyboard("N{Enter}");
   await expect.poll(tree).toEqual(["A: A B C N", "B: D E", "C: "]);
-  const own = [...document.querySelectorAll<HTMLElement>("[data-chapter-title]")].find((title) => title.textContent === "N")!.dataset.chapterId!;
+  const own = [...document.querySelectorAll<HTMLElement>("[data-chapter-title]")].find((title) => withoutNumber(title.textContent) === "N")!.dataset.chapterId!;
   await drop(own, D, 0.2);
   await drop(CHAPTER_B, own, 0.2);
   const after = ["A: A C", "B: B N D E", "C: "];

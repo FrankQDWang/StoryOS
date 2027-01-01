@@ -15,6 +15,7 @@ use storyos_application::{
 use storyos_core::{ChapterCaptureFacts, ChapterCaptureSkip, ChapterRowChange};
 
 use crate::agent_run_work::complete_unavailable;
+use crate::listed_chapters::live_chapter_titles;
 use crate::manuscript_search::{LiveChapterReadExtent, read_live_chapter_blocks};
 use crate::read_error;
 
@@ -237,8 +238,8 @@ pub(crate) async fn decide_and_start(
     claimed_due: SystemTime,
 ) -> Result<(String, MemoryWorkOutcome), ProjectReadError> {
     let keys = [scope.owner_user_id.as_ref(), scope.project_id.as_ref()];
-    let live = live_chapter_positions(client, scope).await?;
-    let position = |chapter_id: &str| live.iter().position(|live| live == chapter_id);
+    let live = live_chapter_titles(client, scope).await?;
+    let position = |chapter_id: &str| live.iter().position(|(live, _)| live == chapter_id);
     if position(claimed).is_none() {
         let not_live = ChapterCaptureFacts {
             live: false,
@@ -333,9 +334,11 @@ pub(crate) async fn decide_and_start(
         return Ok((chapter_id, outcome));
     }
     let blocks: Vec<String> = chapter.blocks.into_iter().map(|block| block.text).collect();
-    let number = position(&chapter_id).map_or(0, |index| index + 1);
+    let title = position(&chapter_id)
+        .map(|index| &live[index].1)
+        .ok_or_else(|| missing("the live Chapter has no title"))?;
     let limit = storyos_core::CONTEXT_ITEM_TOKEN_LIMIT;
-    let input = storyos_core::chapter_capture_input(&chapter.title, number, &blocks, limit);
+    let input = storyos_core::chapter_capture_input(&title.shown, title.address, &blocks, limit);
     let source = MemoryCaptureSource::Chapter {
         chapter_id: chapter_id.clone(),
         revision_id: chapter.head_revision_id,
@@ -360,41 +363,6 @@ pub(crate) async fn decide_and_start(
             Ok((chapter_id, MemoryWorkOutcome::ChapterSkipped(skip)))
         }
     }
-}
-
-/// The live Chapters of the Project in the order of the Chapter list (S7-B1a).
-async fn live_chapter_positions(
-    client: &Client,
-    scope: &ProjectScope,
-) -> Result<Vec<String>, ProjectReadError> {
-    Ok(client
-        .query(
-            "SELECT chapter.manuscript_object_id::text
-               FROM storyos.manuscript_objects AS chapter
-               JOIN storyos.manuscript_objects AS volume
-                 ON (volume.owner_user_id, volume.project_id, volume.manuscript_object_id) =
-                    (chapter.owner_user_id, chapter.project_id, chapter.parent_volume_id)
-              WHERE (chapter.owner_user_id, chapter.project_id) =
-                    ($1::text::uuid, $2::text::uuid)
-                AND chapter.object_kind = 'chapter' AND volume.object_kind = 'volume'
-                AND NOT EXISTS (SELECT 1 FROM storyos.chapter_removal_decisions AS removal
-                                 WHERE (removal.owner_user_id, removal.project_id,
-                                        removal.chapter_id) =
-                                       (chapter.owner_user_id, chapter.project_id,
-                                        chapter.manuscript_object_id))
-                AND NOT EXISTS (SELECT 1 FROM storyos.volume_removal_decisions AS removal
-                                 WHERE (removal.owner_user_id, removal.project_id,
-                                        removal.volume_id) =
-                                       (volume.owner_user_id, volume.project_id,
-                                        volume.manuscript_object_id))
-              ORDER BY volume.tree_order, chapter.tree_order",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .map_err(read_error)?
-        .iter()
-        .map(|row| row.get(/*idx*/ 0))
-        .collect())
 }
 
 /// Decides with Core for the row of `chapter_id`. A skip writes its change of the row and gives

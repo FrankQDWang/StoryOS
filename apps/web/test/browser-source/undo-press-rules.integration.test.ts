@@ -10,6 +10,7 @@ import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
 import { OLD, RENAME_B, UNCHANGED, body, count, eachFrame, end, heldUndo, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 import { ACTS, START, open as openPairs, operation, press, settles } from "./undo-pairs-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // docs/design/ui-standards.md, "Proposal": where the caret is during an Author Undo, and which input and which press it takes.
 useDecisionPage();
@@ -74,6 +75,22 @@ it("joins no paragraph over the one that comes back", async () => {
   await expect.poll(refusals).toEqual([CANDIDATE_INPUT_REFUSED]);
   await lands(workspace);
   expect([body(workspace), serverText(workspace)]).toEqual([OLD, OLD]);
+});
+
+it.each<[string, object, string]>([
+  ["a paragraph of the document", ONE, "Base"], ["a paragraph that comes back", REMOVED, "Second"],
+])("brings %s into view at the press of ⌘Z", async (_name, fields, text) => {
+  const workspace = await start(fields);
+  await click("[data-proposal-accept]");
+  await expect.poll(cards).toEqual([]);
+  await rests(workspace);
+  workspace.server.hold(UNDO);
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  await undo();
+  await heldUndo(workspace);
+  const shown = scroll.mock.contexts.map((block) => (block as HTMLElement).innerText);
+  scroll.mockRestore();
+  expect(shown).toContain(text);
 });
 
 it("puts the caret into the paragraph that came back at the answer, with no scroll", async () => {
@@ -185,7 +202,7 @@ it("takes no letter from the Undo of the delete of the open Chapter to its answe
   await undo();
   workspace.server.release(UNDO);
   await settles(workspace);
-  expect([seen(workspace)[0], workspace.button(CHAPTER_B).textContent, count(workspace, UNDO), document.querySelector("[data-local-recovery]")])
+  expect([seen(workspace)[0], withoutNumber(workspace.button(CHAPTER_B).textContent), count(workspace, UNDO), document.querySelector("[data-local-recovery]")])
     .toEqual([START, "Chapter B", 2, null]);
 });
 

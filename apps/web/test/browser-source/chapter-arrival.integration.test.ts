@@ -14,12 +14,13 @@ import { renames } from "./undo-decision-page.ts";
 import {
   CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
-  JUMP, JUMP_PROPOSAL, RUN, SOURCE_RUN, runEvent, seedRun, suggestFromRun,
+  JUMP, JUMP_PROPOSAL, RUN, runEvent, seedRun, suggestFromRun,
   refusedActivity,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { authorCanSend } from "./send-control.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 useArrivalWorkspace();
 // The real pointer stays where the test file before this one clicked, and on a Chapter it starts a stay timer.
@@ -38,7 +39,7 @@ async function saveRefused(workspace: Workspace) {
 function watchTitles(root: HTMLElement) {
   const titles: string[] = [];
   const observer = new MutationObserver(() => {
-    const title = root.querySelector(".editor-panel h2")?.textContent ?? "";
+    const title = withoutNumber(root.querySelector(".editor-panel h2")?.textContent) ?? "";
     if (titles.at(-1) !== title) titles.push(title);
   });
   observer.observe(root, { subtree: true, childList: true, characterData: true });
@@ -1544,26 +1545,24 @@ it("keeps the editor of Chapter A read-only when the command back to it applied 
 
 // ICS-06 (#1928): four cases between the tickets of the chain.
 
-// The requests of the open of the workspace, and of the Run of `suggestFromRun`.
+// The requests of the open of the workspace.
 const OPEN_REQUESTS = ["GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`,
   `POST ${P}/editor-sessions`, openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`,
   `GET ${P}/manuscript/tree`, ACTIVITY, `GET ${P}/manuscript/statistics`];
 const JUMP_READ = `GET ${P}/proposals/${JUMP_PROPOSAL}`;
-const RUN_REQUESTS = [`GET ${P}/agent-runs/${SOURCE_RUN}`, openProposals(CHAPTER), JUMP_READ];
 /** The requests of a jump to Chapter C before its command. After its first read, the display of Chapter A reads its candidates again. */
 const JUMP_STEPS: (string[] | AnyOrder)[] = [[JUMP_READ], { anyOrder: [READ_C, openProposals(CHAPTER), JUMP_READ, "GET /api/v1/protocol"] },
   [`GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ]];
 /** The reads of a click on a Chapter whose copy has no fact "no open suggestion". */
 const clickReads = (chapterId: string): AnyOrder => ({ anyOrder: [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)] });
-/** The last read of an open whose assistant panel shows no Conversation (issue 2639). */
+/** The last read of an open (ADR 0175). */
 const LAST_CONVERSATION = `GET ${P}/conversations`;
 /** The reads of `copy(chapterId)`. */
 const copyReads = (chapterId: string) => [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)];
 
 /** Each request before `before`, with no order: the open of the workspace and the `setup` requests of the test. */
 function expectSetup(server: { requests: string[] }, before: number, ...setup: string[]) {
-  const panel = setup.includes(RUN_REQUESTS[0]!) ? [] : [LAST_CONVERSATION];
-  expect(server.requests.slice(0, before).sort()).toEqual([...OPEN_REQUESTS, ...panel, ...setup].sort());
+  expect(server.requests.slice(0, before).sort()).toEqual([...OPEN_REQUESTS, LAST_CONVERSATION, ...setup].sort());
 }
 
 it("saves the letters of a return to the Current Chapter when the read of the replaced selection answers",
@@ -1884,7 +1883,7 @@ it("opens a create form during a deletion, shows the new Chapter at once, and se
   input.form!.requestSubmit();
   const creates = () => workspace.server.requests.filter((name) => name.startsWith("POST") && name.endsWith("/chapters"));
   const marked = () => workspace.root.querySelector('.tree-panel button[aria-current="true"]')?.getAttribute("data-chapter-id");
-  await expect.poll(() => workspace.root.querySelector(".tree-panel li[data-chapter-id]:last-child")?.textContent).toBe("Chapter D");
+  await expect.poll(() => withoutNumber(workspace.root.querySelector(".tree-panel li[data-chapter-id]:last-child")?.textContent)).toBe("Chapter D");
   const during = { creates: creates().length, marked: marked(), title: workspace.shown().title };
   workspace.server.release(remove);
   await expect.poll(() => creates().length).toBe(1);
@@ -1910,14 +1909,14 @@ it("names in the tab title the Chapter that the editor part shows during a switc
   workspace.server.hold(READ_C);
   workspace.button(CHAPTER_C).click();
   await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
-  const noCopy = { tab: document.title, heading: workspace.shown().title };
+  const noCopy = { tab: withoutNumber(document.title), heading: workspace.shown().title };
   workspace.server.release(READ_C);
   await expect.poll(workspace.ready).toEqual(READY_C);
   // Chapter B has a copy, so the Arriving Chapter shows its text at once.
   workspace.server.hold(READ_B);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  const withCopy = { tab: document.title, heading: workspace.shown().title };
+  const withCopy = { tab: withoutNumber(document.title), heading: workspace.shown().title };
   workspace.server.release(READ_B);
   await expect.poll(workspace.ready).toEqual(READY);
   expect({ noCopy, withCopy }).toEqual({ noCopy: { tab: "Chapter A · Project A", heading: "Chapter A" },

@@ -2,7 +2,6 @@ import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE } from "../../src/address-chapter.ts";
@@ -50,10 +49,7 @@ function settingsRoutes(server: Server, entries: MemoryEntryInspect[], saves: Pr
     correlation_id: "018f0000-0000-7001-8000-0000000a2104", project_scope: SCOPE, entries }));
   server.routes.set(`PUT ${INSTRUCTION}`, () => saves.shift()!);
   server.routes.set(`GET ${P}/conversations/${CONVERSATION}`, () => jsonResponse({ ...conversationFixture,
-    project_scope: SCOPE }));
-  const run = conversationFixture.runs[0]!.run_id;
-  server.routes.set(`GET ${P}/agent-runs/${run}`, () => jsonResponse({ ...agentRunFixture, project_scope: SCOPE,
-    run_id: run, conversation_id: CONVERSATION, status: "completed" }));
+    project_scope: SCOPE, newest_run: { ...conversationFixture.newest_run, project_scope: SCOPE } }));
 }
 
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();

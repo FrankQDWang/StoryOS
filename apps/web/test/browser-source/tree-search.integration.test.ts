@@ -96,7 +96,7 @@ it("searches the whole manuscript after the typing pause, with the tree below th
     opened: { focus: "搜索稿件", placeholder: "搜索全书", title: false, plus: false, close: "关闭搜索",
       symbol: colour("var(--ink)") },
     spaces: 0, typed: [], answered: { drawer: null, tree: true },
-    groups: [["Chapter A2 处", 2], ["Chapter B1 处", 1]], named: { note: colour("var(--muted)"), group: true },
+    groups: [["第1章 Chapter A2 处", 2], ["第2章 Chapter B1 处", 1]], named: { note: colour("var(--muted)"), group: true },
     away: colour("var(--muted)"), queries: ["星辰"], unexpected: [] });
 });
 
@@ -227,7 +227,7 @@ it("gives a bounded answer as a lower limit with no count of Chapters, and says 
 
   // Only the last Chapter of the answer can have more matches. The drawer goes with the last match.
   expect({ ...bounded, drawer: drawer() }).toEqual({ status: "至少 3 处", completeness: "truncated",
-    groups: [["Chapter A至少 2 处", 2], ["Chapter B1 处", 1]], drawer: null });
+    groups: [["第1章 Chapter A至少 2 处", 2], ["第2章 Chapter B1 处", 1]], drawer: null });
 });
 
 // The letter "a" in each Chapter: A "Base", B "Beta", C "Gamma".
@@ -275,7 +275,7 @@ it("opens the drawer with Enter in the field, moves the highlighted match with U
       { focus: true, active: [CHAPTER, "1"], selected: 0 }, { focus: true, active: [CHAPTER_C, "4"], selected: 3 },
       { focus: true, active: [CHAPTER_C, "1"], selected: 2 }],
     fill: colour("var(--fill)"), markRadius: "4px",
-    closed: null, opened: { groups: [["Chapter C2 处", 2], ["Chapter A1 处", 1], ["Chapter B1 处", 1]], active: [CHAPTER_C, "1"] },
+    closed: null, opened: { groups: [["第3章 Chapter C2 处", 2], ["第1章 Chapter A1 处", 1], ["第2章 Chapter B1 处", 1]], active: [CHAPTER_C, "1"] },
     back: true });
 });
 
@@ -423,8 +423,8 @@ it("folds a Chapter of the drawer, and the keys go past its matches", async () =
   await userEvent.click(heading);
 
   expect({ folded, next, open: groups() }).toEqual({
-    folded: { groups: [["Chapter A1 处", 1], ["Chapter B1 处", 0], ["Chapter C2 处", 2]], expanded: "false" },
-    next: [CHAPTER_C, "1"], open: [["Chapter A1 处", 1], ["Chapter B1 处", 1], ["Chapter C2 处", 2]] });
+    folded: { groups: [["第1章 Chapter A1 处", 1], ["第2章 Chapter B1 处", 0], ["第3章 Chapter C2 处", 2]], expanded: "false" },
+    next: [CHAPTER_C, "1"], open: [["第1章 Chapter A1 处", 1], ["第2章 Chapter B1 处", 1], ["第3章 Chapter C2 处", 2]] });
 });
 
 it("holds the typing pause of the search in a Project with no Chapter as in a Project with Chapters", async () => {
@@ -467,9 +467,9 @@ it("names a Chapter that is not in the tree, and shows the new title and the new
   options().find((option) => option.dataset.chapterId === CHAPTER_C)!.click();
   await expect.poll(() => workspace.ready().title).toBe("Chapter C");
   await showMatches(workspace.root);
-  await expect.poll(groups).toEqual([["Chapter C1 处", 1], ["Chapter B21 处", 1], ["Chapter A2 处", 2], ["章节暂不可读1 处", 1]]);
+  await expect.poll(groups).toEqual([["第3章 Chapter C1 处", 1], ["第2章 Chapter B21 处", 1], ["第1章 Chapter A2 处", 2], ["章节暂不可读1 处", 1]]);
 
-  expect(before).toEqual([["Chapter A2 处", 2], ["Chapter B1 处", 1], ["Chapter C1 处", 1], ["章节暂不可读1 处", 1]]);
+  expect(before).toEqual([["第1章 Chapter A2 处", 2], ["第2章 Chapter B1 处", 1], ["第3章 Chapter C1 处", 1], ["章节暂不可读1 处", 1]]);
 });
 
 it("gives the landing mark to the Block of a match in a read-only workspace, which selects nothing", async () => {

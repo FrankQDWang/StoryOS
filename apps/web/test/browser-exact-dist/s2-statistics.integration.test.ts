@@ -11,6 +11,7 @@ import {
   openProjectWithChapters,
   typeIntoCurrent,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const CHAPTER_A = "Hello world";
@@ -70,7 +71,7 @@ it("rebuilds Chapter and manuscript statistics after edit, switch, and deletion"
   await expect.poll(() => {
     const nextRoot = appRoot(frame);
     const editor = nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return nextRoot.querySelector("h2")?.textContent === "Chapter A"
+    return withoutNumber(nextRoot.querySelector("h2")?.textContent) === "Chapter A"
       && editor !== null
       && manuscriptIsEditable(editor);
   }, { timeout: 15_000 }).toBe(true);
@@ -92,7 +93,7 @@ it("rebuilds Chapter and manuscript statistics after edit, switch, and deletion"
   await expect.poll(() => {
     const nextRoot = appRoot(frame);
     const editor = nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return nextRoot.querySelector("h2")?.textContent === "Chapter B"
+    return withoutNumber(nextRoot.querySelector("h2")?.textContent) === "Chapter B"
       && editor !== null
       && manuscriptIsEditable(editor);
   }, { timeout: 15_000 }).toBe(true);
@@ -117,7 +118,7 @@ it("rebuilds Chapter and manuscript statistics after edit, switch, and deletion"
   await expect.poll(() => {
     const next = appRoot(frame);
     return next.querySelector(`[data-chapter-id="${chapterBId}"]`) === null
-      && next.querySelector("h2")?.textContent === "Chapter A";
+      && withoutNumber(next.querySelector("h2")?.textContent) === "Chapter A";
   }, { timeout: 15_000 }).toBe(true);
 
   await waitStatistics(frame, {

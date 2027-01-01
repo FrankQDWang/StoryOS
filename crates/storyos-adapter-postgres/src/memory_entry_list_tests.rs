@@ -190,7 +190,7 @@ async fn the_list_has_the_current_entries_in_index_order_with_their_sources() {
                 format!("1 2 character author_request 林雪 新文 conversation {talk} true"),
                 "6 1 relationship conversation 姐妹 林舟与林雪 none".to_owned(),
                 format!(
-                    "2 1 other chapter 旧渡口 北岸 chapter {chapter_id} Some(\"Chapter A\") true"
+                    "2 1 other chapter 旧渡口 北岸 chapter {chapter_id} Some(\"第1章 Chapter A\") true"
                 ),
             ]),
             Some(Vec::new()),

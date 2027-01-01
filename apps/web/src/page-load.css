@@ -1,0 +1,15 @@
+/* The load page (docs/design/ui-standards.md, "The load page"): one drop of ink over the empty page of index.html. It goes
+   when #app gets its content. */
+.page-load { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--canvas); color: var(--ink); pointer-events: none; }
+#app:not(:empty) + .page-load { display: none; opacity: 0; transition: opacity 200ms, display 200ms allow-discrete; }
+.page-load > svg { width: 48px; height: 48px; animation: page-load-in 200ms backwards; }
+.page-load-ink { transform: translateY(9.3px); animation: page-load-rise 1.2s cubic-bezier(.3, .1, .2, 1) backwards; }
+/* The wave moves by one period. */
+.page-load-wave { animation: page-load-wave 1.8s linear infinite; }
+@keyframes page-load-in { from { opacity: 0; } }
+@keyframes page-load-rise { from { transform: translateY(15.4px); } }
+@keyframes page-load-wave { to { transform: translateX(9.4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .page-load > svg, .page-load-ink, .page-load-wave { animation: none; }
+  #app:not(:empty) + .page-load { transition: none; }
+}

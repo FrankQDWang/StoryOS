@@ -11,6 +11,7 @@
 .workspace-card-foot { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 24px; }
 @keyframes workspace-card-fade { from { opacity: 0; } }
 @keyframes workspace-card-rise { from { transform: translateY(6px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .workspace-card-layer::backdrop, .workspace-card { animation: none; } }
 /* A question that waits for an answer, such as 离开 and 留下: a small card. */
 .question-card { width: 360px; box-shadow: var(--shadow-menu); }
 /* A long title, such as the title of a Project, has at most three lines, so that the sentence and the foot show. */

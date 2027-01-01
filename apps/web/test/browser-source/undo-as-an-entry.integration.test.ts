@@ -4,18 +4,20 @@ import { userEvent } from "vitest/browser";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals, searchMatch, suggestFromRun } from "./chapter-arrival-harness.ts";
+import { movesChapter } from "./chapter-move.ts";
 import { ONE, cards, click, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, PART, READY, REMOVE, RENAME_B, RESTS, UNCHANGED, accepted, answers, body, buttons, count, decided, deletesC, eachFrame, end,
   heldUndo, letter, noCardOnce, opens, page, pressed, rename, rests, serverText, shortLimits, start, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // ADR 0164: an Author Undo is an entry of the queue of the page, so each later act goes after its result.
 useDecisionPage();
 
 const EXPORT = `POST ${P}/manuscript/exports`;
 const MESSAGE = `POST ${P}/agent-runs`;
-const title = ({ button }: Workspace) => button(CHAPTER_B).textContent;
+const title = ({ button }: Workspace) => withoutNumber(button(CHAPTER_B).textContent);
 
 const withExport = (server: Server) => {
   suggestFromRun(server);
@@ -36,8 +38,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   ["a click on another Chapter", ({ button }) => userEvent.click(button(CHAPTER_B)), SWITCH],
   ["a jump to a candidate in another Chapter", () => click(JUMP), SWITCH],
   ["a command of the tree", async () => {
-    await click(`[data-chapter-menu="${CHAPTER_B}"]`);
-    await click('[data-menu-row="up"]');
+    await movesChapter(CHAPTER_B, "before", CHAPTER);
   }, RENAME_B],
 ])("does %s after an Author Undo and the letter after it", async (_name, act, command) => {
   const workspace = await start(ONE, withExport);
@@ -123,7 +124,7 @@ const COMMANDS: Record<string, [() => Promise<unknown>, string, readonly string[
     await userEvent.keyboard("Chapter D{Enter}");
   }, `POST ${P}/volumes/${VOLUME}/chapters`, ["Chapter A", "Chapter B", "Chapter C", "Chapter D"]],
 };
-const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent);
+const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => withoutNumber(item.textContent));
 
 it.each(Object.keys(COMMANDS).flatMap((name) => [[name, "waits"], [name, "never answers"]] as const))(
   "does %s after a press that shows while the list read of the Undo before it %s", async (name, read) => {
@@ -155,8 +156,7 @@ it.each(Object.keys(COMMANDS).flatMap((name) => [[name, "waits"], [name, "never 
 // The Server took the 接受 back, and no answer came. The acts go after the page opened again and read the tree.
 const MOVED: Record<string, [act: (workspace: Workspace) => Promise<unknown>, command: string, seen: (workspace: Workspace) => unknown, unknown]> = {
   "a move": [async () => {
-    await click(`[data-chapter-menu="${CHAPTER_B}"]`);
-    await click('[data-menu-row="up"]');
+    await movesChapter(CHAPTER_B, "before", CHAPTER);
   }, RENAME_B, titles, ["Chapter B!", "Chapter A", "Chapter C"]],
   "a delete": [deletesC, REMOVE, titles, ["Chapter A", "Chapter B!"]],
   "导出": [async () => {
@@ -297,8 +297,7 @@ it.each([["the contents", false], ["a search result at the end of an IME composi
   });
   const { server } = workspace;
   // Chapter B is before Chapter A, so its delete opens Chapter A.
-  await click(`[data-chapter-menu="${CHAPTER_B}"]`);
-  await click('[data-menu-row="up"]');
+  await movesChapter(CHAPTER_B, "before", CHAPTER);
   await expect.poll(() => answers(workspace, [RENAME_B]).length).toBe(1);
   await opens(workspace, "Chapter B");
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);

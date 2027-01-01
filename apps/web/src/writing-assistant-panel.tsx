@@ -14,12 +14,12 @@ import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
 import {
-  NO_REQUEST, createAssistantRequestRecord, openedTurns, resultText,
+  NO_REQUEST, createAssistantRequestRecord, resultText,
   type AssistantRequestRecord,
   type GuidanceReferences, type HeldSend, type RequestReference, type RunControl, type SendInput, type SentReferences,
   type SentSkills,
 } from "./assistant-request-record.ts";
-import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./assistant-versions.ts";
+import { ASSISTANCE_UNAVAILABLE_SENTENCE, turnVersions } from "./assistant-versions.ts";
 import { shownPreview } from "./assistant-run-preview.ts";
 import type { TimerHandle } from "./page-timers.ts";
 import {
@@ -27,7 +27,7 @@ import {
   type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
-import { ConversationHistoryMenu, LastConversationLine } from "./project-conversation-list.tsx";
+import { ConversationHistoryMenu, LastConversationLine, useProjectConversations } from "./project-conversation-list.tsx";
 import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
 import { closedReplacements, Replacements } from "./replacement-card.tsx";
@@ -213,8 +213,11 @@ export function WritingAssistantPanel({
   // The follow of the end of the conversation (`followView`). A load, a send, and the selection of a Conversation set
   // it; each change of the content then shows the newest message.
   const followNewest = useRef(true);
+  const conversations = useProjectConversations(context, { ready: availability !== "unknown", after: context?.reads?.ended });
   const openedProposal = useRef(onOpenedProposal);
   openedProposal.current = onOpenedProposal;
+  const readConversations = useRef(conversations.read);
+  readConversations.current = conversations.read;
   // The reads after a refused send, with the context of this render. `readAssistance` is below.
   const refusedSend = useRef<(error: unknown, cause: "skills" | "command") => Promise<void>>(async () => {});
   // The request record of the Project and each check of its answers (one instance for each open Project). The panel has
@@ -231,6 +234,8 @@ export function WritingAssistantPanel({
       else follower.current.start();
     },
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
+    // The Conversation of the Run is now the newest one, with a new time.
+    onRunAdmitted: () => readConversations.current(),
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }));
@@ -478,40 +483,31 @@ export function WritingAssistantPanel({
   const hold = (held: Omit<HeldSend, "chapterId">) => context?.chapterId === undefined || requests === undefined
     ? undefined : requests.hold({ ...held, chapterId: context.chapterId });
 
-  // A click on an arrow keeps the shown path until the rows of the read come, and shows the clicked version (ADR 0137).
-  const switching = opening?.through !== undefined && opening.read === undefined ? opening.through : undefined;
+  // A click on an arrow keeps the shown path until the answer of the read, and shows the clicked version (ADR 0137).
+  const switching = opening?.through;
   const shownOpening = switching === undefined ? opening : undefined;
   // The lines of an opened Conversation come only from its read (S7-F1a). The panel calculates no time.
-  const opened = shownOpening === undefined ? reference?.opened : shownOpening.read?.opened;
+  const opened = reference?.opened;
   const earlierHidden = (runId: string | undefined) => opened?.truncated && runId === opened.firstRunId
     ? <p className="assistant-status" data-assistant-earlier-hidden="">更早的消息没有显示。</p> : null;
-  // A Conversation that opens is in place of the current one. Its newest Run is the current exchange from the start,
-  // so that the controls of that Run stay when the open ends.
   // After `新对话`, the panel shows an empty new Conversation until the next send.
   const fresh = shownOpening === undefined && shownSend === undefined && reference?.conversationChoice === "new";
   // After 从这里分出新对话, the panel shows the turns that the record gives, until the next send (ADR 0140).
   const branching = shownOpening === undefined && shownSend === undefined && reference?.conversationChoice === "branch";
   // From the click to the store of its record, a send shows its own exchange (ADR 0123).
   const drawn = shownSend ?? reference;
-  const shownHistory = shownOpening !== undefined
-    ? shownOpening.read === undefined ? [] : openedTurns(shownOpening.read, shownOpening.conversationId)
-    : drawn === undefined || fresh ? []
-      : pathTurns(drawn).map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? drawn.chapterId }));
+  // A Conversation that opens shows no exchange until the answer of its read, which gives all of them (ADR 0175).
+  const shownHistory = shownOpening !== undefined || drawn === undefined || fresh ? []
+    : pathTurns(drawn).map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? drawn.chapterId }));
   // A list can be older than a suggestion of this page, so it tells only about the turns from before the load (#2657).
   const suggestionsOf = (runId: string | undefined) => requests?.isStored(runId) === true ? context?.suggestions : undefined;
   // The Run that the shown branch starts after, and the Conversation whose turns are its own turns.
-  const branchPoint = shownOpening !== undefined ? shownOpening.read?.branchedFrom : drawn?.branchedFrom;
-  const ownConversation = branching ? undefined : shownOpening?.conversationId ?? drawn?.conversationId;
+  const branchPoint = shownOpening === undefined ? drawn?.branchedFrom : undefined;
+  const ownConversation = branching ? undefined : drawn?.conversationId;
   // The branch view has the line below its current turn, the branch point.
   const lineAt = branchPoint === undefined || branching ? undefined
     : shownHistory.findIndex((exchange) => exchange.runId === branchPoint.runId);
-  const newestRow = shownOpening?.read?.rows.at(-1);
-  // Until the Run read of the newest Run answers, its exchange shows only the author message and the status line. Each
-  // other part comes with that Run read (ADR 0115).
-  const current: CurrentExchange | undefined = shownOpening !== undefined
-    ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
-      runId: newestRow.run_id, conversationId: shownOpening.conversationId, sentAt: newestRow.created_at,
-      ...shownVersions(newestRow.versions) }
+  const current: CurrentExchange | undefined = shownOpening !== undefined ? undefined
     : shownSend !== undefined ? shownSend
       : reference === undefined || fresh ? undefined
         : { ...reference, ...(run === undefined ? {} : { run }) };
@@ -527,10 +523,7 @@ export function WritingAssistantPanel({
   // A message or a 重新生成 that waits before its send.
   const held = shownSend !== undefined && !sending;
   // The panel waits for the Run of the current turn: the live line shows.
-  const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || unresolved);
-  // Before the Run read of an open answers, the row of the Conversation tells if its newest Run works.
-  const works = waiting && (currentRun !== undefined || shownOpening === undefined
-    || (newestRow !== undefined && !settledRun(newestRow)));
+  const works = shownOpening === undefined && !currentTerminal && (shownSend !== undefined || unresolved);
   // The send has no answer of the Server for the time after which the status line tells of a save.
   const noAnswer = useLasts(sending && stoppable, LONG_SAVE_MS);
   // The same for a message that waits for the end of a Run after 停止.
@@ -539,7 +532,7 @@ export function WritingAssistantPanel({
   const noConnection = noAnswer || (held && !savesSlowly && stopsLong);
   // While a message waits for that end, only the line of the message shows.
   const stopLine = stopping && shownSend === undefined && shownOpening === undefined;
-  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
+  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在思考…` does not
   // show, also between two reads of a text that grows.
   const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
   // The Run that works in the panel. After its end it stays here until the author is at the end or another Run shows, so
@@ -586,7 +579,7 @@ export function WritingAssistantPanel({
     <AnswerActions at={turn.sentAt} now={now} newest copyable={false} versions={actions} />
   </>;
 
-  // The panel shows no Conversation and no message. Its first reads come before the read of the line.
+  // The panel shows no Conversation and no message.
   const empty = context !== undefined && availability !== "unknown" && current === undefined && shownHistory.length === 0
     && shownOpening === undefined;
 
@@ -626,16 +619,18 @@ export function WritingAssistantPanel({
             onClick={() => requests?.newConversation()}><PlusSymbol /></SymbolButton>
           <SymbolButton ref={historyControl} name="历史对话" data-assistant-conversation-history=""
             aria-haspopup="menu" aria-expanded={listOpen} disabled={historyLocked}
-            onClick={() => setListOpen((open) => !open)}><ClockSymbol /></SymbolButton>
-          {listOpen && context !== undefined ? <ConversationHistoryMenu scope={context.scope}
-            baseUrl={context.baseUrl} fetchImpl={context.fetchImpl} control={historyControl}
+            onClick={() => {
+              if (!listOpen) conversations.read();
+              setListOpen(!listOpen);
+            }}><ClockSymbol /></SymbolButton>
+          {listOpen ? <ConversationHistoryMenu list={conversations.list} control={historyControl}
             currentConversationId={fresh || branching ? undefined : opening?.conversationId ?? drawn?.conversationId}
             onSelect={(conversationId) => requests?.select(conversationId)} onClose={() => setListOpen(false)} />
             : null}
         </header>
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
-          {empty ? <LastConversationLine scope={context.scope} baseUrl={context.baseUrl} fetchImpl={context.fetchImpl}
-            after={context.reads?.ended} now={now} disabled={historyLocked} onSelect={(conversationId) => {
+          {empty ? <LastConversationLine list={conversations.list} now={now} disabled={historyLocked}
+            onSelect={(conversationId) => {
               requests?.select(conversationId);
               // As after a choice in the menu.
               historyControl.current?.focus();
@@ -693,13 +688,11 @@ export function WritingAssistantPanel({
                 skills={current.skillNames} catalog={skills} />
               {/* The live line is at the end of the work. It does not show above a text that grows. */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
-                processing={waiting && !textGrows && !stopLine} asEnded={stopLine} input={steeringBubble(current.guidance)} />}
-              {currentRun !== undefined || !waiting || stopLine ? null
-                : !works ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-                  : savesSlowly ? <SendWaitsLine />
+                processing={works && !textGrows && !stopLine} asEnded={stopLine} input={steeringBubble(current.guidance)} />}
+              {currentRun !== undefined || !works || stopLine ? null
+                : savesSlowly ? <SendWaitsLine />
                   : noConnection ? <SendWaitsLine connection />
-                  // The time of the row is the start of its Run. A send has no Run yet.
-                  : <ProcessingLine startedAt={shownOpening === undefined ? undefined : newestRow?.created_at} />}
+                    : <ProcessingLine startedAt={undefined} />}
               {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
                 Run works keeps its rows (issue 2530). */}
               {currentRun === undefined ? null : <>
@@ -757,8 +750,7 @@ export function WritingAssistantPanel({
           {/* The sentence of an open shows from the click until the messages show (ADR 0123). The failure sentence of
               the earlier record stays in the status until the open records the Conversation, so it does not show
               during the open. */}
-          {opening !== undefined ? opening.read === undefined && opening.through === undefined
-            ? <p role="status">正在打开对话…</p> : null
+          {opening !== undefined ? opening.through === undefined ? <p role="status">正在打开对话…</p> : null
             : steeringWaits ? <SendWaitsLine connection status />
               : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>

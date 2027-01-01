@@ -80,7 +80,7 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                     tool_call_id: TOOL_CALL.to_owned(),
                     tool_use: ToolUse::ChapterRead {
                         state: ToolUseState::Done,
-                        number: 1,
+                        number: Some(1),
                         read: Some((CHAPTER.to_owned(), "Chapter A".to_owned())),
                     },
                 },

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import { listProjectConversations } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -29,28 +29,49 @@ async function readConversations({ scope, baseUrl, fetchImpl }: ConversationRead
   return response;
 }
 
+/** The kept list: the last answer, "failed" after a failed read with no earlier answer, or `undefined` before the first end of a read. */
+type KeptConversations = ListProjectConversationsResponse | "failed" | undefined;
+
 /**
- * The line of an empty panel that opens the newest Conversation (docs/design/ui-standards.md, "Writing assistant"). It
- * reads the list one time, after the end of `after`. With no Conversation or a failed read, it shows nothing.
+ * The list of the Project Conversations that the panel keeps (ADR 0175), and the step that reads it again. The answer of
+ * the read that started last replaces the list. The answer of an earlier read only fills an empty list, and a failed
+ * read keeps the list. The first read starts when `ready` is true, after the end of `after`, and not after another read.
  */
-export function LastConversationLine({ after, now, disabled, onSelect, ...reads }: ConversationReads & {
-  after: Promise<unknown> | undefined;
+export function useProjectConversations(reads: ConversationReads | undefined,
+  { ready, after }: { ready: boolean; after: Promise<unknown> | undefined }) {
+  const [list, setList] = useState<KeptConversations>();
+  const started = useRef(0);
+  const read = () => {
+    if (reads === undefined) return;
+    const mine = started.current += 1;
+    const isLast = () => mine === started.current;
+    setList((kept) => kept === "failed" ? undefined : kept);
+    readConversations(reads).then((answer) => {
+      if (isLast()) setList(answer);
+      else setList((kept) => typeof kept === "object" ? kept : answer);
+    }, () => { if (isLast()) setList((kept) => kept ?? "failed"); });
+  };
+  const readFirst = useEffectEvent(() => { if (started.current === 0) read(); });
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void Promise.resolve(after).then(() => { if (active) readFirst(); });
+    return () => { active = false; };
+  }, [ready, after]);
+  return { list, read };
+}
+
+/**
+ * The line of an empty panel that opens the newest Conversation (docs/design/ui-standards.md, "Writing assistant"). With
+ * no Conversation and with no kept list, it shows nothing.
+ */
+export function LastConversationLine({ list, now, disabled, onSelect }: {
+  list: KeptConversations;
   now: Date;
   disabled: boolean;
   onSelect: (conversationId: string) => void;
 }) {
-  const [entry, setEntry] = useState<ProjectConversationEntry>();
-  const read = useEffectEvent(async (isActive: () => boolean) => {
-    await after;
-    if (!isActive()) return;
-    const [newest] = (await readConversations(reads)).conversations;
-    if (isActive()) setEntry(newest);
-  });
-  useEffect(() => {
-    let active = true;
-    read(() => active).catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const entry = typeof list === "object" ? list.conversations[0] : undefined;
   return entry === undefined ? null : <p className="assistant-last-conversation" data-last-conversation="" aria-live="off">
     <span>上次的对话：</span><button type="button" disabled={disabled}
       onClick={() => onSelect(entry.conversation_id)}>{labelOf(entry)}</button><EntryTime entry={entry} now={now} />
@@ -58,31 +79,19 @@ export function LastConversationLine({ after, now, disabled, onSelect, ...reads 
 }
 
 /**
- * The menu of 历史对话: the Project Conversations of the Project, the newest first, each with the relative time of its
- * newest Run. The open Conversation has the check, and a choice of it reads it again, as an open does. The
- * menu reads the Host each time it opens. An entry has no rename control, no delete control, and no other control of a
- * Conversation.
+ * The menu of 历史对话: the Project Conversations of the kept list, the newest first, each with the relative time of its
+ * newest Run. The open Conversation has the check, and a choice of it reads it again, as an open does. An entry has no
+ * rename control, no delete control, and no other control of a Conversation.
  */
-export function ConversationHistoryMenu({ scope, baseUrl, fetchImpl, currentConversationId, control, onSelect,
-  onClose }: ConversationReads & {
+export function ConversationHistoryMenu({ list, currentConversationId, control, onSelect, onClose }: {
+  list: KeptConversations;
   currentConversationId: string | undefined;
   control: RefObject<HTMLElement | null>;
   onSelect: (conversationId: string) => void;
   onClose: () => void;
 }) {
-  const [list, setList] = useState<ListProjectConversationsResponse>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void readConversations({ scope, baseUrl, fetchImpl }).then((response) => {
-      if (active) setList(response);
-    }, () => {
-      if (active) setFailed(true);
-    });
-    return () => { active = false; };
-  }, [baseUrl, fetchImpl, scope.owner_user_id, scope.project_id]);
   const now = new Date();
-  const rows: MenuRow[] = failed || list === undefined ? [] : list.conversations.map((entry) => ({
+  const rows: MenuRow[] = typeof list !== "object" ? [] : list.conversations.map((entry) => ({
     key: entry.conversation_id, label: labelOf(entry),
     // A branch has the fork before its label (ADR 0140).
     ...(entry.branched_from === undefined ? {} : { symbol: <ForkSymbol size={15} name="分出的对话" /> }),
@@ -90,7 +99,7 @@ export function ConversationHistoryMenu({ scope, baseUrl, fetchImpl, currentConv
     note: <EntryTime entry={entry} now={now} />,
     data: { "data-assistant-conversation-entry": entry.conversation_id },
     onChoose: () => onSelect(entry.conversation_id) }));
-  const status = failed ? CONVERSATION_LIST_UNAVAILABLE_SENTENCE : list === undefined ? "正在读取…"
+  const status = list === "failed" ? CONVERSATION_LIST_UNAVAILABLE_SENTENCE : list === undefined ? "正在读取…"
     : rows.length === 0 ? "还没有对话。" : list.completeness === "truncated" ? "只显示最近的对话。" : undefined;
   return <Menu label="历史对话" marker="data-assistant-conversation-list" control={control} onClose={onClose}
     groups={[{ heading: "历史对话", rows, ...(status === undefined ? {} : { status }) }]} place={() => {

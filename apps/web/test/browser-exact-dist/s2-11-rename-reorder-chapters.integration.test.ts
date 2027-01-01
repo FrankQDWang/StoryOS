@@ -12,8 +12,9 @@ import {
   openEmptyProject,
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
-const chapterTitlesOf = (root: Element) => [...root.querySelectorAll("[data-chapter-title]")].map((node) => node.textContent?.trim() ?? "");
+const chapterTitlesOf = (root: Element) => [...root.querySelectorAll("[data-chapter-title]")].map((node) => withoutNumber(node.textContent?.trim()) ?? "");
 function chapterTitles(root: Element | null | undefined): string[] {
   const tree = root?.querySelector('nav[aria-label="稿件目录"]:not([aria-busy])');
   return tree == null ? [] : chapterTitlesOf(tree);
@@ -28,6 +29,18 @@ async function openNamedProject(root: Element, title: string): Promise<void> {
     .find((button) => button.textContent === title);
   openButton?.click();
   await expect.poll(() => root.getAttribute("data-boot-state")).toBe("project-ready");
+}
+
+/** Drags the Chapter `title` onto `to`, at `part` of its height. */
+async function drags(page: Document, title: string, to: () => Element, part: number): Promise<void> {
+  const chapter = [...page.querySelectorAll<HTMLElement>("[data-chapter-title]")].find((item) => withoutNumber(item.textContent) === title)!;
+  const shown = chapter.textContent;
+  await applyTrustedInput({ operation: "pointer_down", selector: `[data-chapter-title][data-chapter-id="${chapter.dataset.chapterId}"]` });
+  const box = to().getBoundingClientRect();
+  await applyTrustedInput({ operation: "pointer_move", selector: 'nav[aria-label="稿件目录"]', x: box.left + 100, y: box.top + box.height * part });
+  // The card keeps the number from before the drag.
+  expect(page.querySelector(".chapter-drag-card")?.textContent).toBe(shown);
+  await applyTrustedInput({ operation: "pointer_up" });
 }
 
 afterEach(async () => {
@@ -88,20 +101,16 @@ it("the author renames and reorders Chapters from the canonical tree and they su
   await openNamedProject(libraryRoot, "Chapter Update Novel");
   await expect.poll(() => chapterTitles(libraryRoot)).toEqual(["Chapter C", "Chapter B"]);
   // The last new Chapter is the Current Chapter (#1991).
-  expect(libraryRoot.querySelector("h2")?.textContent).toBe("Chapter B");
+  expect(withoutNumber(libraryRoot.querySelector("h2")?.textContent)).toBe("Chapter B");
   const libraryEditor = libraryRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
   expect(libraryEditor === null ? undefined : manuscriptBody(libraryEditor)).toBe("");
   expect(libraryRoot.textContent).not.toContain("模型");
   expect(libraryRoot.textContent).not.toContain("Agent");
 
-  await beginTreeAction(libraryRoot, 'li[data-chapter-order="1"]', '[data-chapter-move="down"]');
-  const moveDown = libraryRoot.querySelector<HTMLButtonElement>(
-    'nav[aria-label="稿件目录"] li[data-chapter-order="1"] button[data-chapter-move="down"]',
-  );
-  if (moveDown === null) {
-    throw new Error("the canonical first Chapter has no move-down control");
-  }
-  moveDown.click();
+  // The pointer needs the two Chapters in view.
+  await browser.viewport(1200, 800);
+  reopened.style.cssText = "width:1200px;height:800px;border:0";
+  await drags(reopened.contentDocument!, "Chapter C", () => libraryRoot.querySelector('li[data-chapter-order="2"]')!, 0.8);
   await expect.poll(() => chapterTitles(libraryRoot)).toEqual(["Chapter B", "Chapter C"]);
   await destroyApplicationFrame(reopened);
 
@@ -114,9 +123,9 @@ it("the author renames and reorders Chapters from the canonical tree and they su
   await expect.poll(() => chapterTitles(orderedRoot)).toEqual(["Chapter B", "Chapter C"]);
   const first = orderedRoot.querySelector('nav[aria-label="稿件目录"] li[data-chapter-order="1"]');
   const second = orderedRoot.querySelector('nav[aria-label="稿件目录"] li[data-chapter-order="2"]');
-  expect(first?.querySelector("[data-chapter-title]")?.textContent?.trim()).toBe("Chapter B");
-  expect(second?.querySelector("[data-chapter-title]")?.textContent?.trim()).toBe("Chapter C");
-  expect(orderedRoot.querySelector("h2")?.textContent).toBe("Chapter B");
+  expect(first?.querySelector("[data-chapter-title]")?.textContent).toBe("第1章 Chapter B");
+  expect(second?.querySelector("[data-chapter-title]")?.textContent).toBe("第2章 Chapter C");
+  expect(orderedRoot.querySelector("h2")?.textContent).toBe("第1章 Chapter B");
 });
 
 it("the author drags a Chapter into another Volume and changes the title above the text, and the two survive a reload", async () => {
@@ -136,19 +145,11 @@ it("the author drags a Chapter into another Volume and changes the title above t
   const outline = (root: ParentNode) => [...root.querySelectorAll('nav[aria-label="稿件目录"]:not([aria-busy]) li[data-volume-id]')]
     .map((volume) => chapterTitlesOf(volume));
   await expect.poll(() => outline(page)).toEqual([["Chapter A", "Chapter B", "Chapter C"], []]);
-  const drags = async (title: string, to: () => Element, part: number) => {
-    const chapter = [...page.querySelectorAll<HTMLElement>("[data-chapter-title]")].find((item) => item.textContent === title)!;
-    await applyTrustedInput({ operation: "pointer_down", selector: `[data-chapter-title][data-chapter-id="${chapter.dataset.chapterId}"]` });
-    const box = to().getBoundingClientRect();
-    await applyTrustedInput({ operation: "pointer_move", selector: 'nav[aria-label="稿件目录"]', x: box.left + 100, y: box.top + box.height * part });
-    expect(page.querySelector(".chapter-drag-card")?.textContent).toBe(title);
-    await applyTrustedInput({ operation: "pointer_up" });
-  };
   const volumeB = () => page.querySelectorAll("li[data-volume-id]")[1]!;
-  await drags("Chapter A", () => volumeB().querySelector(".volume-row")!, 0.5);
-  await drags("Chapter C", () => volumeB().querySelector("li[data-chapter-id]")!, 0.2);
+  await drags(page, "Chapter A", () => volumeB().querySelector(".volume-row")!, 0.5);
+  await drags(page, "Chapter C", () => volumeB().querySelector("li[data-chapter-id]")!, 0.2);
   await expect.poll(() => outline(page)).toEqual([["Chapter B"], ["Chapter C", "Chapter A"]]);
-  expect(page.querySelector(".editor-panel h2")?.textContent).toBe("Chapter C");
+  expect(withoutNumber(page.querySelector(".editor-panel h2")?.textContent)).toBe("Chapter C");
 
   page.querySelector<HTMLButtonElement>(".editor-panel h2 button")!.click();
   await expect.poll(() => page.activeElement?.matches('textarea[name="chapter-title"]')).toBe(true);
@@ -162,5 +163,5 @@ it("the author drags a Chapter into another Volume and changes the title above t
   const root = reopened.contentDocument!.querySelector("#app")!;
   await openNamedProject(root, "Chapter Drag Novel");
   await expect.poll(() => outline(root)).toEqual(after);
-  expect(root.querySelector(".editor-panel h2")?.textContent).toBe("Chapter C 渡口");
+  expect(withoutNumber(root.querySelector(".editor-panel h2")?.textContent)).toBe("Chapter C 渡口");
 });

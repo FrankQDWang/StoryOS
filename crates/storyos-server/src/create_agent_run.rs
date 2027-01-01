@@ -162,10 +162,23 @@ pub(super) async fn read_agent_run(
     else {
         return Err(resource_unavailable());
     };
-    Ok(contracts::GetAgentRunResponse {
+    Ok(agent_run_response(
+        &scope,
+        record,
+        Uuid::now_v7().to_string(),
+    ))
+}
+
+/// The wire form of the Run read.
+pub(super) fn agent_run_response(
+    scope: &ApplicationScope,
+    record: storyos_application::AgentRunRecord,
+    correlation_id: String,
+) -> contracts::GetAgentRunResponse {
+    contracts::GetAgentRunResponse {
         schema_id: contracts::GET_AGENT_RUN_RESPONSE_SCHEMA_ID.to_owned(),
-        correlation_id: Uuid::now_v7().to_string(),
-        project_scope: contract_scope(&scope),
+        correlation_id,
+        project_scope: contract_scope(scope),
         project_agent_id: record.project_agent_id,
         conversation_id: record.conversation_id,
         captured_memory_settings: match record.captured_memory_settings {
@@ -257,7 +270,7 @@ pub(super) async fn read_agent_run(
         },
         cache: inspect_cache(record.model.as_ref().and_then(|model| model.cache)),
         redaction_profile: "storyos.author.v1".to_owned(),
-    })
+    }
 }
 
 fn inspect_cache(
