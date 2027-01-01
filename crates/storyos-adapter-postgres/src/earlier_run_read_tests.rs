@@ -267,13 +267,15 @@ async fn a_read_of_an_earlier_run_makes_no_block_a_target() {
 
 /// A Run with the caret in a Block gets a part of the Block, and that is no read of it. The caret is in the
 /// first Block, and the author selects the second one, which goes out whole. The author changed the two
-/// before it. Then the caret is in the third Block, which has no change.
+/// before it. Then the caret is in the third Block, which has no change and has a whole read only from the
+/// first Run. In the Run itself, a part is the base of a change of the shown text. A Conversation that got only
+/// a part of a Block compares with the Head, as after a Tool result with a part.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_part_of_a_block_in_an_earlier_run_is_no_read_of_it() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let sentences = ["One, two.", "Three.", "Four, five."];
+    let sentences = ["One, two.", "Three.", "Four, five.", "Six, seven."];
     let fixture = Fixture::with(&store, &admin, "d9b", 0xd9c0, &sentences).await;
     let (scope, chapter_a, fog) = (&fixture.scope, &fixture.chapter_a, &fixture.fog);
     let a = fixture.blocks(&admin, chapter_a).await;
@@ -306,16 +308,21 @@ async fn a_part_of_a_block_in_an_earlier_run_is_no_read_of_it() {
     let head = read_head(&admin, chapter_a).await.revision_id;
     assert_eq!(
         texts(&admin, &head).await,
-        json!(["One, two and a half.", "Three now.", "Four, five."])
+        json!([
+            "One, two and a half.",
+            "Three now.",
+            "Four, five.",
+            "Six, seven."
+        ])
     );
-    let caret = |block: &str| {
+    let caret = |head: &str, block: &str| {
         let point = TextPoint {
             manuscript_block_id: block.to_owned(),
             offset: 4,
         };
         Some(InsertionPoint {
             chapter_id: chapter_a.clone(),
-            base_authoritative_revision_id: head.clone(),
+            base_authoritative_revision_id: head.to_owned(),
             place: InsertionPlace::Caret { point },
         })
     };
@@ -333,16 +340,36 @@ async fn a_part_of_a_block_in_an_earlier_run_is_no_read_of_it() {
         start: second(0),
         end: second(10),
     };
-    let named = (caret(&a[0]), Some(vec![second]));
+    let named = (caret(&head, &a[0]), Some(vec![second]));
     talk.run_at("d9e", chapter_a, question, named).await;
     fixture.open(&store, &admin, 0xd9cd, (chapter_a, fog)).await;
-    let part = talk.run("d9f", fog, &change("3-3", &a[0])).await;
-    let named = talk.run("da0", fog, &change("3-3", &a[1])).await;
+    let part = talk.run("d9f", fog, &change("4-4", &a[0])).await;
+    let named = talk.run("da0", fog, &change("4-4", &a[1])).await;
     fixture.open(&store, &admin, 0xd9ce, (fog, chapter_a)).await;
-    talk.run_at("db4", chapter_a, question, (caret(&a[2]), None))
+    talk.run_at("db4", chapter_a, question, (caret(&head, &a[2]), None))
         .await;
     fixture.open(&store, &admin, 0xd9cf, (chapter_a, fog)).await;
     let same = talk.run("dc0", fog, &change("2-2", &a[2])).await;
+
+    let other = Talk {
+        conversation: "dd2",
+        ..talk
+    };
+    fixture.open(&store, &admin, 0xdd90, (fog, chapter_a)).await;
+    other
+        .run_at("dd2", chapter_a, question, (caret(&head, &a[0]), None))
+        .await;
+    for (sequence, suffix, block) in [(6, 0xdd91, &a[0]), (7, 0xdd92, &a[3])] {
+        let edit = vec![replace(block, (0, 0), "Now ")];
+        let edit = (fixture.edit(&store, &admin, (sequence, suffix), chapter_a, edit)).await;
+        fixture.act(&store, edit).await;
+    }
+    let new_head = read_head(&admin, chapter_a).await.revision_id;
+    let message = format!("SCRIPT:propose_block {}", a[3]);
+    let own = (caret(&new_head, &a[3]), None);
+    let own = talk.run_at("dca", chapter_a, &message, own).await;
+    fixture.open(&store, &admin, 0xdd93, (chapter_a, fog)).await;
+    let only_part = other.run("dd3", fog, &change("2-2", &a[0])).await;
 
     // The Chapters that the first request of each Run names, because the model has an old text of them.
     let told = json_of(
@@ -352,21 +379,26 @@ async fn a_part_of_a_block_in_an_earlier_run_is_no_read_of_it() {
            FROM storyos.operation_requirements
           WHERE run_id = ANY($1::text[]::uuid[]) AND decision_position = 0
             AND requirement_role = 'primary'",
-        &[&&[&part, &named, &same][..]],
+        &[&&[&part, &named, &same, &only_part][..]],
     )
     .await;
-    assert_eq!(told, json!([[1], [1], null]));
-    let opens = |block: &str| (vec![opened(1)], vec![json!([chapter_a, head, block])]);
+    assert_eq!(told, json!([[1], [1], null, null]));
+    let opens =
+        |call, head: &str, block: &str| (vec![opened(call)], vec![json!([chapter_a, head, block])]);
     assert_eq!(
         [
             talk.outcome(&part).await,
             talk.outcome(&named).await,
             talk.outcome(&same).await,
+            talk.outcome(&own).await,
+            talk.outcome(&only_part).await,
         ],
         [
             (vec![refused(1, "changed_head", CHANGED)], vec![]),
-            opens(&a[1]),
-            opens(&a[2]),
+            opens(1, &head, &a[1]),
+            opens(1, &head, &a[2]),
+            opens(0, &new_head, &a[3]),
+            opens(1, &new_head, &a[0]),
         ]
     );
 }

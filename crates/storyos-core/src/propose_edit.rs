@@ -172,8 +172,8 @@ pub enum ProposeEditRefusal {
     /// The author changed or decided each open suggestion of the call after the model read it. The
     /// next RunStep reads the current text of each one that is still open (ADR 0085).
     StaleCandidate,
-    /// The text of a paragraph of the call changed after the Run got it (ADR 0173). The next RunStep
-    /// reads the head (ADR 0085).
+    /// The text of a paragraph of the call changed after the model read it, in the Run or in an earlier Run
+    /// whose response the Run continues (ADR 0173).
     ChangedBlock,
 }
 

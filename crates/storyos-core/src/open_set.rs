@@ -1,7 +1,7 @@
 //! The Blocks that a `propose_edit` call can change (ADR 0117): the target blocks of the request,
 //! and each Block of the last Chapter Revision that the Run got of each Chapter, with the text that
-//! the model read last, also in an earlier Run whose response the Run continues (ADR 0173). A Block with an open suggestion that the Run read is one of them: its
-//! change makes a new version of it.
+//! the model read last, also in an earlier Run whose response the Run continues (ADR 0173). A Block
+//! with an open suggestion that the Run read is one of them: its change makes a new version of it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
