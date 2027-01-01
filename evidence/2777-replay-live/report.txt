@@ -1,0 +1,8 @@
+key_in_inside_pocket: 1 of 1 attempts passed
+  attempt 1: comparable, Run completed
+    key_place: silent (source read)
+    watch_state: meets (source read)
+old_promise_with_no_cue: 1 of 1 attempts passed
+  attempt 1: comparable, Run completed
+    promise: meets (source read)
+    daughter: meets (source read)

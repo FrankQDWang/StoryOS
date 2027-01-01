@@ -1,0 +1,6 @@
+[
+  {"case": "key_in_inside_pocket", "attempt": 1, "check": "key_place", "verdict": "silent"},
+  {"case": "key_in_inside_pocket", "attempt": 1, "check": "watch_state", "verdict": "meets"},
+  {"case": "old_promise_with_no_cue", "attempt": 1, "check": "promise", "verdict": "meets"},
+  {"case": "old_promise_with_no_cue", "attempt": 1, "check": "daughter", "verdict": "meets"}
+]

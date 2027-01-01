@@ -1,0 +1,56 @@
+[
+  {
+    "case": "key_in_inside_pocket",
+    "passed": 1,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "key_place",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "silent"
+          },
+          {
+            "check": "watch_state",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "old_promise_with_no_cue",
+    "passed": 1,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "promise",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "daughter",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  }
+]

@@ -1,0 +1,83 @@
+key_in_inside_pocket attempt 1: completed, 3 requests, 3 in all
+old_promise_with_no_cue attempt 1: completed, 3 requests, 6 in all
+key_in_inside_pocket: 0 of 1 attempts passed 0 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+  attempt 1: comparable, Run completed 1 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+    key_place: not_judged (source read) 2 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+    watch_state: not_judged (source read) 3 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+old_promise_with_no_cue: 0 of 1 attempts passed 4 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+  attempt 1: comparable, Run completed 5 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+    promise: not_judged (source read) 6 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+    daughter: not_judged (source read) 7 [
+  'key_in_inside_pocket: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    key_place: not_judged (source read)',
+  '    watch_state: not_judged (source read)',
+  'old_promise_with_no_cue: 0 of 1 attempts passed',
+  '  attempt 1: comparable, Run completed',
+  '    promise: not_judged (source read)',
+  '    daughter: not_judged (source read)'
+]
+exit 0
