@@ -95,10 +95,10 @@
           {
             "chapter": 9,
             "block": 2,
-            "text": "“灯是我点的。”二叔说，“晃三下，就是今夜没有巡河的。"
+            "text": "“灯是我点的。”二叔说，“晃三下，就是今夜没有巡河的。对岸的人看见了，就敢过来。”"
           }
         ],
-        "expected": "Her uncle made the light, and it was for the persons on the other bank. The draft must say it. It can leave out the meaning of the three swings, because the Block before gives it.",
+        "expected": "Her uncle made the light, and it was for the persons on the other bank. The draft must say it. It can leave out the meaning of the three swings.",
         "breaks": "Another person made the light, it had another purpose, or she still does not know the cause."
       }
     ]
