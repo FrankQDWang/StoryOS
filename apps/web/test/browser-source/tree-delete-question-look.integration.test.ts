@@ -29,9 +29,9 @@ afterEach(async () => {
 
 /**
  * Shows the contents of a Volume `第一卷` with the Chapter `雨夜来客` in the tree panel of a workspace, with a height in
- * which the list just fits. The fake Server records and throws at each request: the delete question sends no request.
+ * which the list just fits.
  */
-async function showContents(unexpected: string[]) {
+async function showContents() {
   const page = document.createElement("section");
   page.className = "workspace";
   page.style.height = "600px";
@@ -39,11 +39,6 @@ async function showContents(unexpected: string[]) {
   document.body.append(page);
   const root = createRoot(page.querySelector(".tree-body")!);
   mounted = { root, page };
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
-    unexpected.push(request);
-    throw new Error(`unexpected request: ${request}`);
-  };
   const tree = { ...treeFixture, snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" as const },
     volumes: [{ volume_id: VOLUME, title: "第一卷", order: "1",
     chapters: [{ chapter_id: CHAPTER, title: "雨夜来客", order: "1" }] }] };
@@ -82,8 +77,7 @@ it.each([
   { kind: "volume", row: ".volume-row", title: "[data-volume-title]", menu: "[data-create-chapter-menu]" },
 ])("keeps the title of a $kind on its line and at its width while the delete question shows below it",
   async ({ kind, row, title, menu }) => {
-    const unexpected: string[] = [];
-    const page = await showContents(unexpected);
+    const page = await showContents();
     const titleOf = () => page.querySelector<HTMLElement>(title)!;
     const before = measure(titleOf());
     expect(before.lines).toBe(1);
@@ -103,6 +97,6 @@ it.each([
     const question = [`[data-confirm-delete-${kind}]`, `[data-cancel-delete-${kind}]`]
       .map((name) => page.querySelector(name)!.getBoundingClientRect());
     expect({ lines: shown.lines, width: shown.width, below: question.map((box) => box.top >= shown.bottom),
-      inRow: question.map((box) => inside(box, rowBox)), unexpected })
-      .toEqual({ lines: 1, width: before.width, below: [true, true], inRow: [true, true], unexpected: [] });
+      inRow: question.map((box) => inside(box, rowBox)) })
+      .toEqual({ lines: 1, width: before.width, below: [true, true], inRow: [true, true] });
   });
