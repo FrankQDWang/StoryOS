@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { CreateAgentRunInput } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { CHAPTER_B, openWorkspace, searchMatch, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, LOCATION, RUN, openWorkspace, searchMatch, seedRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, click, suggest } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT } from "./scenario.ts";
@@ -135,6 +135,34 @@ it("sends the end of a search match that the author opened", async () => {
   await page.opened("Chapter A");
   await frames(5);
   expect(await sends(page)).toEqual(at(SECOND, 9));
+});
+
+it("sends the end of the paragraph for the location of a change that the author opened", async () => {
+  const page = await start((server) => {
+    suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: SECOND }],
+      source: { kind: "agent_run_decision", run_id: RUN, decision_id: "018f0000-0000-7001-8000-000000000473" } });
+    seedRun(server, CHAPTER, [{ ...LOCATION, chapter_id: CHAPTER, manuscript_block_id: SECOND,
+      outcome: { ...LOCATION.outcome, operation_id: FIRST_PART.operation_id } }]);
+  });
+  await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
+  await click("[data-proposal-location]");
+  await frames(5);
+  expect(await sends(page)).toEqual(at(SECOND, TEXTS[1]!.length));
+});
+
+it("sends the change of an Author Undo from outside the text", async () => {
+  const page = await start((server) => {
+    suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: BLOCK }] });
+    server.undoEdits = true;
+  });
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [document.querySelector(".block-proposal-text"), page.saveState()]).toEqual([null, "saved"]);
+  (document.activeElement as HTMLElement).blur();
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => [paragraph(page, 0).textContent, page.saveState()]).toEqual([TEXTS[0], "saved"]);
+  await frames(5);
+  // The accepted text ends with the same full stop, so the change ends before it.
+  expect(await sends(page)).toEqual(at(BLOCK, TEXTS[0]!.length - 1));
 });
 
 it("sends the end of the paragraph for a caret in its candidate", async () => {
