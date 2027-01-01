@@ -1,6 +1,6 @@
 //! Each Kept Text and each Work Note of a Run after its work (ADR 0177, issue 2770), in the Run read
 //! and in the Conversation read, and the turn of that Run in the next request. Test prefixes `825` to
-//! `827`, `8e2` to `8e4`, `97e`, `97f`, `a6c` to `a6f`, and `d3b`.
+//! `827`, `857` to `859`, `8e2` to `8e4`, `97e`, `97f`, `a6c` to `a6f`, and `d3b`.
 
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
@@ -80,8 +80,10 @@ enum Came {
     Started,
     /// Its Decision and its calls are stored.
     Stored,
-    /// The route cut it.
+    /// The route cut it: the terminal response has the items.
     Cut,
+    /// The provider ended it with a failure: the terminal response has no item.
+    Failed,
 }
 
 fn read_chapter() -> NativeStreamItem {
@@ -129,14 +131,13 @@ async fn end_after(
         Came::Stored => {
             record(store, &claim, exchange, response(StreamItemState::Complete)).await;
         }
-        Came::Cut => {
-            record(
-                store,
-                &claim,
-                exchange,
-                response(StreamItemState::Incomplete),
-            )
-            .await;
+        Came::Cut | Came::Failed => {
+            let mut end = response(StreamItemState::Incomplete);
+            if let (Came::Failed, Observation::Terminal(response)) = (came, &mut end) {
+                response.state = StreamItemState::Failed;
+                response.items.clear();
+            }
+            record(store, &claim, exchange, end).await;
             assert!(store.next_tool_call(&claim).await.unwrap().is_none());
             store.next_dispatch_work(&claim, adapters).await.unwrap();
             return;
@@ -195,6 +196,12 @@ async fn a_text_that_the_end_of_the_run_cut_is_a_kept_text_and_goes_to_the_next_
             (vec![text()], Came::Cut),
             ("Completed", "kept_text", "not_received"),
         ),
+        (
+            "a failed response with no item",
+            (["857", "858"], 0x8578),
+            (vec![text()], Came::Failed),
+            ("Completed", "kept_text", "not_received"),
+        ),
     ];
     for (case, ([lead, next], suffix), (items, came), (status, kind, reason)) in cases {
         let (scope, chapter_id, run_id) = queued(&store, lead).await;
@@ -251,5 +258,36 @@ async fn the_text_of_a_run_that_waits_stays_before_a_later_steering_input() {
             json!(["Waiting", [["kept_text", TEXT]], []]),
             json!(["Waiting", [["kept_text", TEXT], ["input", "Go on."]], []]),
         ]
+    );
+}
+
+/// A Run from before 2027-01-01 has a Work Note at each call of one response (ADR 0172): each of them
+/// stays at its call.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_call_of_an_earlier_run_keeps_its_own_work_note() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _, run_id) = queued(&store, "859").await;
+    let calls = ["call_a", "call_b", "call_c"].map(|call_id| NativeStreamItem {
+        item_id: format!("fc_{call_id}"),
+        call_id: Some(call_id.to_owned()),
+        ..read_chapter()
+    });
+    let run = (&scope, run_id.as_str(), 0x8598);
+    end_after(&store, &admin, run, calls.into(), Came::Stored).await;
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET work_note = 'Note ' || call_position
+              WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+
+    let notes = ["Note 0", "Note 1", "Note 2"].map(|note| json!(["work_note", note]));
+    assert_eq!(
+        shown(&store, &scope, "859", &run_id).await,
+        json!(["Cancelled", notes, []])
     );
 }

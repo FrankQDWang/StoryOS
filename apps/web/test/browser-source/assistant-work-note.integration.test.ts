@@ -5,8 +5,8 @@ import { lastInput, sendMessage, sendSteering } from "./assistant-workspace.ts";
 import { frames } from "./frames.ts";
 
 // The text that the model writes beside its calls is the Work Note of the response (ADR 0172), and the text of the response
-// that ends the Run is the answer (ADR 0174), in the same line (ADR 0177). Each test gives the reads of the Run Watch in the order of the Server, and takes
-// one sample in each animation frame.
+// that ends the Run is the answer (ADR 0174), in the same line (ADR 0177). Each test gives the reads of the Run Watch
+// in the order of the Server, and takes one sample in each animation frame.
 useArrivalWorkspace();
 
 const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
@@ -126,8 +126,8 @@ const stored = (text: string) => ({ kind: "work_note", tool_call_id: CALL, text 
 const ended = (text: string) => ({ status: "completed", decision: { ...advisory, text }, run_preview: undefined,
   results: [{ kind: "answer", decision_id: DECISION, text }] });
 
-// Issue 2762, rows 1 and 2: the text beside `finish` becomes the answer at the end of the Run. Each frame has it one time,
-// and it does not start again.
+// Issue 2762, rows 1 and 2: the text beside `finish` becomes the answer at the end of the Run. Each frame has it one
+// time, and it does not start again.
 it("shows the text beside finish one time in each frame, also when it becomes the answer", async () => {
   const { workspace, give } = await sendMessage();
   give({ timeline: [EARLIER, step] });

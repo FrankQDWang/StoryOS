@@ -191,7 +191,10 @@ it.each([
     await expect.poll(groups).toEqual([{ line, live: false, open: "false", lines: null }]);
   });
 
-/** The parts of the work in their order, with no result: the line of each group, `「<text>」` for a Steering Input, and the live line. */
+/**
+ * The parts of the work in their order, with no result: the line of each group, `「<text>」` for a Steering Input, and
+ * the live line.
+ */
 const work = () => [...turn()?.querySelectorAll("[data-assistant-work] > :not(.assistant-result)") ?? []].map((part) =>
   part.matches("[data-steering-input]") ? `「${part.textContent}」` : part.matches(".assistant-steps")
     ? part.querySelector(":scope > button")!.textContent : part.textContent);
@@ -241,9 +244,9 @@ it.each(["cancelled", "refused"])("keeps a Steering Input that no RunStep read a
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
 });
 
-// The panel follows the end of a long text that answers an input with a Selection Reference. The bubble of the input is in
-// the turn before the reply, so the reply moves the view to the bubble. The labels of the input come then, and the view
-// stays.
+// The panel follows the end of a long text that answers an input with a Selection Reference. The bubble of the input is
+// in the turn before the reply, so the reply moves the view to the bubble. The labels of the input come then, and the
+// view stays.
 it("keeps the view at a Steering Input with a label whose bubble showed before the reply", async () => {
   const { workspace, give } = await sendMessage();
   give({ timeline: [chapter(0x71)] });

@@ -117,9 +117,8 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     await releaseSteered();
     await settleRun(server.baseUrl, setup, steered.runId);
     await page.locator(`[data-assistant-run-id="${steered.runId}"][data-assistant-dispatch="completed"]`).waitFor();
-    const steeredParts = await shownParts(CURRENT);
-    const bubble = steeredParts.indexOf("Keep it short.");
-    assert.ok(steeredParts.slice(0, bubble).some((text) => text.startsWith(GROWN)), steeredParts.join(" | "));
+    const steeredParts = ["?"];
+    await expect.poll(() => shownParts(CURRENT)).toEqual(steeredParts);
     await page.reload();
     await expect.poll(() => shownParts(CURRENT)).toEqual(steeredParts);
 

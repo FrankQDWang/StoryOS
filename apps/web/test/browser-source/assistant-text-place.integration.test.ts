@@ -36,6 +36,10 @@ const writes = (text: string) => ({ run_preview: { work_notes: [text] } });
 const ended = (text: string) => ({ status: "completed", run_preview: undefined,
   decision: { kind: "advisory", decision_id: ANSWERED, selected: true, text, continuation: { kind: "absent" } } });
 
+/** A steering input that a RunStep read. */
+const lastRead = { kind: "steering_input", steering_input: { steering_input_id: id(0x11f0c), input_position: "1",
+  author_message: GUIDANCE, input_snapshot_id: id(0x11f0d), model_attempt_id: id(0x11f0e) } };
+
 const turn = (run?: string) => document.querySelector(run === undefined ? "[data-assistant-current-run]"
   : `[data-assistant-history-run="${run}"]`);
 /** A part of the turn by its first characters, so a text that grows is one part. */
@@ -236,28 +240,59 @@ it.each([
   await laterParts(workspace, [...expected]);
 });
 
-it("shows 正在思考… below a text with no new character for 2 s, and not between two reads of a text that grows", async () => {
+// A later answer can have the words of an earlier text, and each of them shows.
+it.each([
+  ["a Work Note", [note(0x1, SAID), chapter(0x1)], [SAID, "fold:读了 1 章", SAID], ["fold:读了 1 章", SAID]],
+  ["the answer above a steering input", [kept(SAID), lastRead], [SAID, GUIDANCE, SAID], [SAID, GUIDANCE, SAID]],
+] as const)("keeps an answer with the words of %s from its first character to the end", async (_, timeline, growing, expected) => {
+  const { workspace, give } = await sendMessage({ runIds: [RUN, NEXT_RUN] });
+  const answers = () => [...turn()?.querySelectorAll(".text-blocks:not(li)") ?? []].filter((element) => element.textContent === SAID);
+  give({ timeline, ...writes(SAID) });
+  await expect.poll(() => [parts(), answers().length], { timeout: 5000 }).toEqual([growing, 2]);
+  const line = answers()[1];
+  give({ ...ended(SAID), timeline, results: [answer(SAID)] });
+
+  await expect.poll(() => parts()).toEqual(expected);
+  expect(answers().at(-1)).toBe(line);
+  await laterParts(workspace, [...expected]);
+});
+
+/** Moves the clock in steps of 100 ms, and gives the steps with the live line. */
+async function liveDuring(milliseconds: number) {
+  const seen: number[] = [];
+  for (let at = 100; at <= milliseconds; at += 100) {
+    await vi.advanceTimersByTimeAsync(100);
+    await frames(1);
+    if (turn()!.querySelector(".work-live") !== null) seen.push(at);
+  }
+  return seen;
+}
+
+it("shows 正在思考… below a text 2 s after its last character, also below a complete text, and below a step at once", async () => {
   const { give } = await sendMessage();
-  const live = () => turn()?.querySelector(".work-live") !== null;
   give(writes(FIRST.slice(0, 12)));
   await grown(FIRST, 0);
-  const seen: boolean[] = [];
-  let on = true;
-  const next = () => {
-    if (!on) return;
-    seen.push(live());
-    requestAnimationFrame(next);
-  };
-  next();
-  for (const end of [24, 36]) {
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    give(writes(FIRST.slice(0, end)));
-  }
-  await grown(FIRST, 30);
-  on = false;
-  await expect.poll(() => parts(), { timeout: 4000 }).toEqual([FIRST, "live"]);
-  give(writes(FIRST));
-  await expect.poll(live).toBe(false);
+  try {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const between = [];
+    for (const end of [24, 36]) {
+      give(writes(FIRST.slice(0, end)));
+      await grown(FIRST, end - 8);
+      between.push(...await liveDuring(1800));
+    }
+    give({ run_preview: undefined, timeline: [kept(FIRST)] });
+    await expect.poll(() => textOf(FIRST)?.textContent).toBe(FIRST);
+    await frames(5);
+    between.push(...await liveDuring(1800));
+    const quiet = await liveDuring(300);
+    const below = parts();
+    give({ timeline: [kept(FIRST), lastRead], ...writes(SECOND.slice(0, 12)) });
+    await expect.poll(() => turn()!.querySelector(".work-live")).toBeNull();
+    give({ run_preview: undefined, timeline: [kept(FIRST), lastRead, note(0x1, SECOND.slice(0, 12)), chapter(0x1)] });
+    await expect.poll(() => parts().at(-1)).toBe("live");
 
-  expect({ sampled: seen.length > 20, between: seen.includes(true) }).toEqual({ sampled: true, between: false });
+    expect({ between, quiet: quiet.length > 0, below }).toEqual({ between: [], quiet: true, below: [FIRST, "live"] });
+  } finally {
+    vi.useRealTimers();
+  }
 });

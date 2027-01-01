@@ -94,9 +94,10 @@ pub(crate) enum TurnsBefore<'a> {
 }
 
 /// The turn of each earlier Run on the path that ends at `before` (ADR 0137) that a later request
-/// sends, oldest first: the messages of the author, and the answer (`turn_answer_rows`), or the Kept
-/// Text of the active RunStep, if any, with the reason why there is no complete answer (ADR 0177). After a compaction of the Run is installed, the summary is in the place of the
-/// earlier turns, so there is none.
+/// sends, oldest first: the messages of the author, and the answer (`turn_answer_rows`), or the
+/// Kept Text of the active RunStep, if any, with the reason why there is no complete answer (ADR
+/// 0177). After a compaction of the Run is installed, the summary is in the place of the earlier
+/// turns, so there is none.
 pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -189,17 +190,17 @@ pub(crate) async fn read(
         let Some(status) = sent_status(&row).map_err(agent_run_parse_error)? else {
             continue;
         };
-        let text = match row.get::<_, Option<&str>>(/*idx*/ 8) {
-            None => row.get(/*idx*/ 6),
+        // Only the row of a cut answer has the calls of its response.
+        let (text, complete) = match row.get::<_, Option<&str>>(/*idx*/ 8) {
+            None => (row.get(/*idx*/ 6), true),
             Some(calls) => {
                 let cut = ResponseText::of_columns(row.get(/*idx*/ 6), row.get(/*idx*/ 7), calls)?;
                 match cut {
-                    Some(ResponseText::ForAuthor(text)) => text,
+                    Some(ResponseText::ForAuthor(text)) => (text, false),
                     Some(ResponseText::WorkNote(_)) | None => continue,
                 }
             }
         };
-        let complete = row.get::<_, Option<&str>>(/*idx*/ 8).is_none();
         let message = EarlierTurnMessage {
             source: EarlierTurnSource {
                 run_id: row.get(/*idx*/ 3),

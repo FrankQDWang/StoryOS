@@ -121,7 +121,8 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                          "continuation": {"kind": "absent"}, "authoritative": false,
                          "opened_proposal": {"kind": "present", "proposal_id": PROPOSAL}},
             "results": [
-                {"kind": "proposal", "decision_id": DECISION, "proposal_id": PROPOSAL, "locations": []},
+                {"kind": "proposal", "decision_id": DECISION, "tool_call_id": TOOL_CALL, "proposal_id": PROPOSAL,
+                 "locations": []},
                 {"kind": "answer", "decision_id": DECISION, "text": "Kept the voice."}
             ],
             "skill_uses": [

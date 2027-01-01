@@ -12,12 +12,11 @@ export type WorkStep =
   | { kind: "subrun"; key: string; subrun: SubrunEntryInspect };
 
 /**
- * The text of one response of the model. `place` is its place among the texts of the Run: a response gives one text, so
+ * The text of one response of the model. `key` has its place among the texts of the Run: a response gives one text, so
  * the text keeps its line and its pace from its first character to the end (ADR 0177). `form`: a Work Note, a text that
  * grows, a Kept Text, or the answer.
  */
-export type RunText = { kind: "text"; key: string; place: number; text: string;
-  form: "note" | "growing" | "kept" | "answer" };
+export type RunText = { kind: "text"; key: string; text: string; form: "note" | "growing" | "kept" | "answer" };
 
 /**
  * The steps of one group, and `items`, its steps with the Work Notes among them. `key` is the key of its first step.
@@ -132,7 +131,7 @@ export const newestWorkingStep = (run: ShownRun): WorkStep | undefined => newest
 type TimelinePart = WorkStep | RunText | { kind: "input"; input: AgentRunSteeringInspect };
 
 const textAt = (place: number, text: string, form: RunText["form"]): RunText =>
-  ({ kind: "text", key: `text:${place}`, place, text, form });
+  ({ kind: "text", key: `text:${place}`, text, form });
 
 /** Each kind of Tool Use that this client shows. */
 const TOOL_USE_KINDS: Record<ToolUseInspect["kind"], true> = {
@@ -147,9 +146,9 @@ type OldStoredRun = ShownRun & {
 };
 
 /**
- * The steps, the texts, and the Steering Inputs of the Run Timeline of `run`. A stored record from before the Run Timeline gives its
- * Tool Uses, then its Subruns, then its Steering Inputs at the end of the work, because it has no place for them, until
- * the read of the Run again (`readOldRuns`), also when that read fails (issue 2524).
+ * The steps, the texts, and the Steering Inputs of the Run Timeline of `run`. A stored record from before the Run
+ * Timeline gives its Tool Uses, then its Subruns, then its Steering Inputs at the end of the work, because it has no
+ * place for them, until the read of the Run again (`readOldRuns`), also when that read fails (issue 2524).
  */
 function timelineParts(run: ShownRun, skillName: (name: string) => string): TimelinePart[] {
   // A Skill load shows the name of the Skill for the author (issue 2524).
@@ -217,8 +216,9 @@ export function turnParts(run: ShownRun, skillName: (name: string) => string, as
   const shown = (step: WorkStep) => !folds || step.kind !== "tool_use" || (step.use.state === "done"
     && !(step.use.kind === "memory_read" && step.use.memory_entry_id !== undefined && used.has(step.use.memory_entry_id)));
   const timeline = timelineParts(run, skillName);
-  // The Run Preview is of a RunStep that did not read the inputs at the end of the Run Timeline.
-  const unread = timeline.findIndex((part) => part.kind === "input" && part.input.input_snapshot_id === undefined);
+  // The Run Preview is of a RunStep that did not read the inputs at the end of the Run Timeline. The Conversation read
+  // does not tell which RunStep read an input, and a settled Run has no Run Preview.
+  const unread = ended ? -1 : timeline.findIndex((part) => part.kind === "input" && part.input.input_snapshot_id === undefined);
   const read = unread === -1 ? timeline.length : unread;
   let texts = timeline.filter((part) => part.kind === "text").length;
   const preview = shownPreview(run);
@@ -227,8 +227,7 @@ export function turnParts(run: ShownRun, skillName: (name: string) => string, as
     ...folds || preview === undefined || preview.changes.length === 0 ? []
       : [{ kind: "change" as const, texts: preview.changes }],
   ];
-  const answers = answerTexts(run).filter((text) => !timeline.some((part) => part.kind === "text" && part.text === text))
-    .map((text) => textAt(texts++, text, "answer"));
+  const answers = answerTexts(run).map((text) => textAt(texts++, text, "answer"));
   const items = [...withCards(timeline.slice(0, read), cardsOf(run)), ...now, ...timeline.slice(read), ...answers];
 
   const parts: TurnPart[] = [];

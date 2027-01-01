@@ -19,8 +19,8 @@ const listeners = new Map<string, Set<() => void>>();
 const groups = new Map<string, string>();
 const growing = new Map<string, ReturnType<typeof setTimeout>>();
 const growthListeners = new Set<() => void>();
-/** A text that can have more characters grows until none came for this time. Two reads of it are nearer. */
-export const QUIET_MS = 2_000;
+/** A text grows until no new character came for this time, also a complete text. Two reads of a text are nearer. */
+const QUIET_MS = 2_000;
 let loop: number | undefined;
 let lastFrame = 0;
 
@@ -36,7 +36,7 @@ const same = (a: Paced, b: Paced) => a.released === b.released && a.batches === 
 
 const tellGrowth = () => { for (const listener of growthListeners) listener(); };
 
-/** The text of `key` has no more characters, or none came for `QUIET_MS`. */
+/** No new character of the text of `key` came for `QUIET_MS`, or the page does not show the text now. */
 function rest(key: string) {
   const timer = growing.get(key);
   if (timer === undefined) return;
@@ -59,8 +59,7 @@ function hasNew(before: Pacing | undefined, pacing: Pacing): boolean {
 }
 
 function put(key: string, pacing: Pacing) {
-  if (pacing.ended && pacing.released >= pacing.bound) rest(key);
-  else if (hasNew(pacings.get(key), pacing)) grow(key);
+  if (hasNew(pacings.get(key), pacing)) grow(key);
   const before = shownTexts.get(key);
   const shown = shownOf(pacing);
   pacings.set(key, pacing);

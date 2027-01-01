@@ -599,6 +599,24 @@ it("opens a Conversation of 3 Runs with one request, and shows each result", asy
   });
 });
 
+it("keeps a suggestion below the steering input that came before its call in an earlier turn", async () => {
+  const CALL = id("f95");
+  const suggestion: AgentRunResultInspect = { kind: "proposal", tool_call_id: CALL, decision_id: id("f96"), proposal_id: id("f97"),
+    locations: [] };
+  const panel = await openPanel({ requested: A,
+    runs: ["f11", "f12"].map((run) => ({ runId: id(run), conversationId: A, message: "Shorten it.", status: "completed", before: [suggestion] })),
+    runOverride: { timeline: [
+      { kind: "kept_text", model_attempt_id: id("f93"), text: "The first answer." },
+      { kind: "steering_input", steering_input: { steering_input_id: id("f94"), input_position: "1", author_message: "And the end?",
+        input_snapshot_id: id("f9a"), model_attempt_id: id("f9b") } },
+      { kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "change_proposal", state: "done" } }] } });
+  const parts = (turn: string) => [...panel.host.querySelectorAll(
+    `[${turn}] :is(.assistant-result, [data-steering-input], .assistant-steps > button)`)].map((part) => part.textContent);
+
+  const shown = ["The first answer.", "And the end?", "写了修改建议", "本次修改建议已生成，可以在正文中查看。", "Answer to Shorten it."];
+  await expect.poll(() => [parts("data-assistant-history-run"), parts("data-assistant-current-run")]).toEqual([shown, shown]);
+});
+
 it("opens an earlier Conversation when the browser storage is full, and only the reload record is lost", async () => {
   const panel = await openPanel({ runs: earlier, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")],
     truncated: true });

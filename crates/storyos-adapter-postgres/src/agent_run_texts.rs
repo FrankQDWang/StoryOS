@@ -1,6 +1,6 @@
 //! The texts of the responses of a Run of the author: each Work Note (ADR 0172) and each Kept Text
-//! (ADR 0177). A response with a stored call has its text at the first call, and another response
-//! has it only in its items.
+//! (ADR 0177). A response with a stored call has its text at a call, and another response has it
+//! only in its items.
 
 use serde_json::Value;
 use storyos_application::{
@@ -10,18 +10,22 @@ use storyos_core::{AgentRunKind, TextCall, ToolCallState};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
-/// The rows `(model_attempt_id, decision_position, tool_call_id, work_note, items, calls)` of the
-/// RunSteps of the Run `$run`, each of its successor attempt, else of its decision attempt.
-/// `tool_call_id` and `work_note` are of the first stored call, `calls` has the facts of a
-/// `TextCall` for each stored call, and `items` has the messages of a response with no stored call.
+/// The rows `(model_attempt_id, decision_position, call_position, tool_call_id, work_note, items,
+/// calls)` of the RunSteps of the Run `$run`, each of its successor attempt, else of its decision
+/// attempt: one row for each stored call with a text, which is the first call in each Run from
+/// ADR 0172 on, or one row for a response with no stored call. `calls` has the facts of a `TextCall`
+/// for each stored call. `items` has the messages of a response with no stored call: the ones that
+/// the response confirmed, and the ones that only its stream gave.
 macro_rules! response_text_rows {
     ($owner:literal, $project:literal, $run:literal) => {
         concat!(
-            "SELECT attempt.model_attempt_id, attempt.decision_position, first.tool_call_id,
-                    first.work_note,
-                    CASE WHEN first.tool_call_id IS NULL
-                         THEN jsonb_path_query_array(attempt.payload -> 'items',
-                                                     '$[*] ? (@.role == \"assistant\")') END AS items,
+            "SELECT attempt.model_attempt_id, attempt.decision_position, noted.call_position,
+                    noted.tool_call_id, noted.work_note,
+                    CASE WHEN noted.tool_call_id IS NULL THEN jsonb_build_array(
+                      jsonb_path_query_array(attempt.payload,
+                        '$.items[*] ? (@.role == \"assistant\")'),
+                      jsonb_path_query_array(attempt.payload,
+                        '$.unconfirmed_stream_items[*] ? (@.role == \"assistant\")')) END AS items,
                     (SELECT COALESCE(jsonb_agg(jsonb_build_array(
                                        call.function_name, call.state, call.refusal,
                                        call.arguments ? 'answer')), '[]'::jsonb)
@@ -30,10 +34,10 @@ macro_rules! response_text_rows {
                             (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id)
                     ) AS calls
                FROM storyos.model_attempts AS attempt
-               LEFT JOIN storyos.tool_calls AS first
-                 ON (first.owner_user_id, first.project_id, first.model_attempt_id,
-                     first.call_position) =
-                    (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id, 0)
+               LEFT JOIN storyos.tool_calls AS noted
+                 ON (noted.owner_user_id, noted.project_id, noted.model_attempt_id) =
+                    (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id)
+                AND noted.work_note IS NOT NULL
               WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
                     (",
             $owner,
@@ -49,7 +53,11 @@ macro_rules! response_text_rows {
                                    successor.attempt_role, successor.decision_position) =
                                   (attempt.owner_user_id, attempt.project_id, attempt.run_id,
                                    'successor', attempt.decision_position))))
-                AND (first.tool_call_id IS NULL OR first.work_note IS NOT NULL)"
+                AND (noted.tool_call_id IS NOT NULL OR NOT EXISTS (
+                       SELECT 1 FROM storyos.tool_calls AS call
+                        WHERE (call.owner_user_id, call.project_id, call.model_attempt_id) =
+                              (attempt.owner_user_id, attempt.project_id,
+                               attempt.model_attempt_id)))"
         )
     };
 }
@@ -73,11 +81,14 @@ impl ResponseText {
         let text = match items {
             None => work_note,
             Some(items) => {
-                let items: Value = serde_json::from_str(items).map_err(agent_run_parse_error)?;
-                storyos_core::stored_work_note(
-                    AgentRunKind::Author,
-                    &crate::agent_run_preview::preview_items(Some(&items)),
-                )
+                let sources: [Value; 2] =
+                    serde_json::from_str(items).map_err(agent_run_parse_error)?;
+                sources.iter().find_map(|items| {
+                    storyos_core::stored_work_note(
+                        AgentRunKind::Author,
+                        &crate::agent_run_preview::preview_items(Some(items)),
+                    )
+                })
             }
         };
         let Some(text) = text else {
@@ -122,15 +133,15 @@ pub(crate) async fn load(
         .query(
             concat!(
                 "SELECT response.model_attempt_id::text, response.decision_position::text,
-                        response.tool_call_id::text, response.work_note, response.items::text,
-                        response.calls::text
+                        response.call_position::text, response.tool_call_id::text,
+                        response.work_note, response.items::text, response.calls::text
                    FROM (",
                 response_text_rows!("$1::text::uuid", "$2::text::uuid", "$3::text::uuid"),
                 "
-                     AND (first.tool_call_id IS NOT NULL
+                     AND (noted.tool_call_id IS NOT NULL
                           OR attempt.decision_position IS DISTINCT FROM $4::text::numeric)
                    ) AS response
-                  ORDER BY response.decision_position"
+                  ORDER BY response.decision_position, response.call_position"
             ),
             &[
                 &scope.owner_user_id.as_ref(),
@@ -146,18 +157,21 @@ pub(crate) async fn load(
         let decision_position =
             (row.get::<_, &str>(/*idx*/ 1).parse()).map_err(agent_run_parse_error)?;
         let text =
-            ResponseText::of_columns(row.get(/*idx*/ 3), row.get(/*idx*/ 4), row.get(/*idx*/ 5))?;
-        match (text, row.get(/*idx*/ 2)) {
+            ResponseText::of_columns(row.get(/*idx*/ 4), row.get(/*idx*/ 5), row.get(/*idx*/ 6))?;
+        let call = row
+            .get::<_, Option<&str>>(/*idx*/ 2)
+            .zip(row.get(/*idx*/ 3));
+        match (text, call) {
             (Some(ResponseText::ForAuthor(text)), _) => texts.kept.push(PlacedKeptText {
                 decision_position,
                 model_attempt_id: row.get(/*idx*/ 0),
                 text,
             }),
-            (Some(ResponseText::WorkNote(text)), Some(tool_call_id)) => {
+            (Some(ResponseText::WorkNote(text)), Some((call_position, tool_call_id))) => {
                 texts.notes.push(PlacedWorkNote {
                     place: CallPlace {
                         decision_position,
-                        call_position: 0,
+                        call_position: call_position.parse().map_err(agent_run_parse_error)?,
                     },
                     tool_call_id,
                     text,

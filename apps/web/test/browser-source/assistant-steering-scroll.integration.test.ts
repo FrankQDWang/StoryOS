@@ -48,9 +48,9 @@ afterEach(async () => {
 
 /**
  * Opens the panel on a claimed Run after two earlier exchanges. With `text`, the
- * RunStep that reads the steering input writes that text. The fake serves only the exact routes of `ROUTES` and records each
- * other request. When the steering input arrives, the Server keeps it, so each later Run read and event gives it. The
- * steering reply waits for `releaseSteer`.
+ * RunStep that reads the steering input writes that text. The fake serves only the exact routes of `ROUTES` and records
+ * each other request. When the steering input arrives, the Server keeps it, so each later Run read and event gives it.
+ * The steering reply waits for `releaseSteer`.
  */
 async function openPanel(text: string | undefined) {
   seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER, correlationId: id("fb2"),

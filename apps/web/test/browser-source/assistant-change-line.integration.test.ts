@@ -70,7 +70,10 @@ const texts = () => {
   return list === null || !list.checkVisibility() ? null
     : [...list.querySelectorAll("[data-run-preview-change]")].map((text) => text.textContent);
 };
-/** Each part of the work in order, with no suggestion and no answer: a Work Note, a bubble, `正在思考…`, or the line of a group and its open list. */
+/**
+ * Each part of the work in order, with no suggestion and no answer: a Work Note, a bubble, `正在思考…`, or the line of a
+ * group and its open list.
+ */
 const work = () => [...document.querySelector(
   "[data-assistant-current-run] [data-assistant-work]")?.children ?? []].flatMap((part) => {
   if (part.matches(".assistant-result, .proposal-locations, .assistant-research-artifact")) return [];

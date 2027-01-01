@@ -17,19 +17,15 @@ import "./assistant-answer.css";
  * quotes, unordered and ordered lists, bold, italic, inline code, links to `http` and `https` addresses, and tables
  * (GFM). A CommonMark parser reads the text. The CJK extension lets bold and italic end at Chinese punctuation, as in
  * `**注意：**内容`. This makes React elements only, so HTML in an answer shows as text. Each other node (a code block,
- * an image, HTML, a link to another address) shows as its text. `current` marks the result of the current turn.
- * With `pace`, the text grows at the pace of its key until `pace.ended`.
+ * an image, HTML, a link to another address) shows as its text.
  */
-export function AnswerText({ text, className, current = false, pace }: { text: string; className: string;
-  current?: boolean; pace?: AnswerPace | undefined }) {
-  const { blocks, busy } = useTextBlocks(text, pace);
-  return <div className={`${className} assistant-answer text-blocks`} data-assistant-result={current ? "" : undefined}
-    data-answer-part="" aria-busy={busy ? true : undefined}>{blocks}</div>;
+export function AnswerText({ text, className }: { text: string; className: string }) {
+  return <div className={`${className} assistant-answer text-blocks`} data-answer-part="">{useTextBlocks(text, undefined).blocks}</div>;
 }
 
 /**
  * The blocks of a text of the model in the Markdown of `AnswerText`, for an element with the class `text-blocks`, and
- * `busy` while characters wait. A Work Note has them too.
+ * `busy` while characters wait. With `pace`, the text grows at the pace of its key until `pace.ended`.
  */
 export function useTextBlocks(text: string, pace: AnswerPace | undefined): { blocks: ReactNode[]; busy: boolean } {
   // A CR line end is a line feed, so that no CR shows as a space in the text.
@@ -43,7 +39,7 @@ export function useTextBlocks(text: string, pace: AnswerPace | undefined): { blo
   return { blocks, busy: shown.busy };
 }
 
-/** The pace of one answer text or Work Note: its key, the group of its key, and whether more text comes. */
+/** The pace of one text of a Run: its key, the group of its key, and whether more text comes. */
 export type AnswerPace = { readonly key: string; readonly group: string; readonly ended: boolean };
 
 /** The shown part of the plain `text`, with each release that fades in its own element. */

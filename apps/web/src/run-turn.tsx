@@ -151,9 +151,9 @@ function NoteLine({ text }: { text: string }) {
 }
 
 /**
- * A text of the Run. From its first character to the end of the turn it is one element, which keeps its pace, so it does
- * not move when it becomes a Kept Text or the answer (ADR 0177). `halted`: 停止 of the author came and the Run has no
- * other end, so the text keeps the characters that show.
+ * A text of the Run. From its first character to the end of the turn it is one element, which keeps its pace, so it
+ * does not move when it becomes a Kept Text or the answer (ADR 0177). `halted`: 停止 of the author came and the Run has
+ * no other end, so the text keeps the characters that show.
  */
 function TextPart({ part, pace, halted, current }: { part: RunText; pace: AnswerPace | undefined;
   halted: "stops" | "stopped" | undefined; current: boolean }) {
@@ -260,9 +260,9 @@ function Group({ group, label, live, startedAt, open, steps, onToggle, onSubrun 
 }
 
 /**
- * The turn of a Run below the message of the author (ADR 0177; the UI standards give the form): its work, its cards, and
- * its texts as one list (`turnParts`), then the sentence of a Run with no result, and the memory line. A fold changes only
- * the `hidden` attribute of its list, so the panel does not take it as new content.
+ * The turn of a Run below the message of the author (ADR 0177; the UI standards give the form): its work, its cards,
+ * and its texts as one list (`turnParts`), then the sentence of a Run with no result, and the memory line. A fold
+ * changes only the `hidden` attribute of its list, so the panel does not take it as new content.
  */
 export function RunTurn({ run, processing = false, stopping = false, history = false, sentence, answers, input, catalog,
   ...cards }: CardContext & {
@@ -338,7 +338,8 @@ export function RunTurn({ run, processing = false, stopping = false, history = f
   const timed = processingLine || writes ? undefined : groups.filter((group) => live(group) !== undefined).at(-1);
   const last = groups.at(-1);
   const halted = stopping ? "stops" : run.status === "cancelled" ? "stopped" : undefined;
-  // The Skills are after the first result. The calls with an unknown outcome are there too, or with the Research Artifact.
+  // The Skills are after the first result. The calls with an unknown outcome are there too, or with the Research
+  // Artifact.
   const results = parts.filter((part) => part.kind === "card" || (part.kind === "text" && part.form === "answer"));
   const unknownAt = results.find((part) => part.kind === "card" && part.result.kind === "research_artifact") ?? results[0];
   const linesOf = (part: TurnPart) => <>

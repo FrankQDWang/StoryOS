@@ -6,6 +6,7 @@ import type {
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
+import { textIsNewest } from "./assistant-run-preview.ts";
 import { expectPacedText, pacedTextMoves, useTextGrows } from "./paced-text.ts";
 import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
@@ -525,8 +526,8 @@ export function WritingAssistantPanel({
   const noConnection = noAnswer || (held && !savesSlowly && stopsLong);
   // While a message waits for that end, only the line of the message shows.
   const stopLine = stopping && shownSend === undefined && shownOpening === undefined;
-  // While a text of the Run grows, `正在思考…` does not show, also between two reads of it.
-  const textGrows = useTextGrows(currentRun?.run_id);
+  // While the newest text of the Run grows, `正在思考…` does not show below it. Below a step or a card it shows at once.
+  const textGrows = useTextGrows(currentRun?.run_id) && currentRun !== undefined && textIsNewest(currentRun);
   // The Run that works in the panel. After its end it stays here until the author is at the end or another Run shows, so
   // that 回到底部 tells of its result. A Run that the author stopped does not stay.
   const [unseenRun, setUnseenRun] = useState<string>();

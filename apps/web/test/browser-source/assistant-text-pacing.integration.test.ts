@@ -461,8 +461,9 @@ function eachFrame<T>(sample: () => T) {
 }
 const answers = () => [...document.querySelectorAll("[data-assistant-current-run] [data-assistant-work] > .text-blocks")];
 
-// Issue 2524, finding 1 (rows A1 to A3): the Run Preview has the text answer also when its Decision is stored and the Run
-// is still `claimed`; then the Run settles. At each frame one copy of the answer shows, the shown text does not start again, and no part goes at the end.
+// Issue 2524, finding 1 (rows A1 to A3): the Run Preview has the text answer also when its Decision is stored and the
+// Run is still `claimed`; then the Run settles. At each frame one copy of the answer shows, the shown text does not
+// start again, and no part goes at the end.
 it("shows a text answer one time between the stored Decision and the settlement, and goes on from its place",
   async () => {
     const { workspace, give } = await sendMessage();
@@ -724,8 +725,8 @@ it("keeps the change texts that grow in each frame between two slow reads", asyn
     .toEqual({ frames: true, gone: false, shorter: false, end: 32 });
 });
 
-// Issue 2770, and issue 2524, row S1: a Steering Input comes after a text answer, and the next request of the Run writes a
-// new answer. The earlier answer stays above the input, and the new text shows from its first character.
+// Issue 2770, and issue 2524, row S1: a Steering Input comes after a text answer, and the next request of the Run
+// writes a new answer. The earlier answer stays above the input, and the new text shows from its first character.
 it("keeps the earlier answer after a Steering Input, and starts the new one at its first character", async () => {
   const { workspace, give } = await sendMessage();
   const first = "第一段的节奏可以放慢。";

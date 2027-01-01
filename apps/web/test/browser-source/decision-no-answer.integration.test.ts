@@ -34,8 +34,8 @@ const start = (control: Control, prepare?: Parameters<typeof open>[1]) =>
 const SHORT = new Map([[DECISION_SEND_LIMIT_MS, 400], [DECISION_RETRY_LIMIT_MS, 900], [SLOW_SAVE_MS, 200]]);
 const AFTER_LIMITS = { timeout: 7_000 };
 /**
- * Makes the limits short. `started` has the limits of the requests that the page starts from now on, and `open` the ones of
- * the requests that did not end.
+ * Makes the limits short. `started` has the limits of the requests that the page starts from now on, and `open` the
+ * ones of the requests that did not end.
  */
 function shortLimits() {
   const started: number[] = [];
@@ -92,7 +92,8 @@ it.each(CONTROLS)("gives the candidate of %s back after the limits when the Serv
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
     await expect.poll(() => keys.length).toBe(1);
-    // The result shows at the press. A decision that is open at the end of the test starts its next request in the next test.
+    // The result shows at the press. A decision that is open at the end of the test starts its next request in the next
+    // test.
     await expect.poll(() => openRequests.size).toBe(0);
   });
 
