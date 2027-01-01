@@ -1,0 +1,16 @@
+[
+  {
+    "tool_call_id": "01a2d0f5-37b7-7d50-927b-b134d6faad16",
+    "run_id": "01a2d0f5-10bc-7261-9aaa-4861e8b51566",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "refused",
+    "refusal": "finish_with_no_text",
+    "arguments": {
+      "used_memory": []
+    },
+    "work_note": null,
+    "result_text": "This finish call does not count, because your response had no text, so the author did not get an answer. Write the complete final answer as text, and call finish in the same response."
+  }
+]
