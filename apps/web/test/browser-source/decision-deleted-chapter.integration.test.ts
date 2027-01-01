@@ -5,13 +5,14 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C } from "./chapter-arrival-harness.ts
 import { ONE, RECOVERY, ROUTES, cards, click, lostAnswer, open, reroute, sends, useDecisionPage, type Control }
   from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2606: the Server applies no decision in a Chapter that another tab deleted, and the page opens the Project again.
 useDecisionPage();
 
 const CONTROLS: Control[] = ["accept", "reject", "withdraw"];
 const page = () => ({ title: document.querySelector("[data-manuscript-editor]")?.textContent, cards: cards().length,
-  chapters: [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent),
+  chapters: [...document.querySelectorAll("[data-chapter-title]")].map((item) => withoutNumber(item.textContent)),
   empty: document.querySelector(".no-chapter-line") !== null, attention: document.body.textContent!.includes("需要处理") });
 
 it.each(CONTROLS.flatMap((control) => [[control, "the only Chapter"], [control, "one of three"]] as const))(

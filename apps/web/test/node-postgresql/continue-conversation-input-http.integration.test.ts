@@ -257,8 +257,8 @@ test("createAgentRun admits a Working Target at the item limit and blocks one ab
   assert.equal(admitted.context.sufficiency.kind, "complete");
   assert.deepEqual(
     admitted.context.selected.map((item) => [item.source_class, item.token_count]),
-    // The Chapter list line of the Chapter gives its length, so the item has 53 counted tokens (ADR 0095).
-    [["author_instruction", "23"], ["working_target", "32000"], ["chapter_list", "53"]],
+    // The Chapter list line of the Chapter gives its length, so the item has 57 counted tokens (ADR 0095).
+    [["author_instruction", "23"], ["working_target", "32000"], ["chapter_list", "57"]],
   );
 });
 

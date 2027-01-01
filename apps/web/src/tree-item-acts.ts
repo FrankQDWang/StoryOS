@@ -67,7 +67,7 @@ export function sendItemAct({ changes, memory, onUpdated }: TreeItemActs, act: I
   const slot = `${kindOfAct} ${target}`;
   const failure = memory.failures.get(target);
   // An Enter with the same title sends the same request again, so the page gets the Author Action of a lost answer.
-  const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
+  const lost = act.kind === "rename" && failure?.title?.trim() === typed?.title?.trim() ? failure?.lost : undefined;
   // A move keeps a title that waits in its field after a failed rename.
   const waits = (now: ItemFailure | undefined) => kindOfAct === "move" && now?.title !== undefined ? now : undefined;
   memory.fail(target, (now) => waits(now) && { ...now!, move: undefined });

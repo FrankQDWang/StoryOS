@@ -220,6 +220,7 @@ fn the_host_refuses_a_call_with_no_configuration_or_no_vector_store() {
 fn the_result_joins_the_vector_list_or_says_that_the_search_by_meaning_was_not_available() {
     let chapter = ChapterPassages {
         chapter_id: "chapter-1".to_owned(),
+        address: 1,
         title: "渡口".to_owned(),
         revision_id: "revision-1".to_owned(),
         passages: (["风很大。", "林雪在渡口等船。"].iter().enumerate())

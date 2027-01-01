@@ -40,6 +40,7 @@ import {
   createAppliedActivityEvent, createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
   requireDigestValue, trackDatabase, saveDigest,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The Arriving Chapter of a selection in the contents (ADR 0168).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
@@ -1425,7 +1426,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       status: (error as { status?: number } | undefined)?.status, stack: (error as Error | undefined)?.stack };
   }).toBe(editable);
   const editor = () => manuscriptEditor(root, window);
-  const shown = () => ({ title: root.querySelector(".editor-panel h2")?.textContent, body: manuscriptBody(editor()),
+  const shown = () => ({ title: withoutNumber(root.querySelector(".editor-panel h2")?.textContent), body: manuscriptBody(editor()),
     editable: manuscriptIsEditable(editor()), alert: root.querySelector('.editor-panel [role="alert"]')?.textContent });
   /**
    * The screen when no arrival is in progress. An Arriving Chapter can be editable, so during an arrival the result has

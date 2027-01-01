@@ -1,5 +1,6 @@
 import type { ProjectOpenState, ReplaceAllMatchesResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
+import { chapterTitles } from "./chapter-number.ts";
 import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
@@ -171,12 +172,12 @@ export interface QueueState {
   entries: readonly Entry[];
   /** True from a press until the last entry and the steps of the view around it ended. An Author Undo alone does not count. */
   runs: boolean;
-  /** The last delete of the author, until their next command of the tree or their open of another Chapter. */
-  lastDelete?: Place | undefined;
+  /** The last delete of the author with the title at its press, until their next command of the tree or their open of another Chapter. */
+  lastDelete?: { readonly place: Place; readonly title: string } | undefined;
 }
-/** The title of a Chapter in the tree that the page shows, or undefined when that tree does not have it. */
+/** The shown title of a Chapter in the tree that the page shows, or undefined when that tree does not have it. */
 export const shownTitle = ({ confirmed, entries }: Pick<QueueState, "confirmed" | "entries">, chapterId: string): string | undefined =>
-  confirmed && shownWith(confirmed, entries).volumes.flatMap(({ chapters }) => chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
+  confirmed && chapterTitles(shownWith(confirmed, entries)).get(chapterId)?.shown;
 
 /** What the view that shows the page gives to the queue. The queue asks for it at the time of use, and not at the press. */
 export interface QueueView {
@@ -476,7 +477,10 @@ export function createAuthorQueue({ press = () => undefined, session = () => "",
       // A command that ⌘Z took back is not under this act.
       const needed = lost !== undefined ? [] : entries.filter((entry) => isCommand(entry) && needs(act, entry.act)
         && !undosOf(entries).some(({ of }) => of === entry.key)).map((entry) => entry.key);
-      if (changesTree(act)) state = { ...state, lastDelete: act.kind === "delete" ? { item: act.item, target: act.target } : undefined };
+      if (changesTree(act)) {
+        const title = act.kind !== "delete" ? undefined : act.item === "volume" ? titleOf(shown, act) : chapterTitles(shown).get(act.target)?.shown;
+        state = { ...state, lastDelete: act.kind === "delete" && title !== undefined ? { place: { item: act.item, target: act.target }, title } : undefined };
+      }
       enter({ act, key, place: nextPlace(), needs: needed, request: lost?.request, text: press(), back: kind.undone(shown, act) });
       return true;
     },

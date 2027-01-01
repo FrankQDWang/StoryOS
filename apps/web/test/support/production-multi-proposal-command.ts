@@ -57,7 +57,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       await row.locator('button[data-chapter-id]').click();
       const editor = page.locator('[data-manuscript-editor][contenteditable="true"]');
       await editor.waitFor();
-      await expect(page.locator('.editor-panel h2')).toHaveText(title);
+      await expect(page.locator('.editor-panel h2')).toHaveText(`第${chapters.length}章 ${title}`);
       await editor.click();
       for (const [index, text] of lines.entries()) {
         if (index) await page.keyboard.press('Enter');
@@ -135,7 +135,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       page.locator(`nav[aria-label="稿件目录"] button[data-chapter-id="${chapterId}"]`).click();
     const proposalRoute = (url: URL) => url.pathname.endsWith(`/proposals/${proposalId}`);
     await openChapter(chapters[1]!);
-    await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
+    await expect(page.locator('.editor-panel h2')).toHaveText('第2章 Chapter B');
     // The Chapter of the change opens in each case, and a sentence tells that the change is not there or did not come.
     for (const fault of ['decided', 'deleted', 'wrong_scope']) {
       phase = fault;
@@ -154,11 +154,11 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       await page.locator(`[data-proposal-location="${firstOutcome.operation_id}"]`).click();
       await expect(page.locator(fault === 'decided' ? '.editor-panel [role="alert"]' : `[data-proposal-unavailable="${proposalId}"]`)).toBeVisible();
       await expect.poll(() => observedFault).toBe(true);
-      await expect(page.locator('.editor-panel h2')).toHaveText('Chapter A');
+      await expect(page.locator('.editor-panel h2')).toHaveText('第1章 Chapter A');
       await expect(page.locator('[data-manuscript-editor]')).toHaveAttribute('contenteditable', 'true');
       await page.unroute(proposalRoute);
       await openChapter(chapters[1]!);
-      await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
+      await expect(page.locator('.editor-panel h2')).toHaveText('第2章 Chapter B');
       await expect(page.locator('.editor-panel [role="alert"]')).toHaveCount(0);
     }
     let releaseHeld!: () => void;
@@ -184,7 +184,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     releaseHeld();
     assert.ok((await switchedToB).ok());
     await page.unroute(currentRoute);
-    await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
+    await expect(page.locator('.editor-panel h2')).toHaveText('第2章 Chapter B');
     await expect(page.locator(`[data-proposal-operation-id="${locations[2]!.outcome.operation_id}"]`)).toHaveAttribute('data-proposal-focused', 'true');
     phase = "candidate-edit";
     const before = (await getProposal({ ...options, proposalId })).proposal;
@@ -434,9 +434,9 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       .find(operation => operation.operation_id === thirdOutcome.operation_id)?.resolution).toBe('rejected');
     phase = "return";
     await openChapter(chapters[0]!);
-    await expect(page.locator('.editor-panel h2')).toHaveText('Chapter A');
+    await expect(page.locator('.editor-panel h2')).toHaveText('第1章 Chapter A');
     await openChapter(chapters[1]!);
-    await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
+    await expect(page.locator('.editor-panel h2')).toHaveText('第2章 Chapter B');
     await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
     phase = "whole-request";
     const wholeRun = await completeRun(requestMessage);

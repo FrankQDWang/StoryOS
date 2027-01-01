@@ -72,6 +72,12 @@ const lines = (section: Element | null = turn()) => groups(section).map((group) 
 const processing = () => turn()?.querySelector("p[data-assistant-run-status]")?.textContent ?? null;
 const click = (index: number) => turn()!.querySelectorAll<HTMLElement>(".assistant-steps > button")[index]!.click();
 
+it("says 正在读一章 for a Chapter with no number", async () => {
+  const { give } = await sendMessage([RUN]);
+  give({ timeline: [use(0x1, { kind: "chapter_read", state: "working" })] });
+  await expect.poll(lines).toEqual(["正在读一章…"]);
+});
+
 // One turn through its events, a reload, and the next turn. The steps of two RunSteps with a Steering Input that the
 // second one read are two groups. A group with a step that works is the live line, `正在思考…` shows when no step
 // works, a click opens a group during the work, and after the end the last line has the time of the work. The turn

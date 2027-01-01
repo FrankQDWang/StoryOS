@@ -84,7 +84,7 @@ pub(crate) async fn open_set(
     })
 }
 
-/// The numbers of the Chapters whose text the results `shown` of the Run show and that is not the
+/// The addresses of the Chapters whose text the results `shown` of the Run show and that is not the
 /// text now (`storyos_core::changed_chapters`). The open Chapter and each Chapter of the Working text
 /// of `record` are not in it. An unchanged manuscript costs no read.
 pub(crate) async fn changed_chapters(
@@ -93,12 +93,12 @@ pub(crate) async fn changed_chapters(
     working: &WorkingChapters,
     record: &CurrentPassageAssemblyRecord,
     shown: &[ShownChapter],
-) -> Result<Vec<usize>, CreateAgentRunError> {
+) -> Result<Vec<i64>, CreateAgentRunError> {
     let sent = storyos_core::request_chapters(record);
     let open = record.operation_requirement.chapter_id.as_ref();
-    let heads: Vec<NumberedHead> = (working.chapters.iter().enumerate())
-        .map(|(index, chapter)| NumberedHead {
-            number: index + 1,
+    let heads: Vec<NumberedHead> = (working.chapters.iter())
+        .map(|chapter| NumberedHead {
+            address: chapter.entry.address,
             chapter_id: chapter.entry.chapter_id.clone(),
             revision_id: chapter.head_revision_id.clone(),
         })

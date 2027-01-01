@@ -21,12 +21,15 @@ pub(crate) fn resolve(
         }
         let chapter = match &reference.chapter {
             HumanChapterReference::Title(title) => {
-                let mut titled =
-                    (working.chapters.iter()).filter(|chapter| chapter.entry.title == *title);
+                let mut titled = (working.chapters.iter()).filter(|chapter| {
+                    let shown = &chapter.entry.title;
+                    shown == title || storyos_core::chapter_name(shown) == title
+                });
                 titled.next().filter(|_| titled.next().is_none())?
             }
             HumanChapterReference::Ordinal(ordinal) => {
-                working.chapters.get(ordinal.checked_sub(1)?)?
+                let address = i64::try_from(*ordinal).ok()?;
+                (working.chapters.iter()).find(|chapter| chapter.entry.address == address)?
             }
             HumanChapterReference::Current => working.chapter(current_chapter_id)?,
         };

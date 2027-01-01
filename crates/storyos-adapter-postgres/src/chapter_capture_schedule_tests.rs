@@ -380,7 +380,7 @@ async fn the_input_is_the_title_the_number_and_the_text_with_its_excerpt() {
         f.move_starts_back().await;
         inputs.push(input_of(&f.admin, &started.run_id, chapter_id).await);
     }
-    let expected = |mode: &str, title: &str, number: usize, blocks: &[&str]| {
+    let expected = |mode: &str, title: &str, number: i64, blocks: &[&str]| {
         let blocks: Vec<String> = blocks.iter().map(|block| (*block).to_owned()).collect();
         let limit = storyos_core::CONTEXT_ITEM_TOKEN_LIMIT;
         let text = storyos_core::chapter_capture_input(title, number, &blocks, limit).text;
@@ -390,8 +390,8 @@ async fn the_input_is_the_title_the_number_and_the_text_with_its_excerpt() {
     assert_eq!(
         inputs,
         [
-            expected("exact_required", "Chapter A", 1, &sentences),
-            expected("deterministic_excerpt", "Fog", 2, &long)
+            expected("exact_required", "第1章 Chapter A", 1, &sentences),
+            expected("deterministic_excerpt", "第2章 Fog", 2, &long)
         ]
     );
 }

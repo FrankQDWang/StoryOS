@@ -14,6 +14,7 @@ const BOAT: &str = "河里有一条小舟。";
 fn chapter(chapter_id: &str, blocks: &[(&str, &str)]) -> ReadableChapter {
     ReadableChapter {
         chapter_id: chapter_id.to_owned(),
+        address: 1,
         title: String::new(),
         revision_id: String::new(),
         blocks: (blocks.iter())

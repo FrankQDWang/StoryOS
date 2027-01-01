@@ -24,6 +24,7 @@ fn results() -> Results {
     };
     let chapter = ReadableChapter {
         chapter_id: "chapter-1".to_owned(),
+        address: 1,
         title: "渡口".to_owned(),
         revision_id: "revision-1".to_owned(),
         blocks: vec![block(1, "林舟在渡口。林舟不上船。"), block(2, "林舟走了。")],
@@ -31,6 +32,7 @@ fn results() -> Results {
     let chapters = std::slice::from_ref(&chapter);
     let passages = ChapterPassages {
         chapter_id: "chapter-1".to_owned(),
+        address: 1,
         title: "渡口".to_owned(),
         revision_id: "revision-1".to_owned(),
         passages: vec![LocatedPassage {
@@ -162,6 +164,26 @@ fn each_tool(results: &Results) -> Vec<Call> {
     calls
 }
 
+/// The address below 0 of a Chapter is only for the model.
+#[test]
+fn a_read_of_a_chapter_with_no_number_has_no_number() {
+    let call = |chapter: i64| {
+        let arguments = json!({"chapter": chapter, "first_block": null, "last_block": null});
+        let revision = READ_CHAPTER_TOOL_SPEC.revision;
+        (revision, ToolCallState::Dispatched, arguments, None)
+    };
+    let working = |number| ToolUse::ChapterRead {
+        state: ToolUseState::Working,
+        number,
+        read: None,
+    };
+
+    assert_eq!(
+        uses(&[call(2), call(-1)]),
+        [working(Some(2)), working(None)]
+    );
+}
+
 /// A dispatched call is working and has only the facts of its arguments. A settled call is done
 /// and has the facts of its result too. Each call is one Tool Use in call order, also a second
 /// read of the same Chapter. No Tool Use has a Chapter text, a passage text, or a Memory text.
@@ -184,12 +206,12 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
             vec![
                 ToolUse::ChapterRead {
                     state: working,
-                    number: 1,
+                    number: Some(1),
                     read: None
                 },
                 ToolUse::ChapterRead {
                     state: done,
-                    number: 1,
+                    number: Some(1),
                     read: read.clone()
                 },
                 ToolUse::KeywordSearch {
@@ -264,7 +286,7 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
                 ToolUse::ResearchResult { state: done },
                 ToolUse::ChapterRead {
                     state: done,
-                    number: 1,
+                    number: Some(1),
                     read
                 },
             ],

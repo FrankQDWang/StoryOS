@@ -4,6 +4,7 @@ import { ONE, click, open, useDecisionPage } from "./decision-page.ts";
 import { startTreeRead } from "../../src/manuscript-tree-read.ts";
 import { startProjectReads } from "../../src/project-reads.ts";
 import { CHAPTER } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // A tree read of an earlier open never takes the place of a later open, and each open gets its tree revision (#2294).
 
@@ -15,7 +16,7 @@ type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
 const count = (workspace: Workspace, name: string) => workspace.server.requests.filter((each) => each === name).length;
 const titleB = (workspace: Workspace) =>
-  workspace.root.querySelector(`li[data-chapter-id="${CHAPTER_B}"] [data-chapter-title]`)?.textContent;
+  withoutNumber(workspace.root.querySelector(`li[data-chapter-id="${CHAPTER_B}"] [data-chapter-title]`)?.textContent);
 const frames = () => new Promise((resolve) => { setTimeout(resolve, 200); });
 
 /** Renames the Chapter B. The tree read after the answer waits until the test releases it. */

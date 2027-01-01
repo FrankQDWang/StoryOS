@@ -176,7 +176,11 @@ async fn tree_and_readable_export_list_ten_or_more_siblings_in_numeric_rank_orde
 
     let volume_titles = numbered("Volume", VOLUME_COUNT);
     let chapter_titles = numbered("Chapter", CHAPTER_COUNT);
-    let exported_titles = [&volume_titles[..1], &chapter_titles, &volume_titles[1..]].concat();
+    let shown_titles: Vec<_> = (1..)
+        .zip(&chapter_titles)
+        .map(|(number, title)| format!("第{number}章 {title}"))
+        .collect();
+    let exported_titles = [&volume_titles[..1], &shown_titles, &volume_titles[1..]].concat();
     assert_eq!(
         (
             tree_titles(&read_tree(&store, &scope).await, &first_volume_id),

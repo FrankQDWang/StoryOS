@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { CHAPTER_B, CHAPTER_C, openWorkspace, P, JUMP, suggestFromRun, SWITCH, UNDO, useArrivalWorkspace, VOLUME } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Two commands of the tree, where the end of the first one changes the editor or the view (ADR 0164, #2676). The fake
 // refuses a command on an earlier tree revision, as the Server does.
@@ -20,7 +21,7 @@ const click = async (selector: string) => {
 const frames = async (count: number) => {
   for (let frame = 0; frame < count; frame += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
 };
-const text = (selector: string) => [...document.querySelectorAll(selector)].map((item) => item.textContent?.trim());
+const text = (selector: string) => [...document.querySelectorAll(selector)].map((item) => withoutNumber(item.textContent.trim()));
 const page = () => ({ volumes: text("[data-volume-title]"), chapters: text("[data-chapter-title]"),
   sentences: text('[role="alert"]') });
 const rests = () => expect.poll(() => element("[aria-busy]"), { timeout: 5_000 }).toBeNull();

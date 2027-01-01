@@ -177,6 +177,7 @@ fn a_capture_gets_its_reference_items_after_its_input_and_keeps_them() {
         volume_order: 1,
         volume_title: "第一卷".to_owned(),
         chapter_id: "chapter".to_owned(),
+        address: 1,
         title: "雨夜".to_owned(),
         length: 6,
     }];
@@ -270,6 +271,7 @@ fn the_expected_input_of_a_capture_counts_each_section() {
                 volume_order: 1,
                 volume_title: "第一卷".to_owned(),
                 chapter_id: "chapter".to_owned(),
+                address: 1,
                 title: "雨夜".to_owned(),
                 length: 6,
             }],

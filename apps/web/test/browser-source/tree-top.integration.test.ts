@@ -2,7 +2,8 @@ import { beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { CHAPTER, OWNER } from "./scenario.ts";
-import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The top row of the manuscript tree and the menus of the tree (docs/design/ui-standards.md, "Manuscript tree").
 
@@ -183,7 +184,7 @@ it.each([
 // #2354: a long Chapter title is on one line with an ellipsis, as the title of a Project.
 it("cuts a long Chapter title on one line at a window of 1000 px, shows it in full at hover, and keeps the ⋯ in place",
   async () => {
-    const long = "第二章 雨夜里那封只有一行字的旧信".repeat(3);
+    const long = "第2章 雨夜里那封只有一行字的旧信".repeat(3);
     await page.viewport(1000, 700);
     try {
       await openWorkspace((server) => { server.texts[CHAPTER_B]!.title = long; });
@@ -238,7 +239,7 @@ it.each([
     left: Math.round(menu.left - at.x), top: Math.round(menu.top - at.y),
     marked: getComputedStyle(row).backgroundColor !== getComputedStyle(document.querySelector("nav")!).backgroundColor,
   }).toEqual({
-    rows: [[["在上方创建章", ""], ["在下方创建章", ""]], [["重命名", ""], ["上移", ""], ["下移", ""], ["移到其他卷", "off"]], [["删除章节", ""]]],
+    rows: [[["在上方创建章", ""], ["在下方创建章", ""]], [["重命名", ""], ["移到其他卷", "off"]], [["删除章节", ""]]],
     name: "章菜单", width: 172, left: 0, top: 0, marked: true });
 });
 
@@ -251,7 +252,7 @@ it("shows the other Volumes with their counts in the card of 移到其他卷, an
   });
   const volume = (id: string) => document.querySelector<HTMLElement>(`li[data-volume-id="${id}"]`)!;
   const outline = () => [...document.querySelectorAll<HTMLElement>("li[data-volume-id]")].map((item) =>
-    [...item.querySelectorAll("[data-chapter-title]")].filter((title) => title.checkVisibility()).map((title) => title.textContent));
+    [...item.querySelectorAll("[data-chapter-title]")].filter((title) => title.checkVisibility()).map((title) => withoutNumber(title.textContent)));
   const card = async (chapter: string) => {
     await userEvent.click(document.querySelector(`[data-chapter-menu="${chapter}"]`)!, { force: true });
     await userEvent.click(document.querySelector('[data-chapter-move="volume"]')!);
@@ -276,17 +277,16 @@ it("shows the other Volumes with their counts in the card of 移到其他卷, an
   expect([outline(), document.activeElement === more]).toEqual([[["Chapter A"], [], ["Chapter C", "Chapter B"]], true]);
 });
 
-it("greys 上移 of the first Chapter and 下移 of the last Chapter", async () => {
-  await openWorkspace();
-  const chapters = document.querySelectorAll<HTMLElement>("li[data-chapter-id]");
-  const moves = async (row: HTMLElement) => {
-    await userEvent.click(row.querySelector("[data-chapter-menu]")!, { force: true });
+it("has 上移 and 下移 for a Volume, which no drag moves, and greys them at the two ends", async () => {
+  await openWorkspace((server) => { server.laterVolumes.push({ id: LATER[0], title: "Volume B" }); });
+  const moves = async (volume: string) => {
+    await userEvent.click(document.querySelector(`[data-create-chapter-menu="${volume}"]`)!, { force: true });
     const shown = rows("data-tree-item-menu")[1];
     await userEvent.keyboard("{Escape}");
     return shown;
   };
 
-  expect([await moves(chapters[0]!), await moves(chapters[chapters.length - 1]!)]).toEqual([
-    [["重命名", ""], ["上移", "off"], ["下移", ""], ["移到其他卷", "off"]],
-    [["重命名", ""], ["上移", ""], ["下移", "off"], ["移到其他卷", "off"]]]);
+  expect([await moves(VOLUME), await moves(LATER[0])]).toEqual([
+    [["重命名", ""], ["上移", "off"], ["下移", ""]],
+    [["重命名", ""], ["上移", ""], ["下移", "off"]]]);
 });

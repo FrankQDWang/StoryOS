@@ -266,8 +266,8 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
             search("Lin"),
             ToolUse::ChapterRead {
                 state: done,
-                number: 1,
-                read: Some((chapter_id, "Chapter A".to_owned()))
+                number: Some(1),
+                read: Some((chapter_id, "第1章 Chapter A".to_owned()))
             },
             search("Fog"),
         ]

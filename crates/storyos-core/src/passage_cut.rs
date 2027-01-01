@@ -72,10 +72,11 @@ pub fn cut_passages(blocks: &[PassageBlock<'_>]) -> Vec<Passage> {
 }
 
 /// The text of the embedding request of one passage: one context line with the title of the Volume
-/// and the title of the Chapter, and then the text of the passage. The digest of the passage does
+/// and the name of the Chapter, and then the text of the passage. The digest of the passage does
 /// not include the context line, so a new title does not make a vector stale.
 pub fn passage_embedding_text(volume_title: &str, chapter_title: &str, passage: &str) -> String {
-    format!("{volume_title} / {chapter_title}\n{passage}")
+    let chapter_name = crate::chapter_name(chapter_title);
+    format!("{volume_title} / {chapter_name}\n{passage}")
 }
 
 fn is_separator(text: &str) -> bool {

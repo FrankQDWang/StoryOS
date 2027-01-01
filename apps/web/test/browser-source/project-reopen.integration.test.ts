@@ -32,6 +32,7 @@ import {
   closeTrackedDatabases, createBrowserScenario, deleteJournal, jsonResponse, projectUpdatedEvent, requestResult,
   trackDatabase, noConversations,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // A Project opens, and opens again after a command, with fewer requests in series (#1875).
 const P = `/api/v1/projects/${PROJECT}`;
@@ -593,9 +594,12 @@ afterEach(async () => {
   await deleteJournal(createBrowserScenario().journalName);
 });
 
+/** The title before the end of the first read of the tree, which gives the numbers. */
+const UNREAD = "";
+
 /** Opens the workspace at the address with the query `search`, for example the Conversation of the address. */
 async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
-  writingTimers?: PageTimers) {
+  writingTimers?: PageTimers, title = "Chapter A") {
   await deleteJournal(server.scenario.journalName);
   history.replaceState(null, "", `${location.pathname}${search}`);
   document.body.innerHTML = '<main id="app"></main>';
@@ -605,11 +609,11 @@ async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
   const view = mountStage1View(loaded.root, { ...loaded, writingTimers });
   unmounts.push(() => view.unmount());
   // A writable workspace shows the saved state. A read-only recovery shows "needs_attention".
-  const shown = () => ({ title: loaded.root.querySelector(".editor-panel h2")?.textContent,
+  const shown = () => ({ title: withoutNumber(loaded.root.querySelector(".editor-panel h2")?.textContent),
     save: loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     failure: loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure") });
   await expect.poll(() => ({ kind: loaded.state.kind, title: shown().title }))
-    .toEqual({ kind: "project-ready", title: "Chapter A" });
+    .toEqual({ kind: "project-ready", title });
   return { root: loaded.root, shown, state: loaded.state };
 }
 
@@ -900,7 +904,7 @@ it.each([
         examine(record.target, record.oldValue);
         for (const node of [...record.addedNodes, ...record.removedNodes]) examine(node, null);
       }
-      shownChapters.add(JSON.stringify([workspace.root.querySelector(".editor-panel h2")?.textContent,
+      shownChapters.add(JSON.stringify([withoutNumber(workspace.root.querySelector(".editor-panel h2")?.textContent),
         workspace.root.querySelector("[data-manuscript-editor]")?.textContent,
         workspace.root.querySelector(`[${revision}]`)?.getAttribute(revision)]));
     });
@@ -978,7 +982,7 @@ it.each([
 it("reads the list of Projects, the tree, and the statistics one time for one open", async () => {
   const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE] });
   server.hold([TREE]);
-  const workspace = await openWorkspace(server);
+  const workspace = await openWorkspace(server, "", undefined, UNREAD);
   await expect.poll(server.inFlight).toContain(TREE);
   // The statistics do not wait for the tree read (#1937), and the view uses the list of the open.
   await expect.poll(() => ({ list: server.count(LIST), statistics: server.count(STATISTICS) }))
@@ -986,6 +990,7 @@ it("reads the list of Projects, the tree, and the statistics one time for one op
   server.release();
 
   await expect.poll(() => workspace.root.querySelector("[data-manuscript-statistics]")).not.toBeNull();
+  await expect.poll(() => workspace.shown().title).toBe("Chapter A");
   expect({ ...workspace.shown(), list: server.count(LIST), tree: server.count(TREE),
     statistics: server.count(STATISTICS), unexpected: server.log.unexpected }).toEqual({
     title: "Chapter A", save: "saved", failure: "", list: 1, tree: 1, statistics: 1, unexpected: [] });
@@ -993,7 +998,7 @@ it("reads the list of Projects, the tree, and the statistics one time for one op
 
 it("reads the statistics one time when the tree read fails", async () => {
   const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE], unavailable: [TREE] });
-  await openWorkspace(server);
+  await openWorkspace(server, "", undefined, UNREAD);
 
   // The tree read tries three times, with waits of 0.5 s and 1 s.
   const reads = () => ({ tree: server.count(TREE), statistics: server.count(STATISTICS) });
@@ -1322,7 +1327,7 @@ it("keeps the tree of a rename that the author makes while a Proposal link opens
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
     `button[data-proposal-location="${PROPOSAL_B.operations[0]!.operation_id}"]`);
-  const title = () => workspace.root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER}"]`)?.textContent;
+  const title = () => withoutNumber(workspace.root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER}"]`)?.textContent);
   await expect.poll(() => link()?.disabled).toBe(false);
   await expect.poll(server.inFlight).toEqual([]);
   // The reopen after the switch of the link waits for its Project read.
@@ -2128,13 +2133,13 @@ const OPEN_ENDS = 3;
 const CHANGED_BASE = "正文已变化。接受会用候选文字替换目标的当前文字。";
 /** The Chapter, the suggestion card, the save state, and the panels on the screen. */
 function screenState(root: HTMLElement | undefined) {
-  return { title: root?.querySelector(".editor-panel h2")?.textContent,
+  return { title: withoutNumber(root?.querySelector(".editor-panel h2")?.textContent),
     save: root?.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     revision: root?.querySelector("[data-authoritative-revision-id]")?.getAttribute("data-authoritative-revision-id"),
     cards: [...root?.querySelectorAll<HTMLElement>(".block-proposal") ?? []].map((card) =>
       `${card.dataset.proposalId}:${card.textContent}`),
     chapters: [...root?.querySelectorAll<HTMLElement>("button[data-chapter-id]") ?? []].map((button) =>
-      button.textContent),
+      withoutNumber(button.textContent)),
     statistics: root?.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-outcome"),
     count: root?.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-chapter-characters") };
 }
@@ -2244,7 +2249,7 @@ it("reads the statistics one time at a reopen whose first tree has a new tree re
 it("reads the statistics at a reopen when each tree read fails", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE, ACCEPTANCE],
     proposals: true, acceptance: "applied", statistics: true, unavailable: [TREE] });
-  const workspace = await openWorkspace(server);
+  const workspace = await openWorkspace(server, "", undefined, UNREAD);
   const view = proposalView(workspace.root);
   const accept = () => view.card()?.querySelector<HTMLButtonElement>("button[data-proposal-accept]");
   await expect.poll(() => accept()?.disabled).toBe(false);
@@ -2451,7 +2456,7 @@ it("keeps the accepted text in the editor of the earlier Chapter during a switch
   // The text of the first Block of Chapter A on each page, until the page shows Chapter B.
   const pages: (string | undefined)[] = [];
   const take = () => {
-    if (workspace.root.querySelector("h2")?.textContent !== "Chapter A") return;
+    if (withoutNumber(workspace.root.querySelector("h2")?.textContent) !== "Chapter A") return;
     const shown = [...workspace.root.querySelectorAll<HTMLElement>("[data-manuscript-editor] > :not(.block-proposal)")]
       .filter((node) => node.getClientRects().length > 0)[0]?.innerText;
     if (pages.at(-1) !== shown) pages.push(shown);

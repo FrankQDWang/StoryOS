@@ -166,7 +166,7 @@ test("the first Chapter opens, takes its first text, and is in the statistics an
   const characters = async () => (await client.getStatistics(call)).manuscript;
   const opened = await chapter();
   assert.deepEqual([opened.title, opened.current_revision.blocks.map((block) => block.text)], ["第一章", [""]]);
-  assert.equal(await readable(), "第一卷\n\n第一章\n\n\n");
+  assert.equal(await readable(), "第一卷\n\n第1章\n\n\n");
   const empty = await characters();
 
   const editorSessionId = (await story.openEditorSession()).editor_session.editor_session_id;

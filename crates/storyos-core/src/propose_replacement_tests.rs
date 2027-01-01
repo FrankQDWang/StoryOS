@@ -14,6 +14,7 @@ pub(crate) fn chapters(blocks: &[&[&str]]) -> Vec<ReadableChapter> {
         .zip(blocks)
         .map(|(chapter, blocks)| ReadableChapter {
             chapter_id: format!("chapter-{chapter}"),
+            address: chapter,
             title: format!("第{chapter}章"),
             revision_id: format!("revision-{chapter}"),
             blocks: (1..)

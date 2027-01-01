@@ -117,6 +117,9 @@ impl ChapterReadRefusal {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadableChapter {
     pub chapter_id: String,
+    /// The address of the Chapter in the Host Tools (`ChapterTitle`).
+    pub address: i64,
+    /// The shown title.
     pub title: String,
     /// The head revision of the Chapter that the read gave.
     pub revision_id: String,
@@ -216,9 +219,8 @@ pub fn admit_chapter_read(
     candidates: Vec<OpenCandidate>,
     call_id: &str,
 ) -> Result<ToolResultText, ChapterReadRefusal> {
-    let read = usize::try_from(chapter)
-        .ok()
-        .and_then(|number| chapters.get(number.checked_sub(1)?))
+    let read = (chapters.iter())
+        .find(|read| read.address == chapter)
         .ok_or(ChapterReadRefusal::NotFound)?;
     let count = read.blocks.len();
     let invalid = ChapterReadRefusal::BlockRangeInvalid { blocks: count };

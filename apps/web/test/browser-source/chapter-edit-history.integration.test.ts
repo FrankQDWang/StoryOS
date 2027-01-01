@@ -5,10 +5,12 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import { withCards, type View } from "./card-button-harness.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SESSION_READ, UNDO, authorWaits, openProposals, openWorkspace }
   from "./chapter-arrival-harness.ts";
+import { movesChapter } from "./chapter-move.ts";
 import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, TWO, cards, click, lostAnswer, reroute, suggest, useDecisionPage, type Workspace }
   from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, projectUpdatedEvent } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2577: undo and redo of the text take effect in the page at the key, and the Server gets an ordinary save. Each
 // row of the state table of the issue that has a text step is a test here.
@@ -51,15 +53,15 @@ const clickRenameB = async (typedTitle = "{ArrowRight}!") => {
 async function renameB(workspace: Workspace) {
   await clickRenameB();
   await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
-  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B!");
+  await expect.poll(() => withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe("Chapter B!");
 }
-const titleB = (workspace: Workspace) => workspace.button(CHAPTER_B).textContent;
+const titleB = (workspace: Workspace) => withoutNumber(workspace.button(CHAPTER_B).textContent);
 
 it("gives the heading, the tab title, and the tree the earlier name after ⌘Z of a rename of the shown Chapter", async () => {
   const workspace = await start();
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
-  const seen = () => [titleB(workspace), workspace.shown().title, document.title.split(" · ")[0]];
+  const seen = () => [titleB(workspace), workspace.shown().title, withoutNumber(document.title.split(" · ")[0])];
   await renameB(workspace);
   expect(seen()).toEqual(["Chapter B!", "Chapter B!", "Chapter B!"]);
   await undo();
@@ -73,7 +75,7 @@ it("keeps the latest name of a removed Chapter in the heading and the tab title 
   // The tree read after the next command has the rename of another tab, and the Chapter read is from before it.
   workspace.server.texts[CHAPTER_C] = { ...workspace.server.texts[CHAPTER_C]!, title: "Chapter C!" };
   await renameB(workspace);
-  const seen = () => [workspace.shown().title, document.title.split(" · ")[0]];
+  const seen = () => [workspace.shown().title, withoutNumber(document.title.split(" · ")[0])];
   await expect.poll(seen).toEqual(["Chapter C!", "Chapter C!"]);
   await click(`[data-chapter-menu="${CHAPTER_C}"]`);
   await click(`[data-delete-chapter="${CHAPTER_C}"]`);
@@ -749,7 +751,7 @@ const openChapter = async (workspace: Workspace, chapterId: string, title: strin
     .toEqual([title, false, true]);
 };
 const treeTitles = () => [...document.querySelectorAll(".tree-panel [data-volume-title], .tree-panel [data-chapter-title]")]
-  .map((item) => item.textContent);
+  .map((item) => withoutNumber(item.textContent));
 const FIRST_TREE = ["Volume A", "Chapter A", "Chapter B", "Chapter C"];
 const deleteC = async () => {
   await click(`[data-chapter-menu="${CHAPTER_C}"]`);
@@ -904,7 +906,7 @@ it("takes a delete back after a switch, and names the Chapter of the letter from
   await undo();
   await expect.poll(() => [treeTitles(), workspace.footer()]).toEqual([FIRST_TREE, ""]);
   await undo();
-  await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual([laterIn("Chapter A"), ""]);
+  await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual([laterIn("第1章 Chapter A"), ""]);
   expect([shownTitle(workspace), body(workspace), workspace.shown().editable]).toEqual(["Chapter B", "Beta", true]);
   // The sentence goes at the next input.
   await userEvent.click(workspace.editor());
@@ -925,7 +927,7 @@ it("keeps a rename on the list while a later letter in another Chapter is in its
   await openChapter(workspace, CHAPTER_B, "Chapter B!");
   for (const _press of ["first", "second"]) {
     await undo();
-    await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual([laterIn("Chapter A"), ""]);
+    await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual([laterIn("第1章 Chapter A"), ""]);
   }
   await openChapter(workspace, CHAPTER, "Chapter A");
   expect(workspace.shown().alert).toBeUndefined();
@@ -940,7 +942,7 @@ it("shows no sentence of an Author Undo in a new Chapter", async () => {
   await typed(workspace, 0, "x");
   await openChapter(workspace, CHAPTER_B, "Chapter B");
   await undo();
-  await expect.poll(() => workspace.shown().alert).toBe(laterIn("Chapter A"));
+  await expect.poll(() => workspace.shown().alert).toBe(laterIn("第1章 Chapter A"));
   await createD(workspace);
   expect(workspace.shown().alert).toBeUndefined();
 });
@@ -977,7 +979,7 @@ it("keeps a letter from before a rename while a later letter in another Chapter 
   for (const _press of ["first", "second"]) {
     await undo();
     await expect.poll(() => [body(workspace), workspace.shown().alert, workspace.footer()])
-      .toEqual([`${text}z`, laterIn("Chapter A"), ""]);
+      .toEqual([`${text}z`, laterIn("第1章 Chapter A"), ""]);
   }
   await openChapter(workspace, CHAPTER, "Chapter A");
   await undo();
@@ -1009,7 +1011,7 @@ it("keeps a rename and the letter before it while a redo in another Chapter is i
   for (const _press of ["first", "second"]) {
     await undo();
     await expect.poll(() => [body(workspace), titleB(workspace), workspace.shown().alert, workspace.footer()])
-      .toEqual([`${text}z`, "Chapter B!", laterIn("Chapter A"), ""]);
+      .toEqual([`${text}z`, "Chapter B!", laterIn("第1章 Chapter A"), ""]);
   }
   await openChapter(workspace, CHAPTER, "Chapter A");
   await undo();
@@ -1040,7 +1042,7 @@ it.each([true, false])("names the Chapter of a later Rejection and changes nothi
   await openChapter(workspace, CHAPTER_B, letter ? "Chapter B!" : "Chapter B");
   await undo();
   await expect.poll(() => [body(workspace), workspace.shown().alert, workspace.footer(), workspace.saveState()])
-    .toEqual([letter ? `${text}z` : text, laterIn("Chapter A"), "", "saved"]);
+    .toEqual([letter ? `${text}z` : text, laterIn("第1章 Chapter A"), "", "saved"]);
   expect(count(workspace, UNDO)).toBe(0);
 });
 
@@ -1066,7 +1068,7 @@ it("ends the sentence of another Chapter at a rename", async () => {
   await typed(workspace, 0, "x");
   await openChapter(workspace, CHAPTER_B, "Chapter B");
   await undo();
-  await expect.poll(() => workspace.shown().alert).toBe(laterIn("Chapter A"));
+  await expect.poll(() => workspace.shown().alert).toBe(laterIn("第1章 Chapter A"));
   await renameB(workspace);
   expect(workspace.shown().alert).toBeUndefined();
 });
@@ -1102,14 +1104,13 @@ it.each([false, true])("opens a deleted Chapter again only in place of the one t
   await expect.poll(() => [treeTitles(), shownTitle(workspace), workspace.shown().editable, workspace.footer()])
     .toEqual([FIRST_TREE, leaves ? "Chapter A" : "Chapter C", true, ""]);
   await undo();
-  if (leaves) await expect.poll(() => workspace.shown().alert).toBe(laterIn("Chapter C"));
+  if (leaves) await expect.poll(() => workspace.shown().alert).toBe(laterIn("第3章 Chapter C"));
   else await expect.poll(() => workspace.server.texts[CHAPTER_C]!.body).toBe(text);
 });
 
 it.each<[string, () => Promise<unknown>, string[]]>([
   ["a move of a Chapter", async () => {
-    await click(`[data-chapter-menu="${CHAPTER_B}"]`);
-    await click('[data-menu-row="up"]');
+    await movesChapter(CHAPTER_B, "before", CHAPTER);
   }, ["Volume A", "Chapter B", "Chapter A", "Chapter C"]],
   ["a delete of a Chapter", deleteC, FIRST_TREE.slice(0, 3)],
   ["a new Volume", submitVolume, [...FIRST_TREE, "New"]],
@@ -1166,7 +1167,7 @@ it("keeps a new Chapter with a letter in it, from another Chapter", async () => 
   await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual(["d", "saved"]);
   await openChapter(workspace, CHAPTER, "Chapter A");
   await undo();
-  await expect.poll(() => workspace.shown().alert).toBe(laterIn("Chapter D"));
+  await expect.poll(() => workspace.shown().alert).toBe(laterIn("第4章 Chapter D"));
   expect([treeTitles(), count(workspace, UNDO)]).toEqual([[...FIRST_TREE, "Chapter D"], 0]);
 });
 

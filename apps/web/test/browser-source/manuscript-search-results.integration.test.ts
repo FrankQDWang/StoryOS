@@ -69,10 +69,10 @@ it("shows the Chapter title and the text around the match in each search result,
     const chapter = (row: HTMLElement) => row.closest("[role=group]")?.querySelector<HTMLElement>("[data-search-chapter]");
     expect(rows.map((row) => ({ title: chapter(row)?.textContent, hover: chapter(row)?.title,
       line: row.querySelector("[data-search-text]")?.textContent, marked: row.querySelector("mark")?.textContent,
-      range: row.textContent.includes("第") }))).toEqual([
-      { title: "Chapter A", hover: "Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
-      { title: "Chapter B", hover: "Chapter B", line: "星辰其后…", marked: "星辰", range: false },
-      { title: "Chapter C", hover: "Chapter C", line: "开头星辰", marked: "星辰", range: false },
+      range: row.textContent.includes("第 ") }))).toEqual([
+      { title: "第1章 Chapter A", hover: "第1章 Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
+      { title: "第2章 Chapter B", hover: "第2章 Chapter B", line: "星辰其后…", marked: "星辰", range: false },
+      { title: "第3章 Chapter C", hover: "第3章 Chapter C", line: "开头星辰", marked: "星辰", range: false },
     ]);
   });
 

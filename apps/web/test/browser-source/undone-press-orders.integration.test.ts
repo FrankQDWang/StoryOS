@@ -10,6 +10,7 @@ import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
   nextUndo, noCardOnce, page, pressed, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2659, part 2: a press that shows stays until the Server did it, or it goes back with one sentence that stays. What
 // waits for the presses goes on after the last one.
@@ -69,7 +70,7 @@ it("ends a press whose change is not the one that showed, and takes no later ren
   await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, UNDO, RENAME_B]);
   await expect.poll(() => page(workspace)).toEqual([...RESTS(`${OLD}x`, PART).slice(0, -1), UNCHANGED]);
   await frames(10);
-  expect([workspace.button(CHAPTER_B).textContent, count(workspace, UNDO), workspace.shown().alert]).toEqual(["Chapter B!", 2, UNCHANGED]);
+  expect([withoutNumber(workspace.button(CHAPTER_B).textContent), count(workspace, UNDO), workspace.shown().alert]).toEqual(["Chapter B!", 2, UNCHANGED]);
 });
 
 it.each(["nothing is there before it", "a candidate has a letter and its deletion"])(
@@ -161,7 +162,7 @@ it("sends a rename and the undo of a letter after the Undo before them", async (
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, PART));
   // The next press takes the rename back.
   await undo();
-  await expect.poll(() => [workspace.button(CHAPTER_B).textContent, ...page(workspace)]).toEqual(["Chapter B", ...RESTS(OLD, PART)]);
+  await expect.poll(() => [withoutNumber(workspace.button(CHAPTER_B).textContent), ...page(workspace)]).toEqual(["Chapter B", ...RESTS(OLD, PART)]);
 });
 
 it("keeps the presses that show at input in an arriving Chapter", async () => {

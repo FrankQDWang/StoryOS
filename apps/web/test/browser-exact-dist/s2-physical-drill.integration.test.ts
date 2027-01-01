@@ -16,6 +16,7 @@ import {
   openApplicationFrame,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const PROJECT_A = "018f0000-0000-7001-8000-000000000002";
 const RESTORED_TITLE = "WAL after base backup";
@@ -29,7 +30,7 @@ afterEach(async () => {
 
 function chapterTitles(root: Element | null | undefined): string[] {
   return [...(root?.querySelectorAll('nav[aria-label="稿件目录"] [data-chapter-title]') ?? [])]
-    .map((node) => node.textContent?.trim() ?? "");
+    .map((node) => withoutNumber(node.textContent?.trim()) ?? "");
 }
 
 function assertIsolation(root: Element): void {

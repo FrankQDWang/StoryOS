@@ -446,7 +446,7 @@ fn the_sentence_of_the_changed_chapters_is_the_only_addition_to_a_request() {
         ..full.clone()
     };
     for request in [full, continuation] {
-        let body = |changed_chapters: Vec<usize>| -> serde_json::Value {
+        let body = |changed_chapters: Vec<i64>| -> serde_json::Value {
             let request = CreateRequest {
                 changed_chapters,
                 ..request.clone()

@@ -20,6 +20,7 @@ import {
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { authorCanSend } from "./send-control.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 useArrivalWorkspace();
 // The real pointer stays where the test file before this one clicked, and on a Chapter it starts a stay timer.
@@ -38,7 +39,7 @@ async function saveRefused(workspace: Workspace) {
 function watchTitles(root: HTMLElement) {
   const titles: string[] = [];
   const observer = new MutationObserver(() => {
-    const title = root.querySelector(".editor-panel h2")?.textContent ?? "";
+    const title = withoutNumber(root.querySelector(".editor-panel h2")?.textContent) ?? "";
     if (titles.at(-1) !== title) titles.push(title);
   });
   observer.observe(root, { subtree: true, childList: true, characterData: true });
@@ -1882,7 +1883,7 @@ it("opens a create form during a deletion, shows the new Chapter at once, and se
   input.form!.requestSubmit();
   const creates = () => workspace.server.requests.filter((name) => name.startsWith("POST") && name.endsWith("/chapters"));
   const marked = () => workspace.root.querySelector('.tree-panel button[aria-current="true"]')?.getAttribute("data-chapter-id");
-  await expect.poll(() => workspace.root.querySelector(".tree-panel li[data-chapter-id]:last-child")?.textContent).toBe("Chapter D");
+  await expect.poll(() => withoutNumber(workspace.root.querySelector(".tree-panel li[data-chapter-id]:last-child")?.textContent)).toBe("Chapter D");
   const during = { creates: creates().length, marked: marked(), title: workspace.shown().title };
   workspace.server.release(remove);
   await expect.poll(() => creates().length).toBe(1);
@@ -1908,14 +1909,14 @@ it("names in the tab title the Chapter that the editor part shows during a switc
   workspace.server.hold(READ_C);
   workspace.button(CHAPTER_C).click();
   await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
-  const noCopy = { tab: document.title, heading: workspace.shown().title };
+  const noCopy = { tab: withoutNumber(document.title), heading: workspace.shown().title };
   workspace.server.release(READ_C);
   await expect.poll(workspace.ready).toEqual(READY_C);
   // Chapter B has a copy, so the Arriving Chapter shows its text at once.
   workspace.server.hold(READ_B);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  const withCopy = { tab: document.title, heading: workspace.shown().title };
+  const withCopy = { tab: withoutNumber(document.title), heading: workspace.shown().title };
   workspace.server.release(READ_B);
   await expect.poll(workspace.ready).toEqual(READY);
   expect({ noCopy, withCopy }).toEqual({ noCopy: { tab: "Chapter A · Project A", heading: "Chapter A" },

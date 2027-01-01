@@ -56,7 +56,7 @@ fn one_match(query: &str, chapter_id: &str, revision: &ReadRevision, text: &str)
     format!(
         "{}\n{}\n{}\n{text}",
         header(query, (1, true), (1, 1)),
-        chapter_line(1, "Chapter A", chapter_id, revision),
+        chapter_line(1, "第1章 Chapter A", chapter_id, revision),
         block_line(revision, 1, "1 match")
     )
 }
@@ -99,16 +99,16 @@ async fn searches_settle_with_the_head_text_and_the_next_request_sends_each_as_a
     let lin = format!(
         "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         header("Lin", (4, true), (3, 3)),
-        chapter_line(1, "Chapter A", &chapter_a, &a_head),
+        chapter_line(1, "第1章 Chapter A", &chapter_a, &a_head),
         block_line(&a_head, 1, "2 matches"),
         a_blocks[0],
         block_line(&a_head, 3, "1 match"),
         a_blocks[2],
-        chapter_line(2, "Fog", &fog, &fog_head),
+        chapter_line(2, "第2章 Fog", &fog, &fog_head),
         block_line(&fog_head, 1, "1 match"),
         fog_blocks[0]
     );
-    let read = read_text(2, ("Fog", &fog, &fog_head), &fog_blocks);
+    let read = read_text(2, ("第2章 Fog", &fog, &fog_head), &fog_blocks);
     // The Host executes the calls in call order. Each has no Destination Attempt and no Outbound
     // Disclosure Event.
     assert_eq!(
@@ -224,7 +224,7 @@ async fn a_search_that_does_not_fit_goes_on_after_its_last_block() {
         format!(
             "{}\n{}\n{}\n{}{tail}",
             header("Lin", (601, complete), (2, 1)),
-            chapter_line(1, "Chapter A", &chapter_a, &revision),
+            chapter_line(1, "第1章 Chapter A", &chapter_a, &revision),
             block_line(&revision, number, matches),
             blocks[number - 1]
         )

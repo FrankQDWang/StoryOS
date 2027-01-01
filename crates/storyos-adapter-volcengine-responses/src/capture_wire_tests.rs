@@ -138,7 +138,7 @@ origin author_request in the result of read_memory_entry. An entry with \
 \"author_edited\": true in the section Memory index has a text of the author too: give a conflict item \
 for it by the same rule. The section Chapter list has each \
 Chapter of the manuscript in its order, with its number, its length in characters, and its \
-title. The section Deleted Memory entries lists entries that the author deleted: they are \
+title. A number below 0 is only for the functions: name this Chapter by its title. The section Deleted Memory entries lists entries that the author deleted: they are \
 examples of content that the author does not want. A deleted entry with \"author_part\": true was the entry of the author for a character. It \
 does not stop an observation of that character.
 

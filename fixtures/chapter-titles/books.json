@@ -1,0 +1,47 @@
+[
+  { "case": "the number is the place among the numbered Chapters",
+    "chapters": [
+      { "stored": "楔子", "shown": "楔子", "name": "楔子", "address": -1 },
+      { "stored": "三月来信", "shown": "第1章 三月来信", "name": "三月来信", "address": 1 },
+      { "stored": "雨夜来客", "shown": "第2章 雨夜来客", "name": "雨夜来客", "address": 2 },
+      { "stored": "番外 江上旧事", "shown": "番外 江上旧事", "name": "番外 江上旧事", "address": -2 },
+      { "stored": "渡口", "shown": "第3章 渡口", "name": "渡口", "address": 3 }
+    ] },
+  { "case": "a typed number is no part of the name",
+    "chapters": [
+      { "stored": "第一章", "shown": "第1章", "name": "", "address": 1 },
+      { "stored": "第9章 风", "shown": "第2章 风", "name": "风", "address": 2 },
+      { "stored": "第一章雨夜来客", "shown": "第3章 雨夜来客", "name": "雨夜来客", "address": 3 },
+      { "stored": "第十二回", "shown": "第4章", "name": "", "address": 4 },
+      { "stored": "第一〇三章：风", "shown": "第5章 风", "name": "风", "address": 5 },
+      { "stored": "第一二三章——风", "shown": "第6章 风", "name": "风", "address": 6 },
+      { "stored": "第两百节 · 风", "shown": "第7章 风", "name": "风", "address": 7 },
+      { "stored": " 第3章（上） ", "shown": "第8章 （上）", "name": "（上）", "address": 8 },
+      { "stored": "第9章 番外 风", "shown": "番外 风", "name": "番外 风", "address": -1 },
+      { "stored": "第9章 第3章", "shown": "第9章 第3章", "name": "第3章", "address": 9 }
+    ] },
+  { "case": "a name that only looks like a number stays",
+    "chapters": [
+      { "stored": "第一节课", "shown": "第1章 第一节课", "name": "第一节课", "address": 1 },
+      { "stored": "第一回合", "shown": "第2章 第一回合", "name": "第一回合", "address": 2 },
+      { "stored": "第三卷", "shown": "第3章 第三卷", "name": "第三卷", "address": 3 },
+      { "stored": "第章", "shown": "第4章 第章", "name": "第章", "address": 4 },
+      { "stored": "他的第3章", "shown": "第5章 他的第3章", "name": "他的第3章", "address": 5 }
+    ] },
+  { "case": "the names with no number",
+    "chapters": [
+      { "stored": "序", "shown": "序", "name": "序", "address": -1 },
+      { "stored": "序章：雪", "shown": "序章：雪", "name": "序章：雪", "address": -2 },
+      { "stored": "序言", "shown": "序言", "name": "序言", "address": -3 },
+      { "stored": "序幕", "shown": "序幕", "name": "序幕", "address": -4 },
+      { "stored": "引子 雪", "shown": "引子 雪", "name": "引子 雪", "address": -5 },
+      { "stored": "前言", "shown": "前言", "name": "前言", "address": -6 },
+      { "stored": "后记（一）", "shown": "后记（一）", "name": "后记（一）", "address": -7 },
+      { "stored": "尾声", "shown": "尾声", "name": "尾声", "address": -8 },
+      { "stored": "番外篇", "shown": "番外篇", "name": "番外篇", "address": -9 },
+      { "stored": "序列之争", "shown": "第1章 序列之争", "name": "序列之争", "address": 1 },
+      { "stored": "楔子里的人", "shown": "第2章 楔子里的人", "name": "楔子里的人", "address": 2 },
+      { "stored": "后记2", "shown": "第3章 后记2", "name": "后记2", "address": 3 },
+      { "stored": "江上番外", "shown": "第4章 江上番外", "name": "江上番外", "address": 4 }
+    ] }
+]

@@ -19,6 +19,7 @@ import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases, createBrowserScenario,
   deleteJournal, emptyActivityStream, jsonResponse, trackDatabase, noConversations,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // #2072: a Run answer whose Proposal results the editor already has starts no read of the open suggestions. The first
 // answer comes from the Run read, and each later answer from an event of the Run Watch (ADR 0112).
@@ -357,7 +358,7 @@ async function openWorkspace(server: Server) {
     /** True when the panel shows no Run that works. */
     settled: () => root.querySelector("[data-assistant-run-status]") === null,
     /** The heading of the Chapter that the editor shows. */
-    title: () => root.querySelector(".editor-panel h2")?.textContent,
+    title: () => withoutNumber(root.querySelector(".editor-panel h2")?.textContent),
     /** The button of `chapterId` in the contents. */
     chapter: (chapterId: string) => root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${chapterId}"]`)!,
     /** True when the editor accepts input. */

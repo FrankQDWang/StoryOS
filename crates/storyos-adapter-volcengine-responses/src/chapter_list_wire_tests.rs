@@ -68,7 +68,7 @@ fn current(context: Vec<storyos_application::RequestContextItem>) -> CreateReque
 /// The `chapter_list` item is one section `Chapter list` with the exact item
 /// text, after the Skill sections and before the working text. A decision request with the item
 /// adds one paragraph after the Host instructions: the list has each Chapter in its order with
-/// its number, its length in characters, and its title, and the Working text is the Chapter with
+/// its number, its length in characters, and its title, a number below 0 is not for the author, and the Working text is the Chapter with
 /// the mark current. The summary request never sends the paragraph.
 #[tokio::test]
 async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_paragraph() {
@@ -77,8 +77,10 @@ async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_
     let catalog = "{\"description\":\"Dialogue rules.\",\"name\":\"dialogue\"}";
     let paragraph = "The section Chapter list has each Chapter of the manuscript in its order. A \
          line with a volume gives the title of a Volume before its Chapters. A Chapter line gives \
-         the number of the Chapter, its length in characters, and its title. The Working text is \
-         the Chapter with the mark current. When the list is long, its last line gives the count \
+         the number of the Chapter, its length in characters, and its title. A Chapter with no \
+         number in the book, for example a prologue, has a number below 0. That number is only for \
+         the functions: in each text for the author, name this Chapter by its title. The Working \
+         text is the Chapter with the mark current. When the list is long, its last line gives the count \
          of the Chapters and the ranges of numbers that the list does not show.";
     let base = current(vec![
         item(

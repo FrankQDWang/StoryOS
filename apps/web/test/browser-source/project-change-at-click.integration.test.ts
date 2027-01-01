@@ -611,7 +611,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
 }
 
 type Opened = Awaited<ReturnType<typeof opened>>;
-const PLACES = [{ place: "workspace" as const, tab: (title: string) => `Chapter A · ${title}` },
+const PLACES = [{ place: "workspace" as const, tab: (title: string) => `第1章 Chapter A · ${title}` },
   { place: "Empty Project view" as const, tab: (title: string) => title }];
 const shownTitle = (tab: string, title: string) => ({ heading: title, tab, input: undefined, sentence: undefined });
 

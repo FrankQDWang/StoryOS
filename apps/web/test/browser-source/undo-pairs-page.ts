@@ -6,12 +6,14 @@ import type { WithdrawProposalRequest } from "../../../../generated/typescript/s
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace } from "./chapter-arrival-harness.ts";
+import { movesChapter } from "./chapter-move.ts";
 import { FIRST_PART, PROPOSAL_READ, RECOVERY, SECOND, SESSION, THIRD, cards, click, element, keyOf, suggest, type Inspect, type Server, type Workspace } from "./decision-page.ts";
 import { withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { receiptOf } from "./decision-page-fake.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { end } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const block = (at: number) => `018f0000-0000-7001-8000-0000000000b${at}`;
 export const TEXTS = ["Base", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
@@ -80,7 +82,7 @@ export const types = async (at: number, keys: string) => {
   await userEvent.keyboard(keys);
 };
 const openChapter = ({ shown }: Workspace) => [...document.querySelectorAll<HTMLElement>(".tree-panel button[data-chapter-id]")]
-  .find((item) => item.textContent === shown().title)!.dataset.chapterId!;
+  .find((item) => withoutNumber(item.textContent) === shown().title)!.dataset.chapterId!;
 /** Each act, for the first place (0) and the second one (1). `presses` is the number of ⌘Z that take it back: a letter and its deletion are no step. */
 export interface Act { kind: "text" | "candidate" | "decision" | "tree"; does: (place: 0 | 1, workspace: Workspace) => Promise<unknown>; presses?: number }
 export const ACTS: Record<string, Act> = {
@@ -100,8 +102,9 @@ export const ACTS: Record<string, Act> = {
     await userEvent.keyboard(`{ArrowRight}${"!?"[place]}{Enter}`);
   } },
   move: { kind: "tree", does: () => {
-    const rows = [...document.querySelectorAll("[data-chapter-menu]")].map((item) => item.getAttribute("data-chapter-menu"));
-    return menu(CHAPTER_B, rows[0] === CHAPTER_B ? "down" : "up");
+    const rows = [...document.querySelectorAll("[data-chapter-menu]")].map((item) => item.getAttribute("data-chapter-menu")!);
+    const at = rows.indexOf(CHAPTER_B);
+    return at === 0 ? movesChapter(CHAPTER_B, "after", rows[1]!) : movesChapter(CHAPTER_B, "before", rows[at - 1]!);
   } },
   create: { kind: "tree", does: async () => {
     await click("[data-add-chapter]");
@@ -113,7 +116,7 @@ export const ACTS: Record<string, Act> = {
   "delete of the open Chapter": { kind: "tree", does: (_place, workspace) => remove(openChapter(workspace)) },
 };
 
-const tree = () => [...document.querySelectorAll(".tree-panel button[data-chapter-id]")].map((item) => item.textContent);
+const tree = () => [...document.querySelectorAll(".tree-panel button[data-chapter-id]")].map((item) => withoutNumber(item.textContent));
 export const state = (workspace: Workspace) => {
   const { server } = workspace;
   const { title, body, editable, alert } = workspace.shown();

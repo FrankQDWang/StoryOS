@@ -13,6 +13,8 @@ mod author_edit_proposal_head;
 mod author_edit_takes_back;
 mod chapter_capture_schedule;
 mod chapter_list;
+mod chapter_title;
+pub use chapter_title::{ChapterTitle, chapter_name, chapter_titles};
 mod compact_active_context;
 mod continuation_input;
 mod create_admission;

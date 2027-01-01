@@ -392,7 +392,7 @@ export async function verifyProductionAcceptBeforeOpen(context: BrowserContext, 
   await page.locator('[data-chapter-placement="append"]').click();
   await page.locator('input[name="chapter-title"]').fill("Chapter B");
   await page.locator('input[name="chapter-title"]').press("Enter");
-  await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
+  await expect(page.locator(".editor-panel h2")).toHaveText("第2章 Chapter B");
   await expect(page.locator('[data-arrival-no-open-suggestion=""]')).toHaveCount(1);
   await page.locator(EDITABLE).waitFor();
   await page.locator(SAVED).waitFor();
@@ -410,14 +410,14 @@ export async function verifyProductionAcceptBeforeOpen(context: BrowserContext, 
   await expect(page.locator("[data-accepted-text]")).toHaveText([text]);
   expect({ title: await page.locator(".editor-panel h2").textContent(), cards: await card.count(), stored: await chapterBlocks(),
     accepts: sent.filter((name) => name === "acceptances") })
-    .toEqual({ title: "Chapter A", cards: 0, stored: TEXTS, accepts: [] });
+    .toEqual({ title: "第1章 Chapter A", cards: 0, stored: TEXTS, accepts: [] });
   release();
   const after = ["One.", "Two.", text, "Four."];
   await expect.poll(chapterBlocks).toEqual(after);
   await page.locator(SAVED).waitFor();
   expect(sent.filter((name) => ["current-chapter", "acceptances"].includes(name))).toEqual(["current-chapter", "acceptances"]);
   for (const reloads of [true, false]) {
-    await expect(page.locator(".editor-panel h2")).toHaveText("Chapter A");
+    await expect(page.locator(".editor-panel h2")).toHaveText("第1章 Chapter A");
     await expect(blocks).toHaveText(after);
     await expect(card).toHaveCount(0);
     if (reloads) await page.reload();

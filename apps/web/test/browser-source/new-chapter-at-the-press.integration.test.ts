@@ -8,6 +8,7 @@ import { asksToStay, AUTHOR_EDITS, authorWaits, CHAPTER_B, CHAPTER_C, openWorksp
 import { answer, decide, element, ONE, open as openDecision, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // #2676: a new Chapter opens at the press and takes the letters. For the wait the page has two Chapters: the open one, which
 // still saves, and the new one, which the Server can still refuse.
@@ -15,7 +16,7 @@ useDecisionPage();
 
 const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
 const TREE = ["Chapter A", "Chapter B", "Chapter C"];
-const text = (selector: string) => [...document.querySelectorAll(selector)].map((item) => item.textContent?.trim());
+const text = (selector: string) => [...document.querySelectorAll(selector)].map((item) => withoutNumber(item.textContent.trim()));
 const click = async (selector: string) => {
   await expect.poll(() => element(selector)).not.toBeNull();
   await userEvent.click(element(selector)!);
@@ -94,7 +95,7 @@ it("saves the letters of the open Chapter during the wait, and the ones of the n
 it("shows only the new Chapter from the press to its open, and types on over the open with no click", async () => {
   const workspace = await open();
   const titles = new Set<string | null | undefined>();
-  const keep = () => { titles.add(element(".editor-panel h2")?.textContent); };
+  const keep = () => { titles.add(withoutNumber(element(".editor-panel h2")?.textContent)); };
   await creates(workspace);
   const watch = new MutationObserver(keep);
   watch.observe(document.body, { subtree: true, childList: true, characterData: true });

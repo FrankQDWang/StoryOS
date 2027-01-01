@@ -320,7 +320,7 @@ pub(crate) async fn read_current_entry(
     read.map(Some)
 }
 
-/// The source of a flag now: a live Chapter with its number in the Chapter list, a Project
+/// The source of a flag now: a live Chapter with its address in the Chapter list, a Project
 /// Conversation of the Project, or a source that the Project does not have now.
 async fn flag_source(
     client: &crate::statement_cache::Client,
@@ -332,11 +332,11 @@ async fn flag_source(
         Some(MemorySourceReference::Chapter { chapter_id }) => {
             let chapters =
                 crate::create_agent_run::context::chapter_list_entries(client, scope).await?;
-            (chapters.into_iter().zip(1..))
-                .find(|(chapter, _)| chapter.chapter_id == chapter_id)
-                .map_or(MemoryFlagSource::Unavailable, |(chapter, number)| {
+            (chapters.into_iter())
+                .find(|chapter| chapter.chapter_id == chapter_id)
+                .map_or(MemoryFlagSource::Unavailable, |chapter| {
                     MemoryFlagSource::Chapter {
-                        number,
+                        address: chapter.address,
                         title: chapter.title,
                     }
                 })

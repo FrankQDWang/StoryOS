@@ -593,6 +593,7 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
             volume_order: 1,
             volume_title: "Volume 1".to_owned(),
             chapter_id: "chapter-1".to_owned(),
+            address: 1,
             title: "The Harbor".to_owned(),
             length: 5,
         }],

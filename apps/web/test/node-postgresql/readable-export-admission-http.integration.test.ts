@@ -120,12 +120,12 @@ test("exportHumanReadableManuscript writes only the selected Chapters in tree or
   };
   const input = exportInput(project, [third!, first!]);
   const selected = await manuscript(input);
-  assert.equal(selected.manuscript, "Volume A\n\nChapter A\n\n\n\nVolume B\n\nChapter C\n\n\n");
+  assert.equal(selected.manuscript, "Volume A\n\n第1章 Chapter A\n\n\n\nVolume B\n\n第3章 Chapter C\n\n\n");
   assert.equal((await manuscript(exportInput(project, [second!, third!, first!]))).manuscript,
     (await manuscript(exportInput(project))).manuscript);
   // The Server compares the values of the ids, so an id in upper case names the same Chapter.
   assert.equal((await manuscript(exportInput(project, [third!.toUpperCase()]))).manuscript,
-    "Volume B\n\nChapter C\n\n\n");
+    "Volume B\n\n第3章 Chapter C\n\n\n");
 
   assert.deepEqual(await selected.sent.command.send(), { response: selected.sent.response, body: selected.sent.body });
   // The same request with only another selection.

@@ -76,7 +76,7 @@ fn a_chapter_is_changed_when_a_shown_text_is_not_the_text_now() {
         ),
     ];
     let head = |chapter_id: &str| NumberedHead {
-        number: 2,
+        address: 2,
         chapter_id: chapter_id.to_owned(),
         revision_id: "r2".to_owned(),
     };
@@ -132,7 +132,7 @@ fn a_deleted_paragraph_counts_until_a_newer_result_is_of_a_revision_without_it()
         ),
     ];
     let head = [NumberedHead {
-        number: 2,
+        address: 2,
         chapter_id: "fog".to_owned(),
         revision_id: "r2".to_owned(),
     }];
@@ -151,7 +151,7 @@ fn a_deleted_paragraph_counts_until_a_newer_result_is_of_a_revision_without_it()
 fn only_a_changed_chapter_costs_a_read() {
     let head = |revision_id: &str| {
         [NumberedHead {
-            number: 2,
+            address: 2,
             chapter_id: "fog".to_owned(),
             revision_id: revision_id.to_owned(),
         }]

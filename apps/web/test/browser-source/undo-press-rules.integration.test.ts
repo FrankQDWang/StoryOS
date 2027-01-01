@@ -10,6 +10,7 @@ import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
 import { OLD, RENAME_B, UNCHANGED, body, count, eachFrame, end, heldUndo, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 import { ACTS, START, open as openPairs, operation, press, settles } from "./undo-pairs-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // docs/design/ui-standards.md, "Proposal": where the caret is during an Author Undo, and which input and which press it takes.
 useDecisionPage();
@@ -201,7 +202,7 @@ it("takes no letter from the Undo of the delete of the open Chapter to its answe
   await undo();
   workspace.server.release(UNDO);
   await settles(workspace);
-  expect([seen(workspace)[0], workspace.button(CHAPTER_B).textContent, count(workspace, UNDO), document.querySelector("[data-local-recovery]")])
+  expect([seen(workspace)[0], withoutNumber(workspace.button(CHAPTER_B).textContent), count(workspace, UNDO), document.querySelector("[data-local-recovery]")])
     .toEqual([START, "Chapter B", 2, null]);
 });
 
