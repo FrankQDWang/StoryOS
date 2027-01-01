@@ -27,12 +27,12 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// its calls (ADR 0172), the open suggestions with the text of their new version (ADR 0117), the
 /// sentence of an earlier turn with no answer, with its section after the earlier author messages
 /// (ADR 0102), the cut answer of an earlier turn with its sentence (ADR 0177), the mark
-/// `author_edited` of a character entry with its Host sentences (ADR 0171), and the Host Tool
+/// `author_edited` of a character entry with its Host sentences (ADR 0171), the Host Tool
 /// `propose_replacement` with its paragraph of the Host instructions, the section of the
-/// replacement suggestion, and the search that goes on after a Block (ADR 0170), and the sentence
+/// replacement suggestion, and the search that goes on after a Block (ADR 0170), the sentence
 /// of the read Chapters that the author changed (ADR 0173), the paragraph of a continued scene,
 /// and the paragraph of a settled fact (issue 2784).
-pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v33";
+pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v34";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
     evidence: "Stage 3 contract proof of the Contract-Faithful Fake Destination",
@@ -86,11 +86,11 @@ pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistratio
 };
 
 /// The current Agent Plan Registration: the qualified dated version `doubao-seed-2-1-pro-260915`
-/// with qualified function calling and the mapping `v33`. Nothing is pending, so the link
+/// with qualified function calling and the mapping `v34`. Nothing is pending, so the link
 /// authorizes no probe. A later provider version is a new Registration that the author approves
-/// (ADR 0059). It replaces `fa47` with the mapping `v32`.
+/// (ADR 0059). It replaces `fa48` with the mapping `v33`.
 pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa48",
+    revision: "018f0000-0000-7001-8000-00000000fa49",
     adapter: ModelAdapter::VolcengineAgentPlanResponses,
     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
     provider_model_id: "doubao-seed-2-1-pro-260915",
