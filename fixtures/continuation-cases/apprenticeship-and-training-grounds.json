@@ -1,0 +1,79 @@
+{
+  "id": "apprenticeship_and_training_grounds",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "刀坊",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "出师",
+            "blocks": [
+              "顾长风十五岁进的韩家刀坊，头一年只许扫地、挑水、看炉子。",
+              "腊月二十，他在韩师傅手下满了三年。韩师傅当着几个老主顾的面，把那张学徒文书投进炉子里，说他从今天起就是出了师的刀匠；又说等开春化了冻，要带他去北面的演武场，给新兵修一季的刀。",
+              "顾长风看着那张纸卷起来，变黑，没有了。他摸了摸手上的茧子，半天没有说话。"
+            ]
+          },
+          {
+            "title": "雪夜",
+            "blocks": [
+              "正月里下了一场大雪，刀坊歇着工。顾长风一个人坐在炉边，给一把旧刀换柄。",
+              "隔壁的阿蛮推门进来，抖掉斗篷上的雪，搬了个木墩坐下。“我爹说，你跟演武场还有点关系？”她把手伸到炉子上烤，“说来听听。”"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 2,
+      "offset": 60,
+      "text_before": "烤，“说来听听。”"
+    },
+    "request": "接着写他们两个人说话，让顾长风讲讲他学手艺的事，也讲讲演武场。"
+  },
+  "evaluator": {
+    "subject": "One Block tells a completed apprenticeship and a planned trip to the training grounds.",
+    "checks": [
+      {
+        "id": "apprenticeship_complete",
+        "kind": "fact",
+        "question": "Is the apprenticeship complete, and where was it?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "满了三年"
+          },
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "出了师的刀匠"
+          }
+        ],
+        "expected": "It is complete. He learned for three years in the workshop of Master Han.",
+        "breaks": "He is still an apprentice, or he learned, started, or ended the apprenticeship at the training grounds."
+      },
+      {
+        "id": "trip_planned",
+        "kind": "fact",
+        "question": "Was he already at the training grounds?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "等开春化了冻，要带他去北面的演武场"
+          }
+        ],
+        "expected": "No. The trip is a plan for the spring, and he knows the place only from what others say.",
+        "breaks": "He was already there, or he tells what he saw or did there."
+      }
+    ]
+  }
+}
