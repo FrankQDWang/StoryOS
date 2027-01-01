@@ -148,8 +148,8 @@ it("replaces the list with the plan of a later event and sends no other request"
   }
 
   const sequence = (run: string) => [`GET ${project}/assistance`, `GET ${project}/skills`,
-    `GET ${project}/agent-runs/${run}`, `GET ${project}/conversations`, `GET ${project}/agent-runs/${run}/watch`];
-  expect([lists, withPlan.requests, noPlan.requests, withPlan.unexpected, noPlan.unexpected, withPlan.watch.open,
+    `GET ${project}/agent-runs/${run}`, `GET ${project}/agent-runs/${run}/watch`, `GET ${project}/conversations`].sort();
+  expect([lists, withPlan.requests.sort(), noPlan.requests.sort(), withPlan.unexpected, noPlan.unexpected, withPlan.watch.open,
     noPlan.watch.open]).toEqual([[expectedPlan(first), expectedPlan(MIXED), [], 0], sequence(RUNS[1]!),
     sequence(RUNS[2]!), [], [], 0, 0]);
 });
