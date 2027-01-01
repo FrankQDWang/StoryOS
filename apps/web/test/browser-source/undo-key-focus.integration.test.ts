@@ -361,11 +361,6 @@ it.each<[string, Place]>([
     await expect.poll(() => element(".menu")).not.toBeNull();
   }],
   ["a card is open", openCard],
-  ["the card of the paragraph rail is open", async () => {
-    await userEvent.hover(element(".paragraph-rail-place"));
-    await expect.poll(() => element("[data-paragraph-rail-card]")).not.toBeNull();
-    focused().blur();
-  }],
 ])("starts no Author Undo while %s", async (_name, enter) => {
   const workspace = await typed();
   await enter(workspace);

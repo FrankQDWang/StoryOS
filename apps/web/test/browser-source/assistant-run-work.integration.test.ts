@@ -68,12 +68,12 @@ const groups = (section: Element | null = turn()) =>
           ? `说：${item.textContent}` : item.querySelector(".work-text")?.textContent) };
   });
 const lines = (section: Element | null = turn()) => groups(section).map((group) => group.line);
-/** The text of the line `正在处理…` at the end of the work, or `null`. */
+/** The text of the line `正在思考…` at the end of the work, or `null`. */
 const processing = () => turn()?.querySelector("p[data-assistant-run-status]")?.textContent ?? null;
 const click = (index: number) => turn()!.querySelectorAll<HTMLElement>(".assistant-steps > button")[index]!.click();
 
 // One turn through its events, a reload, and the next turn. The steps of two RunSteps with a Steering Input that the
-// second one read are two groups. A group with a step that works is the live line, `正在处理…` shows when no step
+// second one read are two groups. A group with a step that works is the live line, `正在思考…` shows when no step
 // works, a click opens a group during the work, and after the end the last line has the time of the work. The turn
 // has the same lines after a reload and as an earlier turn.
 it("shows the groups of one turn through its events, after a reload, and after the next turn started", async () => {
@@ -82,7 +82,7 @@ it("shows the groups of one turn through its events, after a reload, and after t
   await expect.poll(groups).toEqual([{ line: "正在读第 1 章…", live: true, open: "false", lines: null }]);
   const noStep = { live: [processing()] };
   give({ timeline: [chapter(0x1)] });
-  await expect.poll(() => [lines(), processing()]).toEqual([["读了 1 章"], "正在处理…"]);
+  await expect.poll(() => [lines(), processing()]).toEqual([["读了 1 章"], "正在思考…"]);
   click(0);
   give({ timeline: [chapter(0x1), steering, web(0x2, "working")] });
   await expect.poll(groups).toEqual([
@@ -105,16 +105,16 @@ it("shows the groups of one turn through its events, after a reload, and after t
     .toEqual({ noStep: { live: [null] }, working: null, order: ANSWER, unexpected: [] });
 });
 
-// `正在处理…` does not show above a text that grows. At the next request of the Run, the read has no text, so the texts of
-// the earlier request go (ADR 0109), and with no step that works, `正在处理…` shows.
-it("shows no `正在处理…` above a text that grows, and `正在处理…` when the next request has no text", async () => {
+// `正在思考…` does not show above a text that grows. At the next request of the Run, the read has no text, so the texts of
+// the earlier request go (ADR 0109), and with no step that works, `正在思考…` shows.
+it("shows no `正在思考…` above a text that grows, and `正在思考…` when the next request has no text", async () => {
   const { give } = await sendMessage();
   give({ run_preview: { answer_text: "我先改第一句。", change_texts: ["雨停了。"] } });
   await expect.poll(() => turn()?.querySelector(".assistant-run-preview-answer")?.textContent).toBe("我先改第一句。");
   const growing = processing();
   // The next request of the Run has no text yet.
   give({ run_preview: undefined });
-  await expect.poll(processing).toBe("正在处理…");
+  await expect.poll(processing).toBe("正在思考…");
 
   expect([growing, turn()?.querySelector(".assistant-run-preview-answer")?.textContent ?? null,
     turn()?.querySelector("[data-run-preview-change]")?.textContent ?? null]).toEqual([null, null, null]);
@@ -197,15 +197,15 @@ it("keeps a Steering Input at the place of its send, during the work, after the 
   async () => {
     const { workspace, give } = await sendMessage();
     give({ timeline: [chapter(0x51)] });
-    await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
+    await expect.poll(work).toEqual(["读了 1 章", "正在思考…"]);
     await sendSteering(workspace, "短一点。");
     // The page read the Run after the reply, and the reply gives no sentence.
     await expect.poll(() => document.querySelector("[data-writing-assistant] [role=status]")?.textContent ?? null).toBeNull();
     // The next event gives the Run read with the retained input.
     give({});
-    await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在处理…"]);
+    await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在思考…"]);
     await workspace.reload();
-    await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在处理…"]);
+    await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在思考…"]);
     const input = lastInput(workspace).read;
     give({ timeline: [chapter(0x51), input, web(0x52, "working")] });
     await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在网上搜索「明代渡船」…"]);
@@ -226,7 +226,7 @@ it.each(["cancelled", "refused"])("keeps a Steering Input that no RunStep read a
   async (status) => {
   const { workspace, give } = await sendMessage();
   give({ timeline: [chapter(0x61)] });
-  await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
+  await expect.poll(work).toEqual(["读了 1 章", "正在思考…"]);
   await sendSteering(workspace, "短一点。");
   give({ status, ended_at: endedAfter(42) });
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
@@ -414,10 +414,10 @@ it("shows each Work Note between the groups while the Run works, and in the list
     const before = [first, chapter(0x31), keyword(0x32), second, web(0x33, "done"), failed, steering];
     give({ timeline: before });
     await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", second.text, "搜索了 1 次", failed.text,
-      "「短一点。」", "正在处理…"]);
+      "「短一点。」", "正在思考…"]);
     give({ timeline: [...before, last] });
     await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", second.text, "搜索了 1 次", failed.text,
-      "「短一点。」", last.text, "正在处理…"]);
+      "「短一点。」", last.text, "正在思考…"]);
     give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(72),
       timeline: [...before, last] });
     const listed = [said(first), "读了「渡口」", "在全书中搜索了「林舟」（3 处）", said(second), "网上搜索了「明代渡船」",
@@ -441,7 +441,7 @@ it("shows the Work Note of the Run Preview until its call arrives, also when the
   async () => {
     const { workspace, give } = await sendMessage();
     const first = note(0x41, "我先读第 3 章。");
-    // `正在处理…` does not show while a note grows.
+    // `正在思考…` does not show while a note grows.
     give({ run_preview: { work_notes: ["我先读"] } });
     await expect.poll(work).toEqual(["我先读"]);
     give({ run_preview: { work_notes: [first.text] } });
@@ -453,10 +453,10 @@ it("shows the Work Note of the Run Preview until its call arrives, also when the
     await expect.poll(work).toEqual([first.text, "读了 1 章", first.text]);
     // A read with no Run Preview, whose Run Timeline does not have the call yet, shows no note of an earlier read.
     give({ run_preview: undefined, timeline: [first, chapter(0x41)] });
-    await expect.poll(work).toEqual([first.text, "读了 1 章", "正在处理…"]);
+    await expect.poll(work).toEqual([first.text, "读了 1 章", "正在思考…"]);
     // The next call has no note.
     give({ timeline: [first, chapter(0x41), keyword(0x42)] });
-    await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", "正在处理…"]);
+    await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", "正在思考…"]);
     // A late note comes only with its call.
     const late = note(0x43, "再上网查一下。");
     give({ timeline: [first, chapter(0x41), keyword(0x42), late, web(0x43, "working")] });
@@ -475,7 +475,7 @@ async function secondGroupOpen(step: { tool_call_id?: string; subrun?: { subrun_
   const second = note(0x52, "再看一处。");
   const timeline = [first, chapter(0x51), second, step];
   sent.give({ timeline });
-  await expect.poll(work).toEqual([first.text, "读了 1 章", second.text, line, "正在处理…"]);
+  await expect.poll(work).toEqual([first.text, "读了 1 章", second.text, line, "正在思考…"]);
   click(1);
   await expect.poll(() => groups().map((group) => group.open)).toEqual(["false", "true"]);
   return { ...sent, first, second, end: () => sent.give({ status: "completed", decision: settled, results: [answer],
@@ -595,7 +595,7 @@ it("shows no line for a kind that the client does not know", async () => {
   give({ timeline: [{ kind: "later_kind", text: "x" }, chapter(0x71),
     use(0x72, { kind: "later_tool", state: "done" }), keyword(0x73)] });
 
-  await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次", "正在处理…"]);
+  await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次", "正在思考…"]);
   click(0);
 
   await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
@@ -625,7 +625,7 @@ const request = (call: object, outcome: string) =>
   ({ kind: "tool_request", decision_id: id(0x10a06), calls: [{ ...call, outcome }] });
 
 // Issue 2524, finding 2, with the decision of the review of pull request 2529 (row 3): a `pending` call has no Tool
-// Use. From its store (rows W2 and P2) the Work Note and `正在处理…` show, from its dispatch (W3, P3) to its end (W4, P4)
+// Use. From its store (rows W2 and P2) the Work Note and `正在思考…` show, from its dispatch (W3, P3) to its end (W4, P4)
 // one line shows its progress, and `decision.calls` gives no line.
 it.each([
   ["web search", web, callOf.search, "正在网上搜索「明代渡船」…", "搜索了 1 次"],
@@ -633,13 +633,13 @@ it.each([
 ] as const)("shows one line of progress for a %s from its dispatch to its end", async (_, step, call, working, done) => {
   const { workspace, give } = await sendMessage();
   give({ decision: request(call, "pending"), timeline: [note(0x51, "先查一下。")] });
-  await expect.poll(work).toEqual(["先查一下。", "正在处理…"]);
+  await expect.poll(work).toEqual(["先查一下。", "正在思考…"]);
   const stored = resultLines();
   give({ decision: request(call, "pending"), timeline: [note(0x51, "先查一下。"), step(0x51, "working")] });
   await expect.poll(work).toEqual(["先查一下。", working]);
   const dispatched = resultLines();
   give({ decision: request(call, "settled"), timeline: [note(0x51, "先查一下。"), step(0x51, "done")] });
-  await expect.poll(work).toEqual(["先查一下。", done, "正在处理…"]);
+  await expect.poll(work).toEqual(["先查一下。", done, "正在思考…"]);
   const settledCall = resultLines();
   give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(9),
     timeline: [note(0x51, "先查一下。"), step(0x51, "done")] });
@@ -663,7 +663,7 @@ it.each([
   give({ decision: request(call, outcome), timeline: [] });
   await expect.poll(resultLines).toEqual([line]);
 
-  expect({ before, after: work() }).toEqual({ before: [], after: ["正在处理…"] });
+  expect({ before, after: work() }).toEqual({ before: [], after: ["正在思考…"] });
 });
 
 // Issue 2524, rows W6 and P6, and issue 2539: the working line of a dispatched call goes when the call has no known
@@ -685,7 +685,7 @@ it.each([
       call: decision.calls[0], late_result: false }] });
 
     await expect.poll(() => ({ work: work(), unknown: unknownLines(), results: resultLines() }))
-      .toEqual({ work: ["正在处理…"], unknown: [line], results: [] });
+      .toEqual({ work: ["正在思考…"], unknown: [line], results: [] });
     expect(workspace.server.unexpected).toEqual([]);
   });
 
@@ -706,8 +706,8 @@ it("names the dispatched web search in the live line while the second search of 
 
 // Issue 2524, review of pull request 2529, row 16: a read compares the note of the Run Preview with the note at its
 // place among the notes of the Run. When the call of the note is stored, the note has the same place as before, so it is
-// not new text, and `正在处理…` shows when no step works. The next note then has the next place.
-it("shows 正在处理… when the call of a note is stored and when the next note did not change", async () => {
+// not new text, and `正在思考…` shows when no step works. The next note then has the next place.
+it("shows 正在思考… when the call of a note is stored and when the next note did not change", async () => {
   const { workspace, give } = await sendMessage();
   const first = "我先读第三章。";
   const second = "再查一下渡船。";
@@ -715,14 +715,14 @@ it("shows 正在处理… when the call of a note is stored and when the next no
   await expect.poll(work).toEqual([first]);
   const timeline = [note(0x58, first), chapter(0x58, "done")];
   give({ run_preview: undefined, timeline });
-  await expect.poll(work).toEqual([first, "读了 1 章", "正在处理…"]);
+  await expect.poll(work).toEqual([first, "读了 1 章", "正在思考…"]);
   give({ run_preview: { work_notes: [second] }, timeline });
   await expect.poll(work).toEqual([first, "读了 1 章", second]);
   give({ run_preview: { work_notes: [second] }, timeline });
 
-  await expect.poll(processing).toBe("正在处理…");
+  await expect.poll(processing).toBe("正在思考…");
   expect({ work: work(), unexpected: workspace.server.unexpected })
-    .toEqual({ work: [first, "读了 1 章", second, "正在处理…"], unexpected: [] });
+    .toEqual({ work: [first, "读了 1 章", second, "正在思考…"], unexpected: [] });
 });
 
 // Issue 2524, finding 7: a Skill shows its name for the author (the description before `：`) in its step line, while it

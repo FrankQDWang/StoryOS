@@ -79,8 +79,8 @@ it("shows only the manuscript, and keeps the caret and the text at the top of th
   await enter();
   const lineHeight = Number.parseFloat(getComputedStyle(paragraph).lineHeight);
   expect([place(), Math.abs(top() - before) <= lineHeight]).toEqual([[true, true, 60], true]);
-  expect([shows(".editor-panel h2"), shows("[data-chapter-count]"), shows("[data-manuscript-more]"), shows(".paragraph-rail")])
-    .toEqual([true, true, true, true]);
+  expect([shows(".editor-panel h2"), shows("[data-chapter-count]"), shows("[data-manuscript-more]")])
+    .toEqual([true, true, true]);
   await userEvent.click(button());
   expect([state(), place(), Math.abs(top() - before) <= lineHeight, localStorage.getItem("column_widths")])
     .toEqual([USUAL, [true, true, 60], true, null]);

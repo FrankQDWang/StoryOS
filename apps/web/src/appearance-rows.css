@@ -19,7 +19,6 @@
 .appearance-row button > span { font: var(--text-17) var(--font-serif); line-height: 18px; }
 .appearance-row circle { color: var(--line-strong); }
 .look-paper { color: var(--canvas); }
-.look-accent { color: var(--accent); }
 
 .appearance-row :is(small, big) { color: var(--muted); line-height: 1; }
 .appearance-row small { font-size: var(--text-12); }

@@ -628,15 +628,15 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     await panel.refresh();
 
     expect({ inProgress, settled: panel.exchanges().at(-1), history: panel.historyButton().disabled }).toEqual({
-      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: false,
+      inProgress: { runStatus: "正在思考…", history: true, cancel: true, send: false,
         reads: [`GET /agent-runs/${claimed.runId}/watch`] },
       settled: ["A in progress", "Answer to A in progress"],
       history: false,
     });
   });
 
-// The text of the answer of an open grows as the text of a Run Watch read, so `正在处理…` does not show above it.
-it("shows no 正在处理… above the growing answer of the newest Run of an opened Conversation", async () => {
+// The text of the answer of an open grows as the text of a Run Watch read, so `正在思考…` does not show above it.
+it("shows no 正在思考… above the growing answer of the newest Run of an opened Conversation", async () => {
   const claimed = run(id("f14"), A, "A in progress", { status: "claimed" });
   const panel = await openPanel({ runs: [earlier[0]!, claimed], stored: current,
     list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")], runOverride: { run_preview: { answer_text: "节奏偏慢。" } } });
@@ -681,7 +681,7 @@ it("shows the time of the newest Run of a Conversation from its open in 历史�
     list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")], started: new Date(Date.now() - 600_000).toISOString() });
   await panel.open(A);
 
-  expect([panel.runStatus(), panel.time()]).toEqual(["正在处理…", expect.stringMatching(/^10 分 \d+ 秒$/)]);
+  expect([panel.runStatus(), panel.time()]).toEqual(["正在思考…", expect.stringMatching(/^10 分 \d+ 秒$/)]);
 });
 
 it("shows an empty panel in a new browser session and reads no Conversation, only their list", async () => {

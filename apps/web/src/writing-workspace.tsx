@@ -6,6 +6,7 @@ import { LookSwitch } from "./look-switch.tsx";
 import { WritingAssistantPanel, type AssistantContext, type ConversationOpener } from "./writing-assistant-panel.tsx";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
+import { showScrollThumb } from "./scroll-thumb.ts";
 import type { AssistantRequestRecord } from "./assistant-request-record.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { ShowTree } from "./tree-sentence.tsx";
@@ -102,7 +103,7 @@ export function WritingWorkspace({
         <FocusModeButton ref={focusModeButton} on={focusMode} onToggle={toggleFocusMode} />
         {more}
       </div>
-      <section className="editor-panel">{editor}</section>
+      <section className="editor-panel" onScroll={(event) => { showScrollThumb(event.currentTarget); }}>{editor}</section>
       {drawer}
       <WritingAssistantPanel
         key={assistant === undefined ? "unbound" : `${assistant.scope.owner_user_id}:${assistant.scope.project_id}`}

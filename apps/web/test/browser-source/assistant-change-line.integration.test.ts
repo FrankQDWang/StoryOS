@@ -23,7 +23,7 @@ afterAll(async () => { await page.viewport(width, height); });
 const PACED = { timeout: 10_000 };
 const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
 const WRITING = "正在写修改建议…";
-const PROCESSING = "正在处理…";
+const PROCESSING = "正在思考…";
 const CHANGE = "林舟把铜铃攥紧，没有回头。船夫把船推离了渡口，雾从江面上慢慢退开，对岸的灯一盏一盏亮起来。";
 const SECOND = "船夫没有说话。";
 const PROPOSAL = id(0x10e01);
@@ -70,7 +70,7 @@ const texts = () => {
   return list === null || !list.checkVisibility() ? null
     : [...list.querySelectorAll("[data-run-preview-change]")].map((text) => text.textContent);
 };
-/** Each part of the work in order: a Work Note, a bubble, `正在处理…`, or the line of a group and its open list. */
+/** Each part of the work in order: a Work Note, a bubble, `正在思考…`, or the line of a group and its open list. */
 const work = () => [...document.querySelector(
   "[data-assistant-current-run] [data-assistant-work]")?.children ?? []].flatMap((part) => {
   if (!part.matches(".assistant-steps")) return [part.textContent];

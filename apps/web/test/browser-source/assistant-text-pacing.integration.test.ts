@@ -302,9 +302,9 @@ it("paces the change texts of a Run as its answer text", async () => {
     .toEqual([true, "true"]);
 });
 
-const processing = () => document.querySelector("[data-assistant-run-status]")?.textContent === "正在处理…";
+const processing = () => document.querySelector("[data-assistant-run-status]")?.textContent === "正在思考…";
 
-it("shows no 正在处理… between two reads of a text that grows", async () => {
+it("shows no 正在思考… between two reads of a text that grows", async () => {
   const { give } = await sendMessage();
   let frames = 0;
   let seen = 0;
@@ -333,7 +333,7 @@ it("shows no 正在处理… between two reads of a text that grows", async () =
     .toEqual({ frames: true, seen: 0, grew: true });
 });
 
-it("shows 正在处理… when a read brings no new text and the note shows whole", async () => {
+it("shows 正在思考… when a read brings no new text and the note shows whole", async () => {
   const { give } = await sendMessage();
   const said = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
   const note = () => document.querySelector<HTMLElement>("[data-work-note]")?.textContent ?? "";
@@ -755,8 +755,8 @@ it("shows only the new answer after a Steering Input, from its first character",
 });
 
 // Issue 2524, review of pull request 2529, row 4 (row A4'): the text of a response goes before all of it showed. Its
-// characters that did not show release nothing, so `正在处理…` shows when no other text grows.
-it("shows 正在处理… when a text goes before all of it showed", async () => {
+// characters that did not show release nothing, so `正在思考…` shows when no other text grows.
+it("shows 正在思考… when a text goes before all of it showed", async () => {
   const { workspace, give } = await sendMessage();
   give({ run_preview: { answer_text: TEXT.slice(0, 60) } });
   await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(5);

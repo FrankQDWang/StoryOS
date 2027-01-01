@@ -471,12 +471,12 @@ function seen() {
   };
 }
 /** The exchange of `MESSAGE` with its reference and its Skill, as it shows from the click. */
-const SHOWN = { message: MESSAGE, labels: [REFERENCE_LABEL, SKILL_LABEL], processing: "正在处理…" };
+const SHOWN = { message: MESSAGE, labels: [REFERENCE_LABEL, SKILL_LABEL], processing: "正在思考…" };
 /** The page before the click: no exchange, and the message with its chips in the composer. */
 const BEFORE = { current: null, history: [], text: MESSAGE, chips: [REFERENCE_LABEL, SKILL.reference.name],
   status: null };
 
-it("shows the message, its labels, and 正在处理… at the click, and keeps the composer empty to the admission",
+it("shows the message, its labels, and 正在思考… at the click, and keeps the composer empty to the admission",
   async () => {
     const panel = await openPanel({ skills: [SKILL], held: [CREATE] });
     await panel.sendWithSkill();
@@ -512,7 +512,7 @@ it("shows the earlier exchange above the new message at the click in a Conversat
   await expect.poll(() => seen().status).toBe(REFUSED);
 
   expect({ clicked, failed: seen() }).toEqual({
-    clicked: { current: { message: "Again.", labels: [], processing: "正在处理…" }, history: [MESSAGE], text: "",
+    clicked: { current: { message: "Again.", labels: [], processing: "正在思考…" }, history: [MESSAGE], text: "",
       chips: [], status: null },
     failed: { current: earlier, history: [], text: "Again.", chips: [], status: REFUSED },
   });
@@ -579,7 +579,7 @@ it("tells after 30 seconds that a send has no answer, and 停止 gives the messa
     await userEvent.click(button(STOP));
 
     expect({ early, late, same, typing, stopped: seen(), dispatch: panel.view().dispatch }).toEqual({
-      early: { line: "正在处理…", shimmer: true, stop: true },
+      early: { line: "正在思考…", shimmer: true, stop: true },
       late: { line: "暂时连不上，连上后会自动发出。", shimmer: false, stop: true }, same: true,
       typing: { send: false, stop: true },
       stopped: { ...BEFORE, text: `${MESSAGE}\nMore.` }, dispatch: "idle" });

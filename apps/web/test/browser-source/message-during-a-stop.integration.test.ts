@@ -27,7 +27,7 @@ const DECISION = id("010b04");
 const CANCEL = `POST ${P}/agent-runs/${RUN}/cancel`;
 const FIRST = "帮我看看这一段。";
 const MESSAGE = "换个写法。";
-const PROCESSING = "正在处理…";
+const PROCESSING = "正在思考…";
 const STOPPING = "正在停止…";
 
 const panel = () => document.querySelector<HTMLElement>("[data-writing-assistant]")!;

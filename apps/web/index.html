@@ -8,6 +8,20 @@
     <link rel="stylesheet" href="./src/writing-workspace.css" />
     <link rel="stylesheet" href="./src/new-project.css" />
     <link rel="stylesheet" href="./src/home-page.css" />
+    <link rel="stylesheet" href="./src/page-load.css" />
   </head>
-  <body><main id="app" aria-live="polite">正在验证 StoryOS 协议…</main><script type="module" src="./src/main.ts"></script></body>
+  <body>
+    <main id="app" aria-live="polite"></main>
+    <!-- The load page (src/page-load.css). It shows while #app is empty. -->
+    <div class="page-load">
+      <svg viewBox="0 0 16 16" role="img" aria-label="正在打开">
+        <clipPath id="page-load-drop"><path d="M8 1.9C8 1.9 3.3 6.9 3.3 10a4.7 4.7 0 0 0 9.4 0C12.7 6.9 8 1.9 8 1.9z" /></clipPath>
+        <g clip-path="url(#page-load-drop)"><g class="page-load-ink">
+          <path class="page-load-wave look-accent" d="M-20 0q2.35-1.15 4.7 0t4.7 0q2.35-1.15 4.7 0t4.7 0q2.35-1.15 4.7 0t4.7 0q2.35-1.15 4.7 0t4.7 0q2.35-1.15 4.7 0t4.7 0V14H-20z" fill="currentColor" />
+        </g></g>
+        <path d="M8 1.9C8 1.9 3.3 6.9 3.3 10a4.7 4.7 0 0 0 9.4 0C12.7 6.9 8 1.9 8 1.9z" fill="none" stroke="currentColor" stroke-width="0.7" stroke-linejoin="round" />
+      </svg>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
 </html>

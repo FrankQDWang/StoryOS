@@ -142,7 +142,7 @@ it("keeps the sentence above the manuscript at the left edge of the text, and th
     narrow: { moved: 0, lines: 2, above: true }, smallest: { moved: 0, lines: 2, above: true } });
 });
 
-it("has the soft edge at the bottom of the tree, a menu, and a card, and their scroll and the scroll of the lines card do not move the page",
+it("has the soft edge at the bottom of the tree, a menu, and a card, and their scroll does not move the page",
   async () => {
     await page.viewport(1440, 860);
     const workspace = await openWorkspace();
@@ -162,12 +162,9 @@ it("has the soft edge at the bottom of the tree, a menu, and a card, and their s
     const card = await edge(document.querySelector(".export-card .workspace-card-content")!);
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => document.querySelector(".export-card")).toBeNull();
-    await userEvent.hover(root.querySelector(".paragraph-rail-lines")!);
-    await expect.poll(() => root.querySelector("[data-paragraph-rail-card]")).not.toBeNull();
 
     const common = { contain: "contain", ...SOFT_EDGE };
-    expect({ tree, free, menu, card, lines: contain(root.querySelector("[data-paragraph-rail-card]")!) })
-      .toEqual({ tree: common, free: "8px", menu: common, card: common, lines: "contain" });
+    expect({ tree, free, menu, card }).toEqual({ tree: common, free: "8px", menu: common, card: common });
   });
 
 it("gives a card button, a symbol button, and each disabled control one look with no opacity", async () => {

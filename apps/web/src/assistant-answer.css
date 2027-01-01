@@ -1,4 +1,5 @@
-.assistant-answer { font-size: var(--text-14); line-height: 1.75; }
+/* An answer, and a Work Note while the Run works: it has the form of an answer from its first character. */
+.assistant-answer, div.work-say { font-size: var(--text-14); line-height: 1.75; }
 /* The blocks of an answer of the model and of a Work Note. A line feed in a block is a line break. */
 .text-blocks { white-space: pre-wrap; }
 /* `:where` keeps the reset below the gap rule. */

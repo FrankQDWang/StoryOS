@@ -44,7 +44,7 @@ const passes = async (seconds: number) => {
 /** The page has the time `seconds` after the start of the Run, and the test moves its clock. */
 async function runs(seconds: number) {
   const sent = await sendMessage();
-  await expect.poll(live).toEqual(["正在处理…"]);
+  await expect.poll(live).toEqual(["正在思考…"]);
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: START + seconds * 1000 });
   sent.give({ started_at: after(0) });
   return sent;
@@ -72,7 +72,7 @@ it("shows the time from 15 s after the start, at each second and at each form of
     await expect.poll(live).toEqual([]);
 
     expect({ steps, line: document.querySelector("[data-assistant-steps]")?.textContent, times: document.querySelectorAll("[data-work-time]").length })
-      .toEqual({ steps: [["正在处理…"], ["正在处理… 15 秒"], ["正在处理… 16 秒"], ["正在读第 1 章… 1 分 11 秒"],
+      .toEqual({ steps: [["正在思考…"], ["正在思考… 15 秒"], ["正在思考… 16 秒"], ["正在读第 1 章… 1 分 11 秒"],
         ["正在写修改建议… 1 分 12 秒"]], line: "用时 1 分 12 秒 · 读了 1 章", times: 0 });
   });
 
@@ -90,17 +90,17 @@ it("shows the time only at the last live line, and none while the answer text gr
 
 it("goes on with the time after a steering message and after a reload", async () => {
   const { workspace, give } = await sendMessage();
-  await expect.poll(live).toEqual(["正在处理…"]);
+  await expect.poll(live).toEqual(["正在思考…"]);
   // A step names the read, and the time is of the real clock, because the send and the reload need real timers.
   give({ started_at: new Date(Date.now() - 600_000).toISOString() });
-  await expect.poll(live).toEqual([expect.stringMatching(/^正在处理… 10 分 \d+ 秒$/)]);
+  await expect.poll(live).toEqual([expect.stringMatching(/^正在思考… 10 分 \d+ 秒$/)]);
   await send("短一点。");
   await expect.poll(() => workspace.server.requests.some((name) => name.endsWith(`${RUN}/steering-inputs`))).toBe(true);
   const steered = live();
   await workspace.reload();
-  await expect.poll(live).toEqual([expect.stringMatching(/^正在处理… 10 分 \d+ 秒$/)]);
+  await expect.poll(live).toEqual([expect.stringMatching(/^正在思考… 10 分 \d+ 秒$/)]);
 
-  expect(steered).toEqual([expect.stringMatching(/^正在处理… 10 分 \d+ 秒$/)]);
+  expect(steered).toEqual([expect.stringMatching(/^正在思考… 10 分 \d+ 秒$/)]);
 });
 
 // The words and the lines keep their place, the view does not scroll, and a screen reader gets only the words.

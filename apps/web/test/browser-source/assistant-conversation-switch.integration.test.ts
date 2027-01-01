@@ -324,14 +324,14 @@ it("shows each turn of the selected Conversation at the answer of its one reques
   });
 
 it.each(["queued", "claimed", "paused"])(
-  "shows `正在处理…` and follows the newest Run of a selected Conversation that is %s, with no Run read", async (status) => {
+  "shows `正在思考…` and follows the newest Run of a selected Conversation that is %s, with no Run read", async (status) => {
     const panel = await openPanel({ conversations: [A], shown: { [RUNS[2]!.runId]: { ...WORKING, status } } });
     await panel.select(A);
     await expect.poll(panel.watching).toBe(1);
 
     expect({ exchanges: panel.exchanges(), line: panel.currentSection()
       ?.querySelector("[data-assistant-run-status] .work-text")?.textContent, unexpected: panel.unexpected,
-      unused: panel.unused() }).toEqual({ exchanges: [...A_SHOWN.slice(0, 2), ["A third"]], line: "正在处理…",
+      unused: panel.unused() }).toEqual({ exchanges: [...A_SHOWN.slice(0, 2), ["A third"]], line: "正在思考…",
       unexpected: [], unused: [] });
   });
 
