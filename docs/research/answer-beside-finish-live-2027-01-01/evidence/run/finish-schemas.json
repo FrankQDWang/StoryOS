@@ -1,0 +1,29 @@
+[
+  {
+    "finish_arguments": {
+      "used_memory": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "entry",
+            "sentence"
+          ],
+          "properties": {
+            "entry": {
+              "type": "integer",
+              "description": "The id of the entry in the section Memory index."
+            },
+            "sentence": {
+              "type": "string",
+              "description": "Exactly one sentence of the entry text, copied exactly."
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "Each Memory entry whose text you used for the answer or for the proposed change. An empty list when you used no entry."
+      }
+    },
+    "requests": 26
+  }
+]

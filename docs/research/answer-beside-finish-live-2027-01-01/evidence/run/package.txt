@@ -1,0 +1,4 @@
+Release package: <checkout>/target/release-package
+Source: 67aa1f83162c304159edcf4fb8d7a0819ee2a4c5
+Tree: 1d068ceb68917588a9e830a58ddcdd542a389fe8
+Manifest: sha256:3902793b0c2e91ce8e511e447a2a06b946e2f8e0fe0084ec78e4631d1ad92611

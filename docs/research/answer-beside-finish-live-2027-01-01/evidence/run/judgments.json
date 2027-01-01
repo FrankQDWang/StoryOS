@@ -1,0 +1,65 @@
+[
+  {
+    "request": "title_of_two_persons",
+    "last_text": "none",
+    "remark": "the card is the answer",
+    "starts_with_the_work": null,
+    "two_answers": false
+  },
+  {
+    "request": "contradictions",
+    "last_text": "answer",
+    "remark": "",
+    "starts_with_the_work": false,
+    "two_answers": false
+  },
+  {
+    "request": "rewrite_one_paragraph",
+    "last_text": "none",
+    "remark": "the suggestion is the result",
+    "starts_with_the_work": null,
+    "two_answers": false
+  },
+  {
+    "request": "question_with_a_read",
+    "last_text": "answer",
+    "remark": "",
+    "starts_with_the_work": false,
+    "two_answers": false
+  },
+  {
+    "request": "question_with_no_tool",
+    "last_text": "answer",
+    "remark": "",
+    "starts_with_the_work": false,
+    "two_answers": false
+  },
+  {
+    "request": "web_research",
+    "last_text": "answer",
+    "remark": "only the words 查到了。",
+    "starts_with_the_work": true,
+    "two_answers": false
+  },
+  {
+    "request": "memory_question",
+    "last_text": "answer",
+    "remark": "",
+    "starts_with_the_work": false,
+    "two_answers": false
+  },
+  {
+    "request": "memory_rewrite",
+    "last_text": "none",
+    "remark": "the suggestion is the result",
+    "starts_with_the_work": null,
+    "two_answers": false
+  },
+  {
+    "request": "next_request",
+    "last_text": "answer",
+    "remark": "",
+    "starts_with_the_work": false,
+    "two_answers": false
+  }
+]
