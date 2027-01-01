@@ -31,9 +31,9 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// `propose_replacement` with its paragraph of the Host instructions, the section of the
 /// replacement suggestion, and the search that goes on after a Block (ADR 0170), the sentence
 /// of the read Chapters that the author changed (ADR 0173), the paragraph of a continued scene,
-/// the paragraph of a settled fact (issue 2784), and the paragraph of the facts that a new text
-/// states (issue 2785).
-pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v36";
+/// the paragraph of a settled fact (issue 2784), the paragraph of the facts that a new text
+/// states (issue 2785), and the paragraphs of what the reader and a character know (issue 2783).
+pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v37";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
     evidence: "Stage 3 contract proof of the Contract-Faithful Fake Destination",
@@ -87,11 +87,11 @@ pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistratio
 };
 
 /// The current Agent Plan Registration: the qualified dated version `doubao-seed-2-1-pro-260915`
-/// with qualified function calling and the mapping `v36`. Nothing is pending, so the link
+/// with qualified function calling and the mapping `v37`. Nothing is pending, so the link
 /// authorizes no probe. A later provider version is a new Registration that the author approves
-/// (ADR 0059). It replaces `fa49` with the mapping `v34`.
+/// (ADR 0059). It replaces `fa51` with the mapping `v36`.
 pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa51",
+    revision: "018f0000-0000-7001-8000-00000000fa52",
     adapter: ModelAdapter::VolcengineAgentPlanResponses,
     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
     provider_model_id: "doubao-seed-2-1-pro-260915",
