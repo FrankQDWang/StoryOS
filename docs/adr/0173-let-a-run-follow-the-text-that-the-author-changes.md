@@ -2,7 +2,7 @@
 
 A Run compared Chapter Revisions, and the last one that it got was the base of a suggestion. So an edit of one paragraph refused a suggestion for another one, and ended a Run whose message named a paragraph.
 
-The Host now compares texts. A suggestion opens when its paragraph has the text that the model read last, and the Chapter Head is its base. Named paragraphs follow the Head at each step. While a Chapter does not have the text that a result showed, each request has one sentence with its number, and the model reads it again. A request that continues the response of an earlier Run still carries the text that the model read there, so each comparison has that text too. Only the reads of the Run itself decide which paragraphs it can change.
+The Host now compares texts. A suggestion opens when its paragraph has the text that the model read last, and the Chapter Head is its base. Named paragraphs follow the Head at each step. While a Chapter does not have the text that a result showed, each request has one sentence with its number, and the model reads it again. A request that continues the response of an earlier Run still carries the text that the model read there, so each comparison has that text too. A part of a paragraph is no read of it. Only the reads of the Run itself decide which paragraphs it can change.
 
 ## Considered options
 

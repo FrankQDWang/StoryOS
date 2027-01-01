@@ -2,8 +2,6 @@
 //! Proposal: it keeps its record on the Model Attempt of the call, and the card of the author reads
 //! that record.
 
-use std::collections::HashMap;
-
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{ProposedReplacement, REPLACEMENT_WAITS_RESULT, ToolCallState};
 
@@ -18,14 +16,7 @@ pub(crate) async fn execute(
     row: &ToolCallRow,
     proposed: &ProposedReplacement,
 ) -> Result<(), CompleteAgentRunError> {
-    let run = crate::agent_run_work::load_run_phase(client, claim).await?;
-    let read_texts: HashMap<String, String> =
-        crate::agent_run_propose_edit::open_set(client, claim, &run)
-            .await?
-            .locations
-            .into_iter()
-            .filter_map(|location| Some((location.block_id, location.block_text?)))
-            .collect();
+    let read_texts = crate::open_blocks::read_block_texts(client, claim).await?;
     let chapters = crate::agent_run_read_chapter::readable_chapters(client, claim).await?;
     let suggestion = match proposed.admit(&chapters, &read_texts) {
         Ok(suggestion) => suggestion,

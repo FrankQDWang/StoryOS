@@ -506,8 +506,8 @@ async fn a_later_propose_edit_call_on_the_moved_reference_opens_the_proposal_on_
         0,
         "refused",
         "changed_head",
-        "The Host refused this call because it names a paragraph whose text changed after this Run \
-         read it, so no Proposal opened."
+        "The Host refused this call because it names a paragraph whose text changed after you read it \
+         in this conversation, so no Proposal opened."
     ]);
 
     // The author changed each paragraph of the call of the first RunStep, so it is refused. The next

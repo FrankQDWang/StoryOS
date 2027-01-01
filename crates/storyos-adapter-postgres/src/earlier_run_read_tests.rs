@@ -4,20 +4,22 @@
 use serde_json::{Value, json};
 use storyos_application::ConversationSelection;
 use storyos_core::{
-    AuthorEditPrimitive, InsertionPlace, InsertionPoint, ProposalSelectionIntent, TextPoint,
-    block_text_digest,
+    AuthorEditPrimitive, InsertionPlace, InsertionPoint, ProposalSelectionIntent,
+    SelectionReference, TextPoint, block_text_digest,
 };
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_propose_edit::{opened, propose_edit_calls};
 use crate::shared_tests::agent_run_propose_replacement::{doubt, script};
-use crate::shared_tests::agent_run_read_chapter::read_head;
+use crate::shared_tests::agent_run_read_chapter::{read_head, write_blocks};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_structure::titled_chapter;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::open_blocks::{Fixture, opened_operations, refused};
+use crate::shared_tests::update_structure::tree;
 use crate::statement_cache::Client;
 
 fn replace(block: &str, (from, to): (u32, u32), text: &str) -> AuthorEditPrimitive {
@@ -55,7 +57,7 @@ struct Talk<'a> {
 impl Talk<'_> {
     /// Completes a Run on the open Chapter `chapter_id`.
     async fn run(&self, prefix: &str, chapter_id: &str, message: &str) -> String {
-        self.run_at(prefix, chapter_id, message, None).await
+        self.run_at(prefix, chapter_id, message, (None, None)).await
     }
 
     async fn run_at(
@@ -63,7 +65,7 @@ impl Talk<'_> {
         prefix: &str,
         chapter_id: &str,
         message: &str,
-        insertion_point: Option<InsertionPoint>,
+        (insertion_point, references): (Option<InsertionPoint>, Option<Vec<SelectionReference>>),
     ) -> String {
         let conversation = match prefix == self.conversation {
             true => ConversationSelection::New,
@@ -73,12 +75,28 @@ impl Talk<'_> {
             message,
             conversation,
             insertion_point,
+            references,
             ..Default::default()
         };
         let scope = &self.fixture.scope;
         let run_id = (admission.admit(self.store, scope, chapter_id, prefix)).await;
         complete(self.store, self.admin, scope, &run_id).await;
         run_id
+    }
+
+    /// The destination loses each response of the Project, so the next Run starts again.
+    async fn lose_responses(&self) {
+        let project_id = self.fixture.scope.project_id.as_ref();
+        (self.admin)
+            .execute(
+                "UPDATE storyos.model_attempts
+                    SET payload = jsonb_set(payload, '{produced_binding,reference_condition}',
+                                            '\"confirmed_expired\"')
+                  WHERE project_id = $1::text::uuid AND payload ? 'produced_binding'",
+                &[&project_id],
+            )
+            .await
+            .unwrap();
     }
 
     /// The calls of `propose_edit` of the Run, and the Blocks whose change opened.
@@ -90,7 +108,8 @@ impl Talk<'_> {
     }
 }
 
-const CHANGED: &str = "it names a paragraph whose text changed after this Run read it";
+const CHANGED: &str =
+    "it names a paragraph whose text changed after you read it in this conversation";
 const UNREAD: &str =
     "it names a block that is not in the last text of its Chapter that this Run got";
 
@@ -167,18 +186,9 @@ async fn a_change_is_compared_with_the_text_that_the_model_read_in_an_earlier_ru
         let run_id = talk.run(prefix, fog, &message).await;
         observed.push((row, talk.outcome(&run_id).await));
     }
-    // The destination lost the responses, so the next Run sends its full input. The model has no text of the
-    // earlier Runs, and the Host compares with the Revision that the Run read.
-    admin
-        .execute(
-            "UPDATE storyos.model_attempts
-                SET payload = jsonb_set(payload, '{produced_binding,reference_condition}',
-                                        '\"confirmed_expired\"')
-              WHERE project_id = $1::text::uuid AND payload ? 'produced_binding'",
-            &[&fixture.scope.project_id.as_ref()],
-        )
-        .await
-        .unwrap();
+    // The next Run sends its full input. The model has no text of the earlier Runs, and the Host compares with
+    // the Revision that the Run read.
+    talk.lose_responses().await;
     let message = format!("{third}\nSCRIPT:propose_block {}", a[5]);
     let run_id = talk.run("c6f", fog, &message).await;
     observed.push(("the Run started again", talk.outcome(&run_id).await));
@@ -245,7 +255,7 @@ async fn a_read_of_an_earlier_run_makes_no_block_a_target() {
         base_authoritative_revision_id: head.clone(),
         place: InsertionPlace::Caret { point },
     };
-    let hidden = (talk.run_at("d0f", chapter_a, &change(&a[1]), Some(caret))).await;
+    let hidden = (talk.run_at("d0f", chapter_a, &change(&a[1]), (Some(caret), None))).await;
     assert_eq!(
         (talk.outcome(&again).await, talk.outcome(&hidden).await),
         (
@@ -255,71 +265,159 @@ async fn a_read_of_an_earlier_run_makes_no_block_a_target() {
     );
 }
 
-/// A result for a place with doubt is for the text that the model read last. It is the same rule when that
-/// read was in this Run and when it was in an earlier one.
+/// A Run with the caret in a Block gets a part of the Block, and that is no read of it. The caret is in the
+/// first Block, and the author selects the second one, which goes out whole. The author changed the two
+/// before it. Then the caret is in the third Block, which has no change.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_replacement_result_is_for_the_text_that_the_model_read_last() {
+async fn a_part_of_a_block_in_an_earlier_run_is_no_read_of_it() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let sentences = ["One, two.", "Three.", "Four, five."];
+    let fixture = Fixture::with(&store, &admin, "d9b", 0xd9c0, &sentences).await;
+    let (scope, chapter_a, fog) = (&fixture.scope, &fixture.chapter_a, &fixture.fog);
+    let a = fixture.blocks(&admin, chapter_a).await;
+    // Text follows each open Chapter, so each request has the same Tools and continues the response.
+    let now = tree(&store, scope).await;
+    let volume = now.volumes[0].volume_id.as_ref();
+    let end = titled_chapter(&store, scope, "d9c6", volume, "End", now.tree_revision).await;
+    fixture
+        .open(&store, &admin, 0xd9c7, (chapter_a, &end))
+        .await;
+    let place = (fixture.session.as_str(), 3, "d9c8");
+    let write = write_blocks(&store, &admin, scope, place, &end, &["Dawn came."]).await;
+    store.apply_author_edit(&write).await.unwrap();
+    let talk = Talk {
+        store: &store,
+        admin: &admin,
+        fixture: &fixture,
+        conversation: "d9d",
+    };
+    fixture.open(&store, &admin, 0xd9c9, (&end, fog)).await;
+    talk.run("d9d", fog, "SCRIPT:read_chapter 1").await;
+    fixture.open(&store, &admin, 0xd9ca, (fog, chapter_a)).await;
+    for (sequence, suffix, edit) in [
+        (4, 0xd9cb, replace(&a[0], (8, 8), " and a half")),
+        (5, 0xd9cc, replace(&a[1], (5, 5), " now")),
+    ] {
+        let edit = (fixture.edit(&store, &admin, (sequence, suffix), chapter_a, vec![edit])).await;
+        fixture.act(&store, edit).await;
+    }
+    let head = read_head(&admin, chapter_a).await.revision_id;
+    assert_eq!(
+        texts(&admin, &head).await,
+        json!(["One, two and a half.", "Three now.", "Four, five."])
+    );
+    let caret = |block: &str| {
+        let point = TextPoint {
+            manuscript_block_id: block.to_owned(),
+            offset: 4,
+        };
+        Some(InsertionPoint {
+            chapter_id: chapter_a.clone(),
+            base_authoritative_revision_id: head.clone(),
+            place: InsertionPlace::Caret { point },
+        })
+    };
+    let change = |read: &str, block: &str| {
+        format!("SCRIPT:read_chapter 1:{read}\nSCRIPT:propose_block {block}")
+    };
+    let question = "Is the rain heavy?";
+    let second = |offset| TextPoint {
+        manuscript_block_id: a[1].clone(),
+        offset,
+    };
+    let second = SelectionReference::ChapterText {
+        chapter_id: chapter_a.clone(),
+        base_authoritative_revision_id: head.clone(),
+        start: second(0),
+        end: second(10),
+    };
+    let named = (caret(&a[0]), Some(vec![second]));
+    talk.run_at("d9e", chapter_a, question, named).await;
+    fixture.open(&store, &admin, 0xd9cd, (chapter_a, fog)).await;
+    let part = talk.run("d9f", fog, &change("3-3", &a[0])).await;
+    let named = talk.run("da0", fog, &change("3-3", &a[1])).await;
+    fixture.open(&store, &admin, 0xd9ce, (fog, chapter_a)).await;
+    talk.run_at("db4", chapter_a, question, (caret(&a[2]), None))
+        .await;
+    fixture.open(&store, &admin, 0xd9cf, (chapter_a, fog)).await;
+    let same = talk.run("dc0", fog, &change("2-2", &a[2])).await;
+
+    // The Chapters that the first request of each Run names, because the model has an old text of them.
+    let told = json_of(
+        &admin,
+        "SELECT jsonb_agg(payload #> '{operation_requirement,continued_changed_chapters}'
+                          ORDER BY run_id)::text
+           FROM storyos.operation_requirements
+          WHERE run_id = ANY($1::text[]::uuid[]) AND decision_position = 0
+            AND requirement_role = 'primary'",
+        &[&&[&part, &named, &same][..]],
+    )
+    .await;
+    assert_eq!(told, json!([[1], [1], null]));
+    let opens = |block: &str| (vec![opened(1)], vec![json!([chapter_a, head, block])]);
+    assert_eq!(
+        [
+            talk.outcome(&part).await,
+            talk.outcome(&named).await,
+            talk.outcome(&same).await,
+        ],
+        [
+            (vec![refused(1, "changed_head", CHANGED)], vec![]),
+            opens(&a[1]),
+            opens(&a[2]),
+        ]
+    );
+}
+
+/// A result for a place with doubt is for the text that the model read last. This Run did not read the Chapter,
+/// so that text is the one that an earlier Run read. One earlier Run read the whole paragraph, and one found
+/// only the other paragraph of its Chapter.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_replacement_result_is_for_the_text_that_an_earlier_run_read() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let sentences = ["小舟来了。", "天黑了。"];
     let fixture = Fixture::with(&store, &admin, "d1b", 0xd1c0, &sentences).await;
     let (chapter_a, fog) = (&fixture.chapter_a, &fixture.fog);
     let a = fixture.blocks(&admin, chapter_a).await;
-    let call = script(&json!([doubt(&[(&a[0], 1)], &[], &[])]));
-    let judged = async |run_id: &str| {
-        json_of(
-            &admin,
-            "SELECT (payload #> '{proposed_replacement,judged,0,text_digest}')::text
-               FROM storyos.model_attempts
-              WHERE run_id = $1::text::uuid AND payload ? 'proposed_replacement'",
-            &[&run_id],
-        )
-        .await
-    };
-    let edit = async |sequence, suffix, text| {
-        let edit = vec![replace(&a[0], (0, 0), text)];
-        (fixture.edit(&store, &admin, (sequence, suffix), chapter_a, edit)).await
-    };
-
-    // The author changes the paragraph during the second request of the Run.
-    fixture.open(&store, &admin, 0xd1c6, (chapter_a, fog)).await;
-    let message = format!("SCRIPT:read_chapter 1;1:2-2\n{call}");
-    let admission = Admission {
-        message: &message,
-        ..Default::default()
-    };
-    let one_run = (admission.admit(&store, &fixture.scope, fog, "d1d")).await;
-    fixture.open(&store, &admin, 0xd1c7, (fog, chapter_a)).await;
-    let change = edit(3, 0xd1c8, "后来").await;
-    (fixture.complete_during(&store, &admin, &one_run, 2, change)).await;
-
-    // The author changes the paragraph between two Runs.
-    let talk = Talk {
+    let [read, searched] = ["d1d", "d1e"].map(|conversation| Talk {
         store: &store,
         admin: &admin,
         fixture: &fixture,
-        conversation: "d1e",
-    };
+        conversation,
+    });
+    fixture.open(&store, &admin, 0xd1c6, (chapter_a, fog)).await;
+    read.run("d1d", fog, "SCRIPT:read_chapter 1").await;
+    (searched.run("d1e", fog, "SCRIPT:search_manuscript 天黑")).await;
+    fixture.open(&store, &admin, 0xd1c7, (fog, chapter_a)).await;
+    let edit = vec![replace(&a[0], (0, 0), "后来")];
+    let edit = (fixture.edit(&store, &admin, (3, 0xd1c8), chapter_a, edit)).await;
+    fixture.act(&store, edit).await;
     fixture.open(&store, &admin, 0xd1c9, (chapter_a, fog)).await;
-    talk.run("d1e", fog, "SCRIPT:read_chapter 1").await;
-    fixture.open(&store, &admin, 0xd1ca, (fog, chapter_a)).await;
-    fixture.act(&store, edit(4, 0xd1cb, "再").await).await;
-    fixture.open(&store, &admin, 0xd1cc, (chapter_a, fog)).await;
-    let message = format!("SCRIPT:read_chapter 1:2-2\n{call}");
-    let two_runs = talk.run("d1f", fog, &message).await;
 
-    let head = read_head(&admin, chapter_a).await.revision_id;
+    let call = script(&json!([doubt(&[(&a[0], 1)], &[], &[])]));
+    let after_read = read.run("d1f", fog, &call).await;
+    let after_search = searched.run("d28", fog, &call).await;
+    read.lose_responses().await;
+    let again = read.run("d29", fog, &call).await;
+
+    let digests = json_of(
+        &admin,
+        "SELECT jsonb_object_agg(run_id, payload #> '{proposed_replacement,judged,0,text_digest}')::text
+           FROM storyos.model_attempts
+          WHERE project_id = $1::text::uuid AND payload ? 'proposed_replacement'",
+        &[&fixture.scope.project_id.as_ref()],
+    )
+    .await;
+    let (old, now) = (
+        block_text_digest("小舟来了。"),
+        block_text_digest("后来小舟来了。"),
+    );
     assert_eq!(
-        (
-            texts(&admin, &head).await,
-            judged(&one_run).await,
-            judged(&two_runs).await,
-        ),
-        (
-            json!(["再后来小舟来了。", "天黑了。"]),
-            json!(block_text_digest("小舟来了。")),
-            json!(block_text_digest("后来小舟来了。")),
-        )
+        digests,
+        json!({after_read: old, after_search: old, again: now})
     );
 }

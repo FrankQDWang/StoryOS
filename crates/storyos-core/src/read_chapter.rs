@@ -130,7 +130,8 @@ pub struct ReadableChapter {
 }
 
 /// A Chapter and the Chapter Revision whose Block text one manuscript tool result shows. The Host
-/// compares the last text that the Run read of a Block with the text now (ADR 0173).
+/// compares the last text that the model read of a Block, also in an earlier Run whose response the Run
+/// continues, with the text now (ADR 0173).
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct ShownChapter {
     pub chapter_id: String,

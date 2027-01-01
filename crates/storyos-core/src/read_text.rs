@@ -53,16 +53,16 @@ fn text_at<'a>(
         .map(|(_, text)| text.as_str())
 }
 
-/// The Blocks of the last Revision `revisions` of each Chapter, each one with the text that the Run
-/// read last. A result can show some Blocks of a Chapter only. `texts` has each Revision of
-/// `latest_reads`.
-pub fn read_texts(
-    revisions: &BTreeMap<String, String>,
-    shown: &[ShownChapter],
-    texts: &[GotChapterBlocks],
-) -> Vec<GotChapterBlocks> {
+/// The Blocks of the last Revision of each Chapter of the reads `shown`, each one with the text that the
+/// model read last, in the Run or in an earlier Run whose response the Run continues. A result can show some
+/// Blocks of a Chapter only. A Block that no read shows whole has its text of that last Revision. `texts` has
+/// each Revision of `latest_reads`.
+pub fn read_texts(shown: &[ShownChapter], texts: &[GotChapterBlocks]) -> Vec<GotChapterBlocks> {
+    let revisions: BTreeMap<&str, &str> = (shown.iter())
+        .map(|read| (read.chapter_id.as_str(), read.revision_id.as_str()))
+        .collect();
     let mut last: Vec<GotChapterBlocks> = (texts.iter())
-        .filter(|chapter| revisions.get(&chapter.chapter_id) == Some(&chapter.revision_id))
+        .filter(|chapter| revisions.get(&*chapter.chapter_id) == Some(&&*chapter.revision_id))
         .cloned()
         .collect();
     let latest = latest_reads(shown);

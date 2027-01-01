@@ -224,7 +224,7 @@ impl ProposeEditRefusal {
             ),
             Self::ChangedBlock => (
                 "changed_head",
-                "it names a paragraph whose text changed after this Run read it",
+                "it names a paragraph whose text changed after you read it in this conversation",
             ),
         }
     }
