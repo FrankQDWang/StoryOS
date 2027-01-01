@@ -12,7 +12,7 @@ import { body, count, end, rests, undo } from "./undo-decision-page.ts";
 useDecisionPage();
 
 const each = () => element("[data-replacement-each]");
-const JUDGED = [["unsure", "unsure", "林舟和小舟。Chapter B · 都说得通"], ["keep", "keep", "小舟说，小舟靠岸了。Chapter A · 说的是船"]];
+const JUDGED = [["unsure", "unsure", "林舟和小舟。第2章 Chapter B · 都说得通"], ["keep", "keep", "小舟说，小舟靠岸了。第1章 Chapter A · 说的是船"]];
 const CHANGE_A = [["change", "change", "林舟林晚来了。"], ["change", "change", "小舟小晚说，小舟靠岸了。"]];
 async function opensDrawer(prepare?: Parameters<typeof startCard>[0]) {
   const workspace = await startCard(prepare);
@@ -40,7 +40,7 @@ it("follows each choice at its press, and goes back (case 9)", async () => {
   const chapters = () => [...drawer()!.querySelectorAll(".replacement-chapter")].map((chapter) => chapter.textContent);
   // The place stays in its part, and the counts are the ones of now.
   expect(chapters()).toEqual(["第1章 Chapter A2 处", "第2章 Chapter B2 处"]);
-  expect([places()[0], foot(), line()]).toEqual([["unsure", "change", "林舟和小舟小晚。Chapter B · 都说得通"], "要换 4 处，1 处不动替换 4 处", "2 章，要换 4 处。1 处不换。"]);
+  expect([places()[0], foot(), line()]).toEqual([["unsure", "change", "林舟和小舟小晚。第2章 Chapter B · 都说得通"], "要换 4 处，1 处不动替换 4 处", "2 章，要换 4 处。1 处不换。"]);
   await presses(2, "不换");
   expect([places()[2], foot()]).toEqual([["change", "keep", "林舟来了。"], "要换 3 处，2 处不动替换 3 处"]);
   expect(chapters()).toEqual(["第1章 Chapter A1 处", "第2章 Chapter B2 处"]);
