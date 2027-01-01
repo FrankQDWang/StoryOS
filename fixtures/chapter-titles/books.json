@@ -18,7 +18,8 @@
       { "stored": "第两百节 · 风", "shown": "第7章 风", "name": "风", "address": 7 },
       { "stored": " 第3章（上） ", "shown": "第8章 （上）", "name": "（上）", "address": 8 },
       { "stored": "第9章 番外 风", "shown": "番外 风", "name": "番外 风", "address": -1 },
-      { "stored": "第9章 第3章", "shown": "第9章 第3章", "name": "第3章", "address": 9 }
+      { "stored": "第9章 第3章", "shown": "第9章 第3章", "name": "第3章", "address": 9 },
+      { "stored": "第9章 \ufeff风", "shown": "第10章 \ufeff风", "name": "\ufeff风", "address": 10 }
     ] },
   { "case": "a name that only looks like a number stays",
     "chapters": [

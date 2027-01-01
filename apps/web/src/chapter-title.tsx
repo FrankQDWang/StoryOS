@@ -1,6 +1,6 @@
 import { type MouseEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
-import { numberOnly, type ShownTitle, storedTitle } from "./chapter-number.ts";
+import { numberOnly, type ShownTitle } from "./chapter-number.ts";
 import { useItemRename } from "./item-rename.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
 import { textPlaceAt } from "./point-text.ts";
@@ -33,11 +33,10 @@ function caretOf({ detail, clientX, clientY, currentTarget }: MouseEvent<HTMLEle
 /**
  * The title above the text, which a click makes a field at its place. It stays the heading of the manuscript: below the
  * field, it has the number and the typed name, and it gives the field its height. Its key is the Chapter, so a title goes
- * to its own one. With no `title`, which is unknown before the first tree read, its place is empty.
+ * to its own one. Before the first tree read, `unknown`, the title takes its place and does not show.
  */
-export function ChapterTitle({ chapterId, title: known, acts, focusText, openField }: ChapterTitles & { chapterId: string; title: ShownTitle | undefined }) {
+export function ChapterTitle({ chapterId, title, unknown = false, acts, focusText, openField }: ChapterTitles & { chapterId: string; title: ShownTitle; unknown?: boolean }) {
   const readOnly = useReadOnlyTab();
-  const title = known ?? storedTitle("");
   const before = title.number === undefined ? "" : `${numberOnly(title.number)} `;
   const [given] = useState(() => {
     const open = openField.current;
@@ -96,7 +95,7 @@ export function ChapterTitle({ chapterId, title: known, acts, focusText, openFie
     };
   }, [editing]);
   return <div className="chapter-title">
-    <h2 data-edited={editing ? "" : undefined}>{known === undefined ? null
+    <h2 data-edited={editing ? "" : undefined} aria-hidden={unknown || undefined}>{unknown ? title.shown
       : editing ? <>{before === "" ? null : <span ref={number} className="chapter-title-number">{before}</span>}{typed ?? title.name}</> : readOnly ? title.shown
       : <button type="button" aria-description="重命名" onClick={(event) => {
         if (acts.changes.refuses()) return;

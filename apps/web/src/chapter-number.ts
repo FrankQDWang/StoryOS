@@ -14,10 +14,12 @@ export interface ShownTitle {
 
 // The same rule as `crates/storyos-core/src/chapter_title.rs`. `fixtures/chapter-titles/books.json` tests both.
 // 第一回合 and 第一节课 are names.
-const TYPED_NUMBER = /^第(?:\d+|[零〇一二两三四五六七八九十百千万]+)(?:章|[回节](?=$|[\s：:、.·\-—]))[\s：:、.·\-—]*/;
+const TYPED_NUMBER = /^第(?:\d+|[零〇一二两三四五六七八九十百千万]+)(?:章|[回节](?=$|[\p{White_Space}：:、.·\-—]))[\p{White_Space}：:、.·\-—]*/u;
+// The white space of Rust: `\s` and `trim` also take U+FEFF.
+const SPACES_AROUND = /^\p{White_Space}+|\p{White_Space}+$/gu;
 const NO_NUMBER = /^(?:番外|(?:楔子|序章|序言|序幕|序|引子|前言|后记|尾声)(?![\p{Alphabetic}\p{N}]))/u;
 
-export const chapterNameOf = (title: string): string => title.trim().replace(TYPED_NUMBER, "");
+export const chapterNameOf = (title: string): string => title.replace(SPACES_AROUND, "").replace(TYPED_NUMBER, "");
 /** The title that is stored for a Chapter with no name. No reader shows its number. */
 export const numberOnly = (number: number): string => `第${number}章`;
 

@@ -555,17 +555,16 @@ it.each<keyof typeof PLACES>(["above the text", "in the tree"])("keeps an unsave
 }, 60_000);
 
 const TREE = `GET ${P}/manuscript/tree`;
+const hides = () => heading().getAttribute("aria-hidden");
 it("has an empty place for the title, and only the name of the Project in the tab, until the first read of the tree ends", async () => {
   page = await start();
   page.server.hold(TREE);
   await page.reload();
   await expect.poll(() => page.shown().editable).toBe(true);
-  const top = page.editor().getBoundingClientRect().top;
-  expect([element("nav"), control(), heading().textContent, document.title]).toEqual([null, null, "", "Project A"]);
+  // The title takes its place, and it does not show.
+  expect([element("nav"), control(), hides(), document.title]).toEqual([null, null, "true", "Project A"]);
   page.server.releaseAll();
-  await expect.poll(() => [heading().textContent, row(), document.title]).toEqual([SHOWN, SHOWN, `${SHOWN} · Project A`]);
-  // The text stays at its place.
-  expect(page.editor().getBoundingClientRect().top).toBe(top);
+  await expect.poll(() => [heading().textContent, hides(), row(), document.title]).toEqual([SHOWN, null, SHOWN, `${SHOWN} · Project A`]);
 });
 
 it("shows the stored title after the first read of the tree failed, and keeps the field with its letters", async () => {
@@ -573,7 +572,7 @@ it("shows the stored title after the first read of the tree failed, and keeps th
   page.server.refuse.add(TREE);
   await page.reload();
   // The tree read tries three times, with waits of 0.5 s and 1 s.
-  await expect.poll(() => [heading().textContent, page.shown().editable, element("nav")], { timeout: 5_000 }).toEqual([TITLE, true, null]);
+  await expect.poll(() => [heading().textContent, hides(), page.shown().editable, element("nav")], { timeout: 5_000 }).toEqual([TITLE, null, true, null]);
   // A title that did not change needs no act.
   await clickAt(0);
   await userEvent.keyboard("{Enter}");

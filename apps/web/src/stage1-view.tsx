@@ -1815,7 +1815,7 @@ function ProjectEditorView({
         {readOnlyTab || readOnlyPart ? <ReadOnlyLine projectId={projectId} /> : null}
       </div>
       <ChapterTitle key={shownChapterId} {...titles} chapterId={shownChapterId}
-        title={title ?? (numbersUnknown ? undefined : storedTitle(shownTitle))} />
+        title={title ?? storedTitle(shownTitle)} unknown={title === undefined && numbersUnknown} />
       <ParagraphFirstLine.Provider value={paragraphFirstLine}>
         <BlockProposalDisplay
           key={selectedChapter.chapter.chapter_id}

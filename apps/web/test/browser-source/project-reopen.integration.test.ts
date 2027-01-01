@@ -597,12 +597,9 @@ afterEach(async () => {
   await deleteJournal(createBrowserScenario().journalName);
 });
 
-/** The title before the end of the first read of the tree, which gives the numbers. */
-const UNREAD = "";
-
 /** Opens the workspace at the address with the query `search`, for example the Conversation of the address. */
 async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
-  writingTimers?: PageTimers, title = "Chapter A") {
+  writingTimers?: PageTimers) {
   await deleteJournal(server.scenario.journalName);
   history.replaceState(null, "", `${location.pathname}${search}`);
   document.body.innerHTML = '<main id="app"></main>';
@@ -616,7 +613,7 @@ async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
     save: loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     failure: loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure") });
   await expect.poll(() => ({ kind: loaded.state.kind, title: shown().title }))
-    .toEqual({ kind: "project-ready", title });
+    .toEqual({ kind: "project-ready", title: "Chapter A" });
   return { root: loaded.root, shown, state: loaded.state };
 }
 
@@ -985,7 +982,7 @@ it.each([
 it("reads the list of Projects, the tree, and the statistics one time for one open", async () => {
   const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE] });
   server.hold([TREE]);
-  const workspace = await openWorkspace(server, "", undefined, UNREAD);
+  const workspace = await openWorkspace(server);
   await expect.poll(server.inFlight).toContain(TREE);
   // The statistics do not wait for the tree read (#1937), and the view uses the list of the open.
   await expect.poll(() => ({ list: server.count(LIST), statistics: server.count(STATISTICS) }))
@@ -993,7 +990,6 @@ it("reads the list of Projects, the tree, and the statistics one time for one op
   server.release();
 
   await expect.poll(() => workspace.root.querySelector("[data-manuscript-statistics]")).not.toBeNull();
-  await expect.poll(() => workspace.shown().title).toBe("Chapter A");
   expect({ ...workspace.shown(), list: server.count(LIST), tree: server.count(TREE),
     statistics: server.count(STATISTICS), unexpected: server.log.unexpected }).toEqual({
     title: "Chapter A", save: "saved", failure: "", list: 1, tree: 1, statistics: 1, unexpected: [] });
@@ -1001,7 +997,7 @@ it("reads the list of Projects, the tree, and the statistics one time for one op
 
 it("reads the statistics one time when the tree read fails", async () => {
   const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE], unavailable: [TREE] });
-  await openWorkspace(server, "", undefined, UNREAD);
+  await openWorkspace(server);
 
   // The tree read tries three times, with waits of 0.5 s and 1 s.
   const reads = () => ({ tree: server.count(TREE), statistics: server.count(STATISTICS) });
@@ -2252,7 +2248,7 @@ it("reads the statistics one time at a reopen whose first tree has a new tree re
 it("reads the statistics at a reopen when each tree read fails", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE, ACCEPTANCE],
     proposals: true, acceptance: "applied", statistics: true, unavailable: [TREE] });
-  const workspace = await openWorkspace(server, "", undefined, UNREAD);
+  const workspace = await openWorkspace(server);
   const view = proposalView(workspace.root);
   const accept = () => view.card()?.querySelector<HTMLButtonElement>("button[data-proposal-accept]");
   await expect.poll(() => accept()?.disabled).toBe(false);

@@ -212,11 +212,12 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
     begin(&admin).await;
     let text = stored_chapter_payload(&blocks(&["one", "two", "three"]));
     store_text(&admin, &second, &text, 3).await;
-    let mut named = Vec::new();
+    let (mut named, mut last_block) = (Vec::new(), String::new());
     for message in [
         "Revise paragraph 1 of chapter 2",
         "修改\"Chapter B\"后2段",
         "修改\"第2章 Chapter B\"后2段",
+        "Revise paragraph 1 of chapter 3",
         "Revise paragraph 1 of chapter 4",
     ] {
         let working = WorkingChapters::read(&admin, &scope, &first, message, None, None)
@@ -229,6 +230,8 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
             order,
             [(1, &first), (1, &prologue), (1, &second), (2, &last)]
         );
+        let blocks = &working.chapter(&last).unwrap().blocks;
+        last_block = blocks[0].manuscript_block_id.clone();
         let request = parse_ordinary_passage_request(message).unwrap().unwrap();
         named.push(resolve(&working, &first, &request).map(|targets| {
             (targets.into_iter())
@@ -244,6 +247,7 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
             Some(vec![(second.clone(), vec![block_id(0)])]),
             Some(vec![(second.clone(), vec![block_id(1), block_id(2)])]),
             Some(vec![(second, vec![block_id(1), block_id(2)])]),
+            Some(vec![(last, vec![last_block])]),
             None,
         ]
     );
