@@ -138,6 +138,8 @@ def removed_texts(root, base, paths):
         return {}
     texts = {text: journeys for text, journeys in json.loads(output(root, "node", str(JOURNEY_TEXTS))).items()
              if has(before, text)}
+    if not texts:
+        return {}
     now = [(root / path).read_text(errors="replace")
            for path in output(root, "git", "ls-files", "-z", "--", *TEXT_SOURCES).split("\0") if (root / path).is_file()]
     return {text: journeys for text, journeys in texts.items() if not has(now, text)}

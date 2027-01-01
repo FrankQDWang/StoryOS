@@ -155,16 +155,19 @@ class SelectTests(unittest.TestCase):
 class RemovedTextTests(unittest.TestCase):
     BASE = {
         "apps/web/src/menu.tsx": '<button aria-label="目录" title="保存">移动</button>',
-        "apps/web/src/other.ts": '"移动"', "crates/server/src/lib.rs": '"助手停止了"', "crates/server/data.bin": "\udcff",
+        "apps/web/src/other.ts": '"移动"', "apps/web/src/frame.ts": '"稿件" "提示"',
+        "crates/server/src/lib.rs": '"助手停止了"', "crates/server/data.bin": "\udcff",
         "apps/web/test/browser-exact-dist/first.test.ts": """import { verifyProductionHost } from "../support/client.ts";
             // The author's comment names 保存.
             it("a", () => verifyProductionHost({ scenario: "one" })); root.querySelector('nav[aria-label="目录"]');""",
-        "apps/web/test/browser-exact-dist/second.test.ts": 'run({ scenario: "no_condition" }); find(`移动`); type("作者写的字");',
+        "apps/web/test/browser-exact-dist/second.test.ts": 'import { frame } from "../support/frame"; frame(); run({ scenario: "no_condition" }); find(`移动`); type("作者写的字");',
         "apps/web/test/support/browser-commands.ts": """
             import { one } from "./production-one-command.ts"; import { rest } from "./production-rest-command";
             if (request.scenario === "one") { await one(); } else { await rest(); }""",
         "apps/web/test/support/production-one-command.ts": 'import { send } from "./production-send.ts"; export const one = () => send();',
-        "apps/web/test/support/production-send.ts": 'export const send = (value: string) => `${value}助手停止了`;',
+        "apps/web/test/support/frame.ts": 'export { tip } from "./tip.ts"; export const frame = () => "稿件";',
+        "apps/web/test/support/tip.ts": 'export const tip = "提示";',
+        "apps/web/test/support/production-send.ts": 'import { tip } from "./tip.ts"; export const send = tip || ( (value: string) => `${value}助手停止了`);',
         "apps/web/test/support/production-rest-command.ts": 'export const rest = () => "保存";'}
     FIRST, SECOND = (f"apps/web/test/browser-exact-dist/{name}.test.ts" for name in ("first", "second"))
 
@@ -191,6 +194,9 @@ class RemovedTextTests(unittest.TestCase):
             # The comment of the first journey names it too. No condition has the scenario of the second journey.
             "a text of the command of a journey": ({menu: new.replace("保存", "存下")}, {"保存": [self.SECOND]}),
             "a text of a file that the command uses": ({server: '"停止了"'}, {"助手停止了": [self.FIRST]}),
+            "a text of a file that the journey imports": ({"apps/web/src/frame.ts": '"提示"'}, {"稿件": [self.SECOND]}),
+            "a text of a file that such a file imports": (
+                {"apps/web/src/frame.ts": '"稿件"'}, {"提示": [self.FIRST, self.SECOND]}),
             "a text that is still in another source file": ({menu: new.replace("移动", "搬")}, {}),
             "a text that a new source file has": ({menu: new.replace("目录", ""), "crates/server/src/new.rs": '"目录"'}, {}),
             "a text that the journey types": ({menu: new + "作者"}, {}),
@@ -203,6 +209,12 @@ class RemovedTextTests(unittest.TestCase):
     def test_a_change_with_no_source_file_reads_no_journey(self):
         with mock.patch.object(check_area, "output", side_effect=AssertionError):
             self.assertEqual(check_area.removed_texts(ROOT, "HEAD", ["docs/read.md", "apps/web/test/browser-source/a.ts"]), {})
+
+    def test_a_change_of_no_journey_text_does_not_read_each_source_file(self):
+        output = check_area.output
+        with mock.patch.object(check_area, "output", lambda root, tool, *rest: self.fail("git ls-files") if tool == "git"
+                               else output(root, tool, *rest)):
+            self.assertEqual(check_area.removed_texts(ROOT, "HEAD", ["crates/storyos-core/Cargo.toml"]), {})
 
     def test_the_journeys_of_the_repository_give_their_texts(self):
         texts = json.loads(check_area.output(ROOT, "node", str(check_area.JOURNEY_TEXTS)))
