@@ -1,6 +1,8 @@
 //! The Chapters of the Project with the character count of each one: the live ones for the context of
 //! a Run, with the text of only the Chapters that the Run names, and the removed ones.
 
+use std::collections::BTreeMap;
+
 use storyos_application::{CreateAgentRunError, ProjectReadError, ProjectScope};
 use storyos_core::{
     ChapterListEntry, ChapterTitle, HumanChapterReference, ManuscriptBlock, PassageContextTarget,
@@ -154,21 +156,25 @@ pub(crate) async fn live_chapter_titles(
     Ok((rows.iter().map(|row| row.get(/*idx*/ 0)).zip(titles)).collect())
 }
 
-/// Reads each removed Chapter with its character count and with no text.
+/// Reads the id and the character count of each removed Chapter. It has no place in the book, and so no address.
 pub(crate) async fn read_removed_chapters(
     client: &impl GenericClient,
     scope: &ProjectScope,
-) -> Result<Vec<ListedChapter>, ProjectReadError> {
+) -> Result<BTreeMap<String, u64>, ProjectReadError> {
     let removed = "AND EXISTS (
                   SELECT 1 FROM storyos.chapter_removal_decisions AS removal
                    WHERE removal.owner_user_id = chapter.owner_user_id
                      AND removal.project_id = chapter.project_id
                      AND removal.chapter_id = chapter.manuscript_object_id
                 )";
-    read_chapters(client, scope, removed, Some(&[])).await
+    let chapters = read_chapters(client, scope, removed, Some(&[])).await?;
+    Ok((chapters.into_iter())
+        .map(|chapter| (chapter.entry.chapter_id, chapter.entry.length))
+        .collect())
 }
 
-/// Reads each Chapter of `condition`.
+/// Reads each Chapter of `condition`, with the stored title and the address 0. Only the whole list of the live
+/// Chapters gives the address and the shown title, so `read_listed_chapters` sets them.
 ///
 /// The database counts the characters of the two forms that the store writes: a versioned payload
 /// whose Blocks are the members of the Revision, and the raw text of one Block. The count is the
@@ -249,7 +255,6 @@ async fn read_chapters(
                     volume_order,
                     volume_title: row.get(/*idx*/ 2),
                     chapter_id: row.get(/*idx*/ 1),
-                    // The address and the title of a live Chapter come from the whole list.
                     address: 0,
                     title: row.get(/*idx*/ 3),
                     length,

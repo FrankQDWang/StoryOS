@@ -39,7 +39,9 @@ export function useItemRename({ item, target, title, acts, focusText, above, sho
   const close = () => { memory.fail(target, undefined); setBegun(undefined); };
   const submit = (typed: string, byKey = false) => {
     const text = typed.trim();
-    const after = item === "volume" ? text : chapterNameOf(text) === title.name ? title.stored : text || numberOnly(title.number ?? 1);
+    // A name can look like a number: 第三章 第一回 has the name 第一回.
+    const same = text === title.name || chapterNameOf(text) === title.name;
+    const after = item === "volume" ? text : same ? title.stored : text || numberOnly(title.number ?? 1);
     // The queue takes no act before the page has the tree, so the field keeps its letters until then.
     if (!after || changes.refuses() || changes.tree === undefined && after !== title.stored) return;
     if (byKey) focus.closesByKey();

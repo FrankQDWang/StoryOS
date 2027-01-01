@@ -1,6 +1,6 @@
 # Live Run of the Chapter Numbers (2027-01-01)
 
-This report gives the result of the one live run of [#2767](https://github.com/FrankQDWang/StoryOS/issues/2767): the place of a Chapter in the book gives its number ([ADR 0175](../adr/0175-number-the-chapters-by-their-place-in-the-book.md)). The raw evidence is on the Git tag `evidence/chapter-numbers-2027-01-01`: the plan, the scripts and the request guard, each wire payload, the Model Attempts, the ToolCalls, the Runs, and the logs.
+This report gives the result of the one live run of [#2767](https://github.com/FrankQDWang/StoryOS/issues/2767): the place of a Chapter in the book gives its number ([ADR 0176](../adr/0176-number-the-chapters-by-their-place-in-the-book.md)). The raw evidence is on the Git tag `evidence/chapter-numbers-2027-01-01`: the plan, the scripts and the request guard, each wire payload, the Model Attempts, the ToolCalls, the Runs, and the logs.
 
 **The run passed, with one part of the plan not seen.** The model found 第2章 by its shown number, and it named the 楔子 by its title. No answer and no Work Note has a number below 0. No live read used an address below 0.
 

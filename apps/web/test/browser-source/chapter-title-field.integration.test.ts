@@ -124,6 +124,22 @@ it("saves at a blur, and gives up at Esc with the focus in the text", async () =
   expect([page.server.texts[CHAPTER]!.title, commands(page)]).toEqual([`新${NAME}`, [patch(CHAPTER)]]);
 });
 
+it.each(["above the text", "in the tree"])("sends nothing for an unchanged name that looks like a number, %s", async (place) => {
+  const stored = "第三章 第一回";
+  const page = await start(() => {}, stored);
+  for (const leaves of ["{Enter}", "a click on the text"]) {
+    if (place === "above the text") await clickAt(0);
+    else await menu(CHAPTER, "rename");
+    expect((document.activeElement as HTMLInputElement).value).toBe("第一回");
+    if (leaves === "{Enter}") await userEvent.keyboard(leaves);
+    else await userEvent.click(page.editor());
+    await expect.poll(() => inText(page)).toBe(true);
+  }
+  await quiet();
+  expect([heading().textContent, row(), page.server.texts[CHAPTER]!.title, commands(page)])
+    .toEqual([first("第一回"), first("第一回"), stored, []]);
+});
+
 it.each([["", "{Enter}"], ["   ", "a click on the text"]])("takes the name away with the field %j at %s, as one act", async (typed, leaves) => {
   const page = await start();
   await clickAt(0);
