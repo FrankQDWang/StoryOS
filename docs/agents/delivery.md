@@ -5,7 +5,7 @@ This document gives the rules to deliver a specification and its tickets. The `M
 ## Roles
 
 - **Author:** decides each change of the product, a contract, a number, a waiver, and each merge of an aggregate pull request into `main`. The author approves a ticket above 10,000 counted lines only when the lines above the limit are mechanical or generated.
-- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, runs the [cross review](#cross-review) of each pull request, and merges by the [merge gate](#merge-gate). Before dispatch, it splits each ticket above 10,000 counted lines that the author did not approve. It approves a split only for its size.
+- **Coordinator:** one session for each specification or batch of tickets; the next one starts in a new session, from hand-over notes with each decision that no tracked file has. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, runs the [cross review](#cross-review) of each pull request, and merges by the [merge gate](#merge-gate). Before dispatch, it splits each ticket above 10,000 counted lines that the author did not approve. It approves a split only for its size.
 - **Executor:** one session for an ordered chain of tickets, in one worktree. The executor implements each ticket, runs its checks, and sends its final report. It runs no review and does not merge.
 - **Reviewer:** one of the three read-only reviewers of the cross review.
 
@@ -15,7 +15,7 @@ The author approved these items for all work. Do them without a question:
 
 - Start the chains of each ready ticket of an approved ticket graph. The approval of the graph also releases its execution, unless the author says otherwise.
 - After the merge of a ticket, remove its merged branches. After the last ticket of a chain merges, archive the executor session and remove its worktree.
-- Remove a heavy-run slot when the session of its owner file ended.
+- Push a work branch, and run a StoryOS test on this computer. Each push, commit, and removal is one command; a removal has a literal path and no `-rf`.
 - Do a fix that a triage decision of the author approved.
 - Send a live model request ([Live model requests](#live-model-requests)).
 
@@ -57,12 +57,12 @@ To claim, assign the issue and post the [Claim](#claim). When the coordinator ch
 
 Before the first change, the executor compares each sentence of the ticket about the present code with the code. When it finds a difference, it sends it to the coordinator and waits for the answer. The coordinator puts each correction and each decision in the ticket body first, then sends the message. The executor reads the ticket body again before it opens the pull request and before the final report.
 
-Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and sends no review line before the answer.
+Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and sends no review line before the answer. Then it ends the turn: a message arrives only at the end of a turn.
 
 ### 4. Implement
 
 - Use the `tdd` skill at the approved public seams.
-- Wait for `make check` in the turn that starts the command, in steps of at most 2 minutes.
+- Start `make check` as a background command and end the turn: its exit starts the next turn.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
 ### 5. Open the pull request
@@ -77,11 +77,11 @@ When the work of the ticket is complete, with these checks passed, send the coor
 
 Fix each finding whose decision is "fix". When the executor thinks that such a decision is wrong, it sends the line and the reason to the coordinator and waits. The coordinator decides, and it changes the ticket body first when the decision changes the contract. Handle each Sourcery review thread: fix the finding, or reply with the reason. Then resolve the thread.
 
-Then merge the current integration tip into the branch, run `make check` one time on that head, and copy its Check Evidence Line into the body exactly.
+Then push the fixes, send `FIXES PUSHED head <full SHA>`, and end the turn. The coordinator examines each fix and answers `MAIN AT <SHA>`. Merge that commit into the branch, run `make check` one time on that head, and copy its Check Evidence Line into the body exactly.
 
 ### 7. Final report
 
-Give one report to the coordinator with these items:
+Send one report to the coordinator session with `SendMessage`:
 
 - The pull request link.
 - The head commit and its tree.
@@ -109,12 +109,6 @@ Use the `retro` skill before the work context is cleared. Record each environmen
 
 ## Check Evidence Line
 
-| Command | When |
-|---|---|
-| `make check-fast` | After each edit. The GitHub `verify` check runs it. |
-| `make check` | On the head of each pull request. It adds the tests of the changed area. |
-| `make check-full` | One time before an install on the personal instance. It runs each test. |
-
 Each tier ends with one line:
 
 ```text
@@ -123,14 +117,13 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 
 - `area` counts the crates, Web test files, and tool tests that ran. `area=whole`: no rule places a changed file, so each test ran.
 - For a pull request into an integration branch, run `make check BASE=origin/<branch>`.
-- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or the executor names it: `make check TESTS="test/browser-source/<file>"`. To name them, search `apps/web/test/` for the requests, fixtures, and `data-…` controls of the changed behaviour.
+- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed, when the executor names it (`make check TESTS="test/browser-source/<file>"`), or when it is a journey that names a text that the change removes (`journeys` in `area`). To name one, search `apps/web/test/` for the requests, fixtures, and `data-…` controls of the changed behaviour.
 - `no-test` counts the changed Web files that no test of the run reaches, and the output names them. The pull request body gives the flow tests of each one, or the reason for none.
 - `second-run` names each failed test file, which ran one more time, alone. A second failure fails the check.
-- A line with `tree=DIRTY` is not evidence.
 
 ## Cross review
 
-The coordinator runs one cross review on the head of the review line, also for a ticket that Codex implements. There is no second review, because the review rounds took too much time (author, 2026-12-14).
+The coordinator runs one cross review on the head of the review line, also for a ticket that Codex implements. There is no second review.
 
 1. The coordinator makes a copy of the head with `git archive` in a new directory outside the repository. It puts the ticket, the pull request body, and the diff against the base in the copy as `REVIEW/ticket.md`, `REVIEW/pr-body.md`, and `REVIEW/pr.diff`.
 2. Three read-only reviewers work at the same time in the copy, each in a new context:
@@ -152,8 +145,8 @@ The coordinator runs one cross review on the head of the review line, also for a
    Read the diff, the changed files, and the code around the change. An order of events that needs two or more coincidences is a NOTE. Answer with a list of findings. For each finding give the file and line, what is wrong, why it is wrong, and one of: MUST FIX, SHOULD FIX, NOTE. Say it plainly when you find nothing. Do not repeat the content of the pull request. The Check Evidence Line comes after the review, so its absence is not a finding.
    ```
 
-4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences is a recorded Limit, with no fix. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
-5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment of the [merge gate](#merge-gate).
+4. The coordinator puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences is a recorded Limit, with no fix. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
+5. After the final report, the coordinator posts the acceptance comment of the [merge gate](#merge-gate).
 
 ## Merge gate
 
@@ -165,7 +158,7 @@ A pull request merges only when:
 
 ## Templates
 
-Replace each `<...>` field. Write `none` for an empty field.
+Replace each `<...>` field. Write `none` for an empty field. Copy each SHA from the output of a command.
 
 ### Claim
 
@@ -195,15 +188,15 @@ On the parent, the Merge line names the aggregate pull request and its merge com
 
 ## Parallel resources
 
-Each worktree owns its source, `target/`, `node_modules/`, release package, and development database. Do not share these directories through symlinks. The coordinator limits the chains to the CPU and memory of the host.
+Each worktree owns its source, `target/`, `node_modules/`, release package, and development database. Do not share these directories through symlinks.
 
 ### Heavy runs on a shared host
 
-Before `make check` or `make check-full`, take the one slot. Run `mkdir -p <main checkout>/target/verify-slots`, then `mkdir <main checkout>/target/verify-slots/slot-1`. When `mkdir` fails, the slot is in use: wait. Put an owner file with your session and the command in the slot. After the run, remove the slot with `rm <owner file>`, then `rmdir <slot>`, each as one command.
+`make check` and `make check-full` take the one heavy-run slot and release it. Another heavy run uses `scripts/with-slot.sh <name> <command>...`: `make release-package` with its journeys, the full store suite, and more than 20 browser test files. A smaller run needs no slot. An executor runs no complete `browser-source` project and no full store suite: `make check-full` runs them.
+
+A heavy run that fails on a time limit runs again. After the third failed heavy run of one kind, the executor sends the failure lines to the coordinator and ends the turn. No session makes load or a repeat loop to prove an unstable test.
 
 When `make check-full` fails before an install, fix the cause in a pull request. Its `make check`, with the failed Web files in `TESTS`, is the evidence, so the installed commit can be later than the commit of the whole check. The whole check runs again only when `area=whole`. Run a failed self-test or drill with its script, and put the result in the body.
-
-With more than one chain, each heavy run waits for the `TURN` of the coordinator to `HEAVY REQUEST <command> head <SHA>`. The answer to a `HOLD` is `ACK HOLD`. Each of these messages names the head.
 
 ### Development PostgreSQL
 
@@ -231,6 +224,6 @@ The plan comment has each item that the plan criterion names. When a new instruc
 
 ## Cleanup
 
-Before the session ends, stop each process that you started: each background wait, each Codex broker and app server of a manual Codex call, each development server, each disposable database, and each heavy-run slot.
+Before the session ends, stop each process that you started: each Codex broker and app server of a manual Codex call, each development server, and each disposable database.
 
 Keep the author's own `ChatGPT.app` and `CodexCLI.app` processes running.

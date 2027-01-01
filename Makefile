@@ -2,7 +2,9 @@
 
 # The three check tiers (ADR 0070). The make check-fast steps run in one shell, which stops at the first failure.
 # Then scripts/check-lanes.py runs the tests as lanes at the same time: make check runs the tests of the changed area,
-# and make check-full runs each test. scripts/check-evidence.sh prints the Check Evidence Line at the end.
+# and make check-full runs each test. scripts/check-evidence.sh takes the heavy-run slot for these two tiers, and it
+# prints the change report of make check and the Check Evidence Line at the end. With exec, no shell stays between
+# scripts/check-evidence.sh and the runner, so a signal goes to the runner.
 .PHONY: check-fast check check-full
 BASE ?= origin/main
 # More Web test files for make check, for example TESTS="test/browser-source/menu.integration.test.ts".
@@ -19,6 +21,7 @@ CHECK_FAST_STEPS = scripts/verify-web-source-guards.sh; \
 	cargo metadata --no-deps --format-version 1 | python3 scripts/verify-workspace-boundaries.py; \
 	python3 scripts/verify-transaction-control-receivers.py; \
 	python3 scripts/verify-store-test-leads.py; \
+	python3 scripts/verify-document-length.py; \
 	cargo run --quiet --locked -p storyos-literal-guard -- --tracing; \
 	git diff --check "$$(git merge-base $(BASE) HEAD)" --
 
@@ -26,11 +29,11 @@ check-fast:
 	@scripts/check-evidence.sh $@ sh -exc '$(CHECK_FAST_STEPS)'
 
 check:
-	@scripts/check-evidence.sh $@ sh -exc '$(CHECK_FAST_STEPS); \
-		python3 scripts/check-lanes.py --changed $(BASE) $(TESTS)'
+	@scripts/check-evidence.sh --report $(BASE) $@ sh -exc '$(CHECK_FAST_STEPS); \
+		exec python3 scripts/check-lanes.py --changed $(BASE) $(TESTS)'
 
 check-full:
-	@scripts/check-evidence.sh $@ sh -exc '$(CHECK_FAST_STEPS); python3 scripts/check-lanes.py --whole'
+	@scripts/check-evidence.sh $@ sh -exc '$(CHECK_FAST_STEPS); exec python3 scripts/check-lanes.py --whole'
 
 .PHONY: release-package release-package-linux generate-contracts
 # A fresh checkout has no Web dependencies, so the goal installs them and checks the types first.

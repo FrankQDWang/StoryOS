@@ -20,6 +20,8 @@ import time
 import unittest
 from unittest import mock
 
+# A shell starts a command with `&` with SIGINT ignored. This handler gives the tests the default action.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 SCRIPTS = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("mutation_rows", SCRIPTS / "mutation-rows.py")
 rows_module = importlib.util.module_from_spec(SPEC)

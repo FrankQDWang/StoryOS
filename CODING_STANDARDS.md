@@ -30,7 +30,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - Put a new concept in the crate that owns it. Introduce a focused crate when that gives a clearer dependency boundary. Do not grow a central Agent crate only because it is convenient.
 - Inline a small helper method that only one call site uses.
 - Keep a Rust module under 500 LoC, without its tests. Add a new module in preference to a larger existing module.
-- When a file is larger than approximately 800 LoC, put new functionality in a new module. Extend the file only for a strong documented reason.
+- When a file is larger than approximately 800 LoC, put new functionality in a new module. Extend the file only for a strong documented reason. This rule is also for a source file of the Web Client.
 - When you extract code from a large module, move its tests and its module and type docs with it. Then the invariants stay near the code that owns them.
 
 ## Observability
@@ -58,6 +58,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - Test observable behavior. Do not add tests that copy literals, mappings, obvious control flow, implementation details, or statically defined values.
 - A change of only the look (a size, an alignment, a space, a colour) gets no test.
 - Add a test for a removed feature only when the absence is itself a contract.
+- For a change of a state or of an order of events, write the case table before the first push and put it in the pull request body: one row for each state, with each action of the author and each answer of the Server in that state. Each cell names its test, or the reason why the case cannot occur.
 - Use deterministic coordination or controlled scheduling for concurrent work. Use a sleep only when no deterministic wait is available.
 - Use existing test helpers when they make a test shorter and easier to read.
 - Pass environment-derived flags or dependencies from above, in place of a change to the process environment in a test.
@@ -83,6 +84,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 
 - The scripts under `scripts/` that run the checks are development tools for one host. A script handles one fault at a time: a process that ends, a command that does not return, or a signal that does not arrive.
 - A path that needs two faults at the same time is not a defect. A process ID that the system gives to another process between two steps of the script is not a defect.
+- `make check` prints the change report of `scripts/change-report.py`. The pull request body answers each item of the report: the test that now proves the rule of a removed test, the reason for a fixed wait, the row of the runtime component table for a candidate or the reason why it is no runtime component, and the reason for more lines in a long file.
 
 ## Project commands
 
