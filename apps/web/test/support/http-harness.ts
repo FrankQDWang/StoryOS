@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll } from "vitest";
@@ -10,7 +9,7 @@ import { afterAll, beforeAll } from "vitest";
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateEditorSessionResponse, DigestValue, GetProposalResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, drainLeftoverWork, id, inspectRun, postRun,
+import { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, drainLeftoverWork, id, inspectRun, packaged, postRun,
   prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
   timelineToolUses } from "./acceptance.ts";
 import { zipStoreFiles } from "./archive.ts";
@@ -24,9 +23,6 @@ export { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, drainLeftoverWor
   timelineToolUses };
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
-/** The path of one binary of the release package. */
-const packaged = (name: string) =>
-  join(repositoryRoot, "target", "release-package", process.platform === "win32" ? `${name}.exe` : name);
 const execFileAsync = promisify(execFile);
 
 export const USER_B = "018f0000-0000-7001-8000-000000000101";
@@ -45,11 +41,11 @@ export function freshNamespace(): string {
 const SESSIONS: Readonly<Record<string, string>> = { "session-a": USER_A, "session-b": USER_B, "session-c": USER_A };
 
 /** The options of `startServer`. The default sessions are `SESSIONS`. */
-type ServerOptions = Omit<Parameters<typeof startStoryOSServer>[0], "repositoryRoot" | "serverBinary">;
+type ServerOptions = Omit<Parameters<typeof startStoryOSServer>[0], "repositoryRoot" | "serverBinary"> & { packageDirectory?: string };
 
 /** Starts one packaged Server process. */
-export function startServer(options: ServerOptions = {}): Promise<StoryOSServer> {
-  return startStoryOSServer({ ...options, repositoryRoot, serverBinary: packaged("storyos-server"),
+export function startServer({ packageDirectory, ...options }: ServerOptions = {}): Promise<StoryOSServer> {
+  return startStoryOSServer({ ...options, repositoryRoot, serverBinary: packaged("storyos-server", packageDirectory),
     sessions: options.sessions ?? SESSIONS });
 }
 
@@ -65,13 +61,15 @@ export class TestServer {
   private readonly extraEnv: ExtraEnv;
   private current: StoryOSServer | undefined;
   private attachedBaseUrl: string | undefined;
+  private readonly packageDirectory: string | undefined;
 
-  constructor(extraEnv: ExtraEnv = {}) {
+  constructor(extraEnv: ExtraEnv = {}, packageDirectory?: string) {
     this.extraEnv = extraEnv;
+    this.packageDirectory = packageDirectory;
   }
 
-  static async start(extraEnv: ExtraEnv = {}): Promise<TestServer> {
-    const server = new TestServer(extraEnv);
+  static async start(extraEnv: ExtraEnv = {}, packageDirectory?: string): Promise<TestServer> {
+    const server = new TestServer(extraEnv, packageDirectory);
     await server.start();
     return server;
   }
@@ -84,7 +82,7 @@ export class TestServer {
   }
 
   async start(): Promise<void> {
-    this.current = await startServer({ extraEnv: this.extraEnv });
+    this.current = await startServer({ extraEnv: this.extraEnv, ...this.packageDirectory === undefined ? {} : { packageDirectory: this.packageDirectory } });
   }
 
   get baseUrl(): string {

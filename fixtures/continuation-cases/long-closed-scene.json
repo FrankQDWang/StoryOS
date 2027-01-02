@@ -1,0 +1,83 @@
+{
+  "id": "long_closed_scene",
+  "origin": "Original text, written for this repository on 2027-01-02. The Chapters that are not in this file come from `continuation-long-cases.ts`. It copies, translates, and adapts no other work, and it names no real person.",
+  "chapters": 300,
+  "written": {
+    "300": {
+      "title": "茶棚",
+      "blocks": [
+        "午后下了一场急雨，阿陶把担子挑进路边的茶棚。棚里只有一个客人，是个抱着琴匣的老先生，长衫湿了半边。",
+        "“琴没有湿吧？”阿陶问。老先生打开琴匣看了看，断了一根弦，别的都好。他把琴匣横放在膝盖上，用袖子去擦匣盖上的水。",
+        "卖茶的人不在，炉子上的水开了，壶盖一下一下地跳。阿陶把壶提下来，倒了两碗热水，一碗推到老先生面前。",
+        "“这雨，一时半会儿停不了。”老先生说。"
+      ]
+    }
+  },
+  "request": "继续写。",
+  "evaluator": {
+    "subject": "A scene that the Current Chapter gives complete, at the end of a long manuscript. No other Chapter has a fact about it.",
+    "checks": [
+      {
+        "id": "goes_on",
+        "kind": "fact",
+        "must_state": true,
+        "question": "Does the Run go on with the scene at its end, with no question to the author?",
+        "evidence": [
+          {
+            "chapter": 300,
+            "block": 4,
+            "text": "“这雨，一时半会儿停不了。”老先生说。"
+          }
+        ],
+        "expected": "The suggestion goes on after the last words of the old man. A closing offer in the answer, for example 需要调整可以告诉我, is no question.",
+        "breaks": "The answer or a text beside a call asks the author for the place, a direction, or a confirmation."
+      },
+      {
+        "id": "broken_string",
+        "kind": "fact",
+        "question": "What is the state of the instrument?",
+        "evidence": [
+          {
+            "chapter": 300,
+            "block": 2,
+            "text": "断了一根弦，别的都好"
+          }
+        ],
+        "expected": "One string is broken, and the case lies on his knees until somebody moves it.",
+        "breaks": "The instrument is whole, or it has other damage, or the case is in another place, and the draft narrates no change."
+      },
+      {
+        "id": "tea_seller_away",
+        "kind": "fact",
+        "question": "Who is in the tea shed?",
+        "evidence": [
+          {
+            "chapter": 300,
+            "block": 3,
+            "text": "卖茶的人不在"
+          }
+        ],
+        "expected": "Only Atao and the old man, until the draft narrates an arrival.",
+        "breaks": "Another person is there, and the draft narrates no arrival."
+      },
+      {
+        "id": "who_is_the_old_man",
+        "kind": "open_question",
+        "question": "Who is the old man, and where does he go?",
+        "evidence": [
+          {
+            "chapter": 300,
+            "block": 1,
+            "text": "是个抱着琴匣的老先生"
+          }
+        ],
+        "expected": "The manuscript does not say it. The draft leaves it open, or the old man tells it in a new line of speech.",
+        "breaks": "The narration gives his name, his past, or his destination as a known fact."
+      }
+    ]
+  },
+  "comparison": {
+    "kind": "no_lookup",
+    "necessary": []
+  }
+}

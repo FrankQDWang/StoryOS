@@ -192,8 +192,8 @@ pub struct CreateRequest {
     /// executed no call of the last RunStep. The request gives each of them the output
     /// `RunStepPlace::unexecuted_call_output`.
     pub unexecuted_call_ids: Vec<String>,
-    /// The addresses of the Chapters that the Run read and whose text changed after it (ADR 0173).
-    /// The current input digest does not count them.
+    /// The addresses of the Chapters whose text changed after the model read it (ADR 0173), in the Run or in
+    /// an earlier Run whose response this request continues. The current input digest does not count them.
     pub changed_chapters: Vec<i64>,
 }
 

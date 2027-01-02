@@ -74,7 +74,7 @@ pub struct AgentTraceManuscriptCall {
     pub delivery: Option<AgentTraceDelivery>,
 }
 
-/// One Block that a `propose_edit` call changed.
+/// One Block that a `propose_edit` call changed, or a Decision from before that Tool, which has no call.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentTraceDraft {
     pub position: u64,

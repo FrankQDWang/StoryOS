@@ -279,3 +279,47 @@ async fn a_replacement_result_is_for_the_text_that_an_earlier_run_read() {
         json!({after_read: old, after_search: old, again: now})
     );
 }
+
+/// A paragraph with an open suggestion follows the same rule. The author accepts the suggestion while the model
+/// writes its call, so the result is for the text of the request, and not for the accepted text.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_replacement_result_for_a_paragraph_with_an_open_suggestion_is_for_the_read_text() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::with(&store, &admin, "cea", 0xceb0, &["小舟来了。", "天黑了。"]).await;
+    let chapter_a = &fixture.chapter_a;
+    let block = fixture.blocks(&admin, chapter_a).await.remove(0);
+    let suggest = format!("SCRIPT:propose_text {block} 小舟到了。");
+    let first = fixture.run(&store, "cec", &suggest).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+
+    let call = script(&json!([doubt(&[(&block, 1)], &[], &[])]));
+    let run_id = fixture.run(&store, "ced", &call).await;
+    let accept = ProposalSelectionIntent::Accept;
+    let accept = (fixture.decision(&store, &admin, &first, accept, 0xceb6)).await;
+    (fixture.complete_during(&store, &admin, &run_id, 1, accept)).await;
+
+    let observed = json_of(
+        &admin,
+        "SELECT jsonb_build_array(
+                  (SELECT jsonb_agg(payload #> '{proposed_replacement,judged,0,text_digest}')
+                     FROM storyos.model_attempts
+                    WHERE run_id = $1::text::uuid AND payload ? 'proposed_replacement'),
+                  (SELECT jsonb_path_query_array(payload,
+                            '$.operation_requirement.open_candidates[*].candidate_text')
+                     FROM storyos.operation_requirements
+                    WHERE run_id = $1::text::uuid AND decision_position = 0
+                      AND requirement_role = 'primary'))::text",
+        &[&run_id],
+    )
+    .await;
+    let head = read_head(&admin, chapter_a).await.revision_id;
+    assert_eq!(
+        (observed, texts(&admin, &head).await),
+        (
+            json!([[block_text_digest("小舟来了。")], ["小舟到了。"]]),
+            json!(["小舟到了。", "天黑了。"])
+        )
+    );
+}

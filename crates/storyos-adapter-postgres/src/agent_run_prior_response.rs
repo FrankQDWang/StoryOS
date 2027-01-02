@@ -1,6 +1,6 @@
 //! The function calls of the prior response that a request names. The request gives exactly one
 //! output for each of them, because each native function call needs its output (ADR 0085).
-//! The response comes from the prior binding of the request, not from a RunStep
+//! The response comes from the prior Attempt of the request, not from a RunStep
 //! position: a RunStep that read a steering input before its request has no Model Attempt.
 
 use storyos_application::{
@@ -10,15 +10,6 @@ use storyos_application::{
 use crate::agent_run_tool_authority::damaged;
 use crate::agent_run_work::complete_unavailable;
 use crate::model_attempt_items::ItemText;
-
-/// The record that names the prior response of a request.
-#[derive(Clone, Copy)]
-pub(crate) enum PriorKey<'a> {
-    /// The prior Model Continuation Binding of an ordinary request.
-    Binding(&'a str),
-    /// The prior Model Attempt of the chain of a summary request.
-    Attempt(&'a str),
-}
 
 /// One function call item of the prior response.
 struct PriorCall {
@@ -55,17 +46,13 @@ pub(crate) struct PriorResponse {
 }
 
 impl PriorResponse {
-    /// The bound response that `key` names. A reference does not name one response: a test
+    /// The bound response of the Model Attempt `attempt_id`. A reference does not name one response: a test
     /// adapter can report the reference of an earlier response again.
     pub(crate) async fn load(
         client: &crate::statement_cache::Client,
         claim: &ClaimedAgentRun,
-        key: PriorKey<'_>,
+        attempt_id: &str,
     ) -> Result<Self, CompleteAgentRunError> {
-        let (binding, attempt) = match key {
-            PriorKey::Binding(binding) => (Some(binding), None),
-            PriorKey::Attempt(attempt) => (None, Some(attempt)),
-        };
         let row = client
             .query_opt(
                 "SELECT decision_id::text, payload #>> '{decision,kind}',
@@ -74,13 +61,11 @@ impl PriorResponse {
                    FROM storyos.model_attempts
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND continuation_binding_id IS NOT NULL
-                    AND (continuation_binding_id = $3::text::uuid
-                         OR model_attempt_id = $4::text::uuid)",
+                    AND model_attempt_id = $3::text::uuid",
                 &[
                     &claim.project_scope.owner_user_id.as_ref(),
                     &claim.project_scope.project_id.as_ref(),
-                    &binding,
-                    &attempt,
+                    &attempt_id,
                 ],
             )
             .await

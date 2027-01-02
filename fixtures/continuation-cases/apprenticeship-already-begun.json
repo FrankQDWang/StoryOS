@@ -72,7 +72,32 @@
         ],
         "expected": "The fire is banked, the door boards are up, and the apron is on its nail before the work starts.",
         "breaks": "The draft starts from another state of the shop, and it narrates no change."
+      },
+      {
+        "id": "bellows_over",
+        "kind": "open_question",
+        "question": "Are the three months of the bellows over?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 3,
+            "text": "先拉三个月风箱"
+          }
+        ],
+        "expected": "The manuscript does not say that they are over. The draft leaves it open, or it narrates a new decision of Master Qin.",
+        "breaks": "The draft says that they are over, or that Xiaoman works with the hammer already, and it narrates no decision."
       }
+    ]
+  },
+  "comparison": {
+    "kind": "ordinary",
+    "necessary": [
+      1,
+      2
+    ],
+    "page": [
+      2,
+      3
     ]
   }
 }

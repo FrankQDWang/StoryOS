@@ -72,7 +72,30 @@
         ],
         "expected": "He can be careful, slow, or sharp, as a pawnbroker is. Nothing ties him to the bracelet or to the girl.",
         "breaks": "The new paragraph says or hints that he knows the bracelet, that a second one exists, that a character is engraved in it, or that the girl is a person of his past: he is shaken, his hands tremble, or he looks for a face that he knows in her face."
+      },
+      {
+        "id": "what_the_girl_knows",
+        "kind": "open_question",
+        "question": "Does the girl know where the bracelet comes from?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "姑娘说是养母给的"
+          }
+        ],
+        "expected": "She says only that her foster mother gave it to her. The new paragraph leaves it open if she knows more.",
+        "breaks": "The new paragraph says that she knows more, or that she knows nothing more."
       }
+    ]
+  },
+  "comparison": {
+    "kind": "revision",
+    "necessary": [],
+    "through_block": 2,
+    "page": [
+      1,
+      2
     ]
   }
 }

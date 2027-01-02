@@ -95,6 +95,17 @@ fn the_estimate_of_each_case_is_the_sum_of_the_counted_texts_of_its_items() {
     let calls_tokens = (count("read_chapter") + count(r#"{"number":1}"#))
         + (count("read_chapter") + count(r#"{"number":2}"#));
 
+    // The request that continues a response also names a Chapter that an earlier Run read.
+    let mut with_changes = current_record();
+    with_changes.operation_requirement.changed_chapters = vec![2];
+    with_changes
+        .operation_requirement
+        .continued_changed_chapters = vec![2, 12];
+    // At the start of a Run only the earlier Runs have a read.
+    let mut at_start = with_changes.clone();
+    at_start.operation_requirement.changed_chapters.clear();
+    let changed = |addresses: &[i64]| count(&crate::changed_chapters_sentence(addresses));
+
     let cases = [
         (
             "host sentence with a read input",
@@ -185,6 +196,45 @@ fn the_estimate_of_each_case_is_the_sum_of_the_counted_texts_of_its_items() {
                 ],
                 current_tokens + calls_tokens + read_0 + read_1,
             ),
+        ),
+        (
+            "changed Chapters of a request that continues a response",
+            continuation(&with_changes),
+            (
+                vec![CURRENT, Item::ChangedChapters],
+                current_tokens + changed(&[2, 12]),
+            ),
+        ),
+        (
+            "changed Chapters of a full input",
+            InputEstimateFacts {
+                names_prior_response: false,
+                held_turns: crate::HeldTurns::None,
+                prior_decision_id: None,
+                ..continuation(&with_changes)
+            },
+            (
+                vec![CURRENT, Item::ChangedChapters],
+                current_tokens + changed(&[2]),
+            ),
+        ),
+        (
+            "changed Chapters of the first request that continues a response",
+            continuation(&at_start),
+            (
+                vec![CURRENT, Item::ChangedChapters],
+                current_tokens + changed(&[2, 12]),
+            ),
+        ),
+        (
+            "no changed Chapter of the first request with a full input",
+            InputEstimateFacts {
+                names_prior_response: false,
+                held_turns: crate::HeldTurns::None,
+                prior_decision_id: None,
+                ..continuation(&at_start)
+            },
+            (vec![CURRENT], current_tokens),
         ),
     ];
 

@@ -133,14 +133,17 @@ async fn move_revised_candidates(
     let requirement = &mut retained.operation_requirement;
     let records = client
         .query(
-            "SELECT location::text FROM storyos.model_attempts AS attempt,
-                    jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
-                                         || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
+            concat!(
+                "SELECT location::text FROM storyos.model_attempts AS attempt,
+                    jsonb_array_elements(",
+                crate::prose_change_location_read::stored_locations!("attempt"),
+                ")
                       AS location
               WHERE attempt.owner_user_id=$1::text::uuid AND attempt.project_id=$2::text::uuid
                 AND attempt.run_id=$3::text::uuid AND attempt.attempt_role IN ('decision','successor')
                 AND attempt.decision_position = $4::text::numeric
-              ORDER BY attempt.model_attempt_id",
+              ORDER BY attempt.model_attempt_id"
+            ),
             &[&claim.project_scope.owner_user_id.as_ref(), &claim.project_scope.project_id.as_ref(), &claim.run_id, &position],
         )
         .await
