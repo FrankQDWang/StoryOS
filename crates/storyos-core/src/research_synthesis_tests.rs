@@ -6,6 +6,7 @@ fn source(id: &str, cited: CitedSource, project_id: &str) -> CitableSource {
         cited,
         locator: format!("https://example.org/{id}"),
         title: None,
+        published: None,
         owner_user_id: "user-1".to_owned(),
         project_id: project_id.to_owned(),
         run_id: "run-1".to_owned(),
@@ -18,9 +19,9 @@ fn citable() -> CitableSources {
         project_id: "proj-1".to_owned(),
         run_id: "run-1".to_owned(),
         sources: vec![
-            source("s1", CitedSource::Snapshot, "proj-1"),
+            source("s1", CitedSource::Snapshot(SourceKind::Page), "proj-1"),
             source("g1", CitedSource::Gap(SourceGapReason::Failed), "proj-1"),
-            source("x1", CitedSource::Snapshot, "proj-2"),
+            source("x1", CitedSource::Snapshot(SourceKind::Page), "proj-2"),
         ],
     }
 }
@@ -98,14 +99,20 @@ fn a_synthesis_with_an_uncited_claim_or_an_uncaptured_citation_is_refused() {
     );
 }
 
+/// A source has its kind and its date, or the word that it has no date.
 #[test]
 fn the_citable_tag_escapes_each_value_so_that_no_locator_closes_it() {
     let sources = [
         CitableSource {
             locator: "https://example.org/a\"/><x".to_owned(),
-            title: None,
-            ..source("s1", CitedSource::Snapshot, "proj-1")
+            published: Some("2024-05-01\"/>".to_owned()),
+            ..source(
+                "s1",
+                CitedSource::Snapshot(SourceKind::SearchResult),
+                "proj-1",
+            )
         },
+        source("s2", CitedSource::Snapshot(SourceKind::Page), "proj-1"),
         source(
             "g1",
             CitedSource::Gap(SourceGapReason::Unattributed),
@@ -120,7 +127,9 @@ fn the_citable_tag_escapes_each_value_so_that_no_locator_closes_it() {
         ),
         (
             "<tool_sources source=\"call_01\"><source id=\"s1\" \
-             locator=\"https://example.org/a&quot;/&gt;&lt;x\"/><gap id=\"g1\" \
+             kind=\"search_result\" date=\"2024-05-01&quot;/&gt;\" \
+             locator=\"https://example.org/a&quot;/&gt;&lt;x\"/><source id=\"s2\" kind=\"page\" \
+             date=\"no date\" locator=\"https://example.org/s2\"/><gap id=\"g1\" \
              locator=\"https://example.org/g1\" reason=\"unattributed\"/></tool_sources>"
                 .to_owned(),
             String::new()

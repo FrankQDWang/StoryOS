@@ -5,12 +5,12 @@
 
 use serde::Deserialize;
 
-use crate::SourceGapReason;
+use crate::{SourceGapReason, SourceKind};
 
 /// What a citable identity names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CitedSource {
-    Snapshot,
+    Snapshot(SourceKind),
     Gap(SourceGapReason),
 }
 
@@ -22,6 +22,8 @@ pub struct CitableSource {
     pub locator: String,
     /// The title of a Snapshot, when the result gave one.
     pub title: Option<String>,
+    /// The date of a Snapshot, as the server reported it.
+    pub published: Option<String>,
     pub owner_user_id: String,
     pub project_id: String,
     pub run_id: String,
@@ -137,7 +139,7 @@ fn citation(id: &str, citable: &CitableSources) -> Result<Citation, SynthesisRef
         return Err(SynthesisRefusal::OtherScopeCitation);
     }
     Ok(match source.cited {
-        CitedSource::Snapshot => Citation::Snapshot {
+        CitedSource::Snapshot(_) => Citation::Snapshot {
             source_snapshot_id: id.to_owned(),
         },
         CitedSource::Gap(_) => Citation::Gap {
@@ -185,27 +187,36 @@ pub fn citable_sources_tag(call_id: &str, sources: &[CitableSource]) -> String {
     if sources.is_empty() {
         return String::new();
     }
-    let escape = crate::tool_result::escape;
-    let entries: String = sources
-        .iter()
-        .map(|source| match source.cited {
-            CitedSource::Snapshot => format!(
-                "<source id=\"{}\" locator=\"{}\"/>",
-                escape(&source.id),
-                escape(&source.locator)
-            ),
-            CitedSource::Gap(reason) => format!(
-                "<gap id=\"{}\" locator=\"{}\" reason=\"{}\"/>",
-                escape(&source.id),
-                escape(&source.locator),
-                reason.as_str()
-            ),
-        })
+    let entries: String = (sources.iter())
+        .map(|source| source_entry(source, None))
         .collect();
     format!(
         "<tool_sources source=\"{}\">{entries}</tool_sources>",
-        escape(call_id)
+        crate::tool_result::escape(call_id)
     )
+}
+
+/// The entry of one source in a `tool_sources` tag: a Snapshot with the title `title`, if any, its
+/// kind, and its date, or a Gap with its reason.
+pub(crate) fn source_entry(source: &CitableSource, title: Option<&str>) -> String {
+    let escape = crate::tool_result::escape;
+    let (id, locator) = (escape(&source.id), escape(&source.locator));
+    match source.cited {
+        CitedSource::Snapshot(kind) => {
+            let title =
+                title.map_or_else(String::new, |title| format!(" title=\"{}\"", escape(title)));
+            let date = source.published.as_deref().unwrap_or("no date");
+            format!(
+                "<source id=\"{id}\"{title} kind=\"{}\" date=\"{}\" locator=\"{locator}\"/>",
+                kind.as_str(),
+                escape(date)
+            )
+        }
+        CitedSource::Gap(reason) => format!(
+            "<gap id=\"{id}\" locator=\"{locator}\" reason=\"{}\"/>",
+            reason.as_str()
+        ),
+    }
 }
 
 #[cfg(test)]

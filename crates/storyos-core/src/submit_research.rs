@@ -23,6 +23,9 @@ pub const SUBMIT_RESEARCH_TOOL_SPEC: ToolSpec = ToolSpec {
 pub(crate) const DESCRIPTION: &str = "Records the result of web research for the author: a \
 summary and the claims, each with its citations. A tool_sources tag after a tool_result lists the \
 id of each source and each gap of that result. A gap is a requested page that is not available. \
+Each source has its kind and its date. A search_result is an excerpt from a search, and a page is \
+an opened page. A claim says only what the text of its source says: an excerpt, or an introduction \
+of a Chapter that the page does not show, is no read of that Chapter. \
 Give at least one claim. Each claim cites at least one id from a tool_sources tag: a source that \
 the claim uses, or a gap that the claim reports. Copy each id exactly. When the results do not \
 answer the request, say so in the summary, and cite the gaps. A Run records one research result.";

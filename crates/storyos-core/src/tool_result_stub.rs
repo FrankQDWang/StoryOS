@@ -2,9 +2,9 @@
 //! `tool_result` boundary with the identity of its call and the citable sources of ADR 0087, so
 //! that the model can cite a source and can read the full result again with `read_tool_result`.
 
+use crate::CitableSource;
 use crate::assemble_context::count_context_item_tokens;
 use crate::tool_result::escape;
-use crate::{CitableSource, CitedSource};
 
 /// The upper size of one stub, in counted tokens (ADR 0052). A result that is not larger keeps
 /// its exact form.
@@ -31,7 +31,9 @@ pub(crate) struct StubCall<'a> {
 /// stub with no source line and no argument does not fit, because the call identities are too
 /// long, there is no stub, and the result keeps its exact form.
 pub(crate) fn tool_result_stub(call: &StubCall<'_>) -> Option<String> {
-    let lines: Vec<String> = call.sources.iter().map(source_line).collect();
+    let lines: Vec<String> = (call.sources.iter())
+        .map(|source| crate::research_synthesis::source_entry(source, source.title.as_deref()))
+        .collect();
     let tag = |kept: &[String]| match kept.is_empty() {
         true => String::new(),
         false => format!(
@@ -111,32 +113,6 @@ fn bounded_arguments(call: &StubCall<'_>, first_tag: Option<String>) -> String {
         cut.push_str(&next);
     }
     format!("{cut}{ARGUMENTS_CUT_MARK}")
-}
-
-/// One line of the tag: a Snapshot with its identity, title, and locator, or a Gap with its
-/// identity, locator, and reason.
-fn source_line(source: &CitableSource) -> String {
-    match source.cited {
-        CitedSource::Snapshot => match &source.title {
-            Some(title) => format!(
-                "<source id=\"{}\" title=\"{}\" locator=\"{}\"/>",
-                escape(&source.id),
-                escape(title),
-                escape(&source.locator)
-            ),
-            None => format!(
-                "<source id=\"{}\" locator=\"{}\"/>",
-                escape(&source.id),
-                escape(&source.locator)
-            ),
-        },
-        CitedSource::Gap(reason) => format!(
-            "<gap id=\"{}\" locator=\"{}\" reason=\"{}\"/>",
-            escape(&source.id),
-            escape(&source.locator),
-            reason.as_str()
-        ),
-    }
 }
 
 #[cfg(test)]

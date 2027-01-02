@@ -41,3 +41,14 @@ fn the_intake_takes_a_summary_and_claims_and_refuses_a_text_that_the_store_canno
         );
     }
 }
+
+/// The model reads what the kind and the date of a source are, and what an excerpt or an introduction
+/// proves.
+#[test]
+fn the_description_tells_the_kind_of_a_source_and_what_its_text_proves() {
+    assert!(DESCRIPTION.contains(
+        " Each source has its kind and its date. A search_result is an excerpt from a search, and a \
+         page is an opened page. A claim says only what the text of its source says: an excerpt, or \
+         an introduction of a Chapter that the page does not show, is no read of that Chapter. "
+    ));
+}

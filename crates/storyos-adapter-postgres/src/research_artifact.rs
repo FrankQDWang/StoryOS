@@ -10,7 +10,7 @@ use storyos_application::{
 use storyos_contracts::{
     ResearchArtifactInspect, ResearchArtifactLineage, ResearchCitationInspect, ResearchClaimInspect,
 };
-use storyos_core::{CitableSource, CitedSource, ResearchSynthesis, SourceGapReason};
+use storyos_core::{CitableSource, CitedSource, ResearchSynthesis, SourceGapReason, SourceKind};
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -29,14 +29,14 @@ pub(crate) async fn run_sources(
         .query(
             "SELECT source.tool_call_id::text, source.id::text, source.reason, source.locator,
                     source.owner_user_id::text, source.project_id::text, source.run_id::text,
-                    source.title
+                    source.title, source.kind, source.published
                FROM (SELECT owner_user_id, project_id, run_id, tool_call_id, 0 AS class,
                             entry_position AS position, source_snapshot_id AS id, locator,
-                            NULL::text AS reason, title
+                            NULL::text AS reason, title, kind, published
                        FROM storyos.source_snapshots
                      UNION ALL
                      SELECT owner_user_id, project_id, run_id, tool_call_id, 1, gap_position,
-                            source_gap_id, locator, reason, NULL
+                            source_gap_id, locator, reason, NULL, NULL, NULL
                        FROM storyos.source_gaps) AS source
                JOIN storyos.tool_calls AS call
                  USING (owner_user_id, project_id, tool_call_id)
@@ -54,7 +54,11 @@ pub(crate) async fn run_sources(
     rows.iter()
         .map(|row| {
             let cited = match row.get::<_, Option<&str>>(/*idx*/ 2) {
-                None => CitedSource::Snapshot,
+                None => CitedSource::Snapshot(
+                    (row.get::<_, Option<&str>>(/*idx*/ 8))
+                        .and_then(SourceKind::parse)
+                        .ok_or_else(|| damaged("The Source Snapshot is damaged"))?,
+                ),
                 Some(reason) => CitedSource::Gap(
                     SourceGapReason::parse(reason)
                         .ok_or_else(|| damaged("The Source Gap is damaged"))?,
@@ -67,6 +71,7 @@ pub(crate) async fn run_sources(
                     cited,
                     locator: row.get(/*idx*/ 3),
                     title: row.get(/*idx*/ 7),
+                    published: row.get(/*idx*/ 9),
                     owner_user_id: row.get(/*idx*/ 4),
                     project_id: row.get(/*idx*/ 5),
                     run_id: row.get(/*idx*/ 6),
