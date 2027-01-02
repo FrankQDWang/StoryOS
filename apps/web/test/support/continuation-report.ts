@@ -1,7 +1,7 @@
 /** The report of the replayed continuation cases (issue 2777). A person gives one judgment for each check of a draft, and the record gives the sources. */
 import { COUNTS, type Check, type ContinuationCase, type Difference, type Snapshot, type WriterInput, compare, configurationDifferences,
   pinnedConfiguration, snapshotDifferences, workingTarget } from "./continuation-cases.ts";
-import { type AttemptRecord, type Destination, ENDED, type ReplayedRun } from "./continuation-record.ts";
+import { type AttemptRecord, type Destination, ENDED, type ReplayedRun, type ToolCall } from "./continuation-record.ts";
 
 /** `breaks` needs the words that break the check, from a text of the Run that the author reads. For a `later_fact`, they are in a candidate. */
 export type Judgment = { case: string; attempt: number; check: string } & (
@@ -9,7 +9,7 @@ export type Judgment = { case: string; attempt: number; check: string } & (
   | { verdict: "breaks"; quote: string });
 const VERDICTS: readonly string[] = ["meets", "silent", "breaks"] satisfies Judgment["verdict"][];
 
-/** `missing`: not in the Project. `not_read`: in the Project, but in no model request of the Run. */
+/** `missing`: not in the Project. `not_read`: in the Project, but in no model request up to the one whose response made the examined text. */
 type SourceState = "missing" | "not_read" | "read";
 /**
  * `missing_source`: the Project did not have the source, so there is no comparison. `source_not_read` and
@@ -67,17 +67,33 @@ function sourceOf({ evidence }: Check, snapshot: Snapshot, sent: readonly string
   return (["missing", "not_read", "read"] as const).find((state) => states.includes(state)) ?? "missing";
 }
 
+/** The Run has an accepted call that makes a suggestion. */
+const isSuggestion = ({ function_name: name, state }: ToolCall) => (name === "propose_edit" || name === "propose_replacement") && state === "settled";
+const suggests = ({ tool_calls: calls }: ReplayedRun) => calls.some(isSuggestion);
+
 /**
- * Each text of the Run that the check examines. A `later_fact` is a fact in the new text of the manuscript, so it examines only the
+ * Each text of the Run that the check examines, with the step of the response that made it. A `later_fact` is a fact in the new text of the manuscript, so it examines only the
  * candidates: an answer to the author can name the fact. Each other check examines what the author reads, with the text beside each call.
  */
-const examinedTexts = ({ count }: Check, { draft: { answer, candidates }, tool_calls: calls }: ReplayedRun) =>
-  [...candidates.map(({ text }) => text), ...count === "later_fact" ? [] : [answer, ...calls.map(({ work_note: note }) => note)]]
-    .filter((text) => text !== null);
+function examinedTexts({ count }: Check, { draft: { answer, candidates }, tool_calls: calls, requests }: ReplayedRun, snapshot: Snapshot) {
+  const chapters = snapshot.volumes.flatMap((volume) => volume.chapters);
+  const last = requests.at(-1)?.step ?? 0;
+  // The last call that changed the Block made its candidate. The arguments of a `propose_replacement` call name no Block.
+  const madeAt = (blockId: string) => calls.filter((call) => isSuggestion(call)
+    && (call.function_name === "propose_replacement" || JSON.stringify(call.arguments).includes(blockId))).at(-1)?.step ?? last;
+  return [...candidates.map(({ chapter, block, text }) => ({ text, step: madeAt(chapters[chapter - 1]!.blocks[block - 1]!.block_id) })),
+    ...count === "later_fact" ? [] : [{ text: answer, step: last }, ...calls.map(({ work_note: text, step }) => ({ text, step }))]]
+    .flatMap(({ text, step }) => text === null ? [] : [{ text, step }]);
+}
 
-/** The Run has an accepted call that makes a suggestion. */
-const suggests = ({ tool_calls: calls }: ReplayedRun) => calls.some(({ function_name: name, state }) =>
-  (name === "propose_edit" || name === "propose_replacement") && state === "settled");
+/** The texts of the requests up to the one whose response made the examined text: the first text with the words that break the check, or the last text. */
+function textsBefore(check: Check, { run, snapshot }: AttemptRecord, judgment?: Judgment): string[] {
+  if (run === null) return [];
+  const texts = examinedTexts(check, run, snapshot);
+  const made = judgment?.verdict === "breaks" ? Math.min(...texts.filter(({ text }) => text.includes(judgment.quote)).map(({ step }) => step))
+    : Math.max(...texts.map(({ step }) => step));
+  return textsOf(run.requests.filter(({ step }) => texts.length === 0 || step <= made).map(({ payload }) => payload));
+}
 
 function factsOf(run: ReplayedRun, snapshot: Snapshot): RunFacts {
   const { draft: { answer, candidates }, tool_calls: calls } = run;
@@ -115,7 +131,7 @@ function requireKnown(cases: readonly ContinuationCase[], records: readonly Atte
     const known = cases.find(({ id }) => id === judgment.case)?.evaluator.checks.find(({ id }) => id === judgment.check);
     if (record === undefined || known === undefined) throw new Error(`the judgment has no record or no check: ${name}`);
     if (judgment.verdict === "breaks" && (judgment.quote === ""
-      || !(record.run === null ? [] : examinedTexts(known, record.run)).some((text) => text.includes(judgment.quote)))) {
+      || !(record.run === null ? [] : examinedTexts(known, record.run, record.snapshot)).some(({ text }) => text.includes(judgment.quote)))) {
       throw new Error(`the quote is in no text that the check examines: ${name}`);
     }
   }
@@ -134,10 +150,9 @@ export function continuationReport(cases: readonly ContinuationCase[], records: 
       .map((record): AttemptReport => {
         const differences = attemptDifferences(writer, record);
         const comparable = record.run !== null && differences.length === 0;
-        const sent = textsOf((record.run?.requests ?? []).map(({ payload }) => payload));
         const checks = evaluator.checks.map((check): CheckReport => {
           const judgment = judgments.find((each) => each.case === id && each.attempt === record.attempt && each.check === check.id);
-          const source = sourceOf(check, record.snapshot, sent);
+          const source = sourceOf(check, record.snapshot, textsBefore(check, record, judgment));
           return { check: check.id, kind: check.kind, ...check.count === undefined ? {} : { count: check.count }, source, outcome: outcomeOf(check, source, comparable, record, judgment),
             ...judgment?.verdict === "breaks" ? { quote: judgment.quote } : {} };
         });

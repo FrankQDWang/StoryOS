@@ -139,12 +139,12 @@ A delivered passage does not show that the model understood it. For a controlled
 
 Add `--claims "$claims"`. The command reads the draft and the source by the private items of this Run, and it compares them with the exact words of the file. The draft is the text of the `propose_edit` changes that opened, or the answer of a completed Run with no such change. The output has no text. It gives these facts separately for each claim:
 
-- `delivery`: the best delivery of the Block. `delivered` and `part_delivered` are from a call, and `delivered_in_opening` is from the opening context. A delivery counts only when its request is not after the first response that states the claim, or the last text of a silent draft. Else the value is `delivered_after_draft`, `returned_not_delivered` or `not_returned`.
+- `delivery`: the best delivery of the Block, and one that confirms the source comes first. `delivered` and `part_delivered` are from a call, and `delivered_in_opening` is from the opening context. A delivery counts only when its request is not after the first response that states the claim, or the last text of a silent draft. Else the value is `delivered_after_draft`, `returned_not_delivered` or `not_returned`.
 - `source`: `confirmed` when the words of `source` are in the part of the Block that the request had, and `not_found` when they are not. `not_delivered` means that no delivery counts.
 - `draft`: if the draft agrees, contradicts, does both, or is silent.
 - `claim`: `correct`, `incorrect`, `unclear` or `not_stated`. It is `not_checked` when the source is not confirmed or the draft is unavailable.
 
-The value `unavailable` of `source` or `draft` means that the command could not read the text. It is no statement about the text.
+The value `unavailable` of `source` or `draft` means that the command could not read the text. For `source`, it also means that the request cut the result (`form=excerpt`) of a call from before the record of the cut part. It is no statement about the text.
 
 The words of the file decide the result. Read the draft yourself when it can state the fact in other words.
 

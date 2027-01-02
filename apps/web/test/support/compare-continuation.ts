@@ -7,7 +7,7 @@
  *   node apps/web/test/support/compare-continuation.ts report DIRECTORY [--cases FILE]
  *
  * Each command takes each case with a `comparison`, and it refuses a record of another case.
- * `costs` writes `costs.json` from the records alone. The time of a request has the time of its Tools. `sheet` writes `sheet.html` for the author, `drafts.json` for the judge of the
+ * `costs` writes `costs.json` from the records alone. An attempt with a draft that does not compare is in no cost and in no score. The time of a request has the time of its Tools. `sheet` writes `sheet.html` for the author, `drafts.json` for the judge of the
  * checks, and `key.json`, and it replaces none of them. Use it one time, when each attempt has its record. `report` opens the key, and it refuses to do so before `ratings.json` of the
  * author and `judgments.json` of the judge are complete. It writes `comparison.json`. `costs.json` and `comparison.json` have no
  * text of a manuscript or a draft. They name each attempt that has no record or does not compare.
@@ -54,7 +54,8 @@ export function compareContinuation(args: string[], note: (line: string) => void
   const differences = variantDifferences(cases, attempts);
 
   if (command === "costs") {
-    const costs = Object.fromEntries(Object.keys(VARIANTS).map((variant) => [variant, attempts.filter((each) => each.variant === variant)] as const)
+    const costs = Object.fromEntries(Object.keys(VARIANTS).map((variant) => [variant, attempts.filter((each) => each.variant === variant
+      && (each.refused || !differs(differences, variant, each.record.case, each.record.attempt)))] as const)
       .filter(([, own]) => own.length > 0).map(([variant, own]) => [variant, costsOf(cases, own)]));
     writeJson(file("costs.json"), { differences, costs }, "w");
     for (const line of [...differences.map(differenceLine), ...Object.entries(costs).map(([variant, found]) => `${variant}: ${JSON.stringify(found)}`)]) note(line);

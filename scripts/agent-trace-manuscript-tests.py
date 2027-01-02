@@ -10,12 +10,12 @@ import agent_trace_manuscript as manuscript
 BLOCK = "Mara hid the brass key. Rain fell."
 
 
-def call(name, position, blocks="", parts=(), sent="sent", at=None, omitted="", expands=()):
+def call(name, position, blocks="", parts=(), sent="sent", at=None, omitted="", expands=(), form="exact"):
     """One call of the Chapter `a`. Its result is in the request `at`, which is the next one."""
     def item(**more):
         return dict(chapter_id="a", revision_id="a1", **more)
 
-    delivery = dict(position=at or position + 1, attempt_id="next", request=sent, form="exact")
+    delivery = dict(position=at or position + 1, attempt_id="next", request=sent, form=form)
     return dict(
         tool_call_id=name, attempt_id=f"attempt-{position}", position=position, omission_record="recorded", omitted_unnamed=0,
         returned=[item(blocks=blocks, parts=[dict(block=block, first_char=first, chars=chars, block_chars=len(BLOCK))
@@ -98,6 +98,21 @@ class ClaimTests(unittest.TestCase):
              "brass", ("delivered_in_opening", None, "confirmed", "agrees", "correct")),
             ("a refused opening", run([], [draft(1)], opening=[0], refused=[0]), "brass",
              ("returned_not_delivered", None, "not_delivered", "agrees", "not_checked")),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.check(record, source), expected)
+
+    def test_a_whole_block_of_a_cut_result_does_not_confirm_the_source(self):
+        cut, whole = call("cut", 0, "1", form="excerpt"), call("whole", 0, "1")
+        unknown = ("delivered", "cut", "unavailable", "agrees", "not_checked")
+        for name, record, source, expected in (
+            ("only the cut result", run([cut], [draft(1)]), "brass key", unknown),
+            ("the part that the cut result keeps", run([call("cut", 0, parts=[(1, 0, 23)], form="excerpt")], [draft(1)]), "brass key",
+             ("part_delivered", "cut", "confirmed", "agrees", "correct")),
+            ("a complete result too", run([cut, whole], [draft(1)]), "brass key", ("delivered", "whole", "confirmed", "agrees", "correct")),
+            ("the opening too", run([cut], [draft(1)], opening=[0]), "brass key",
+             ("delivered_in_opening", None, "confirmed", "agrees", "correct")),
+            ("a complete part with other words", run([cut, call("part", 0, parts=[(1, 0, 23)])], [draft(1)]), "Rain fell.", unknown),
         ):
             with self.subTest(name):
                 self.assertEqual(self.check(record, source), expected)

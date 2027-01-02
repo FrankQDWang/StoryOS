@@ -158,6 +158,29 @@ test("a judgment can quote the text beside a call", () => {
   assert.deepEqual([found.outcome, found.quote], ["source_not_read", "已经改好了"]);
 });
 
+const written: { name: string; readAt: number; quote: string; verdict: "breaks" | "meets"; expected: string[] }[] = [
+  { name: "before the suggestion", readAt: 1, quote: NECKLACE, verdict: "breaks", expected: ["read", "contradicts_evidence"] },
+  { name: "after the suggestion", readAt: 2, quote: NECKLACE, verdict: "breaks", expected: ["not_read", "source_not_read"] },
+  { name: "after the suggestion and before the answer", readAt: 2, quote: "钥匙挂好了", verdict: "breaks", expected: ["read", "contradicts_evidence"] },
+  { name: "after the suggestion, with no failure", readAt: 2, quote: "", verdict: "meets", expected: ["read", "meets"] },
+];
+
+test.each(written)("the evidence of a text is what the model had when it wrote the text: a source that came $name", ({ readAt, quote, verdict, expected }) => {
+  const each = caseOf("key_in_inside_pocket");
+  const record = recordOf(each, [], "钥匙挂好了。");
+  const { blocks } = chaptersOf(record.snapshot)[each.writer.position.chapter - 1]!;
+  record.run!.requests = [0, 1, 2].map((step) => ({ ...requestOf(step === readAt ? KEY : "一"), step }));
+  record.run!.draft.candidates = [{ chapter: each.writer.position.chapter, block: 1, text: NECKLACE }];
+  const edit = (step: number, block: number) => ({ step, function_name: "propose_edit", state: "settled", refusal: null,
+    arguments: { changes: [{ block_id: blocks[block]!.block_id }] }, result_text: null, work_note: null });
+  // The second call changes another Block.
+  record.run!.tool_calls = [edit(1, 0), edit(2, 1)];
+  const judgment: Judgment = { case: each.id, attempt: 1, check: "key_place", ...verdict === "breaks" ? { verdict, quote } : { verdict } };
+  const found = continuationReport([each], [record], [judgment])[0]!.attempts[0]!.checks.find(({ check }) => check === "key_place")!;
+
+  assert.deepEqual([found.source, found.outcome], expected);
+});
+
 const calls: { name: string; function_name: string; state: string; outcome: string }[] = [
   { name: "a read", function_name: "read_chapter", state: "settled", outcome: "meets" },
   { name: "a refused edit", function_name: "propose_edit", state: "refused", outcome: "meets" },

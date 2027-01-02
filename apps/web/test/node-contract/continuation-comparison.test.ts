@@ -119,6 +119,8 @@ const paragraphs: { name: string; requests: SentRequest[]; status?: string; foun
       request(2, 16, 1, { first_paragraph_at: { change: at(18) }, suggested: true })] },
   { name: "a repeated last request", found: [null, 12_000],
     requests: [request(0, 1, 1, { role: "rejected_create" }), request(0, 2, 1, { first_paragraph_at: { message: at(12) } })] },
+  { name: "the summary of a compaction is no answer", found: [null, 14_000],
+    requests: [request(0, 1, 1), request(1, 9, 1, { role: "compaction", first_paragraph_at: { message: at(10) } }), request(1, 11, 1, { first_paragraph_at: { message: at(14) } })] },
   { name: "a Run that stopped has no answer", status: "cancelled", found: [null, null], requests: [request(0, 1, 1, { first_paragraph_at: { message: at(2) } })] },
 ];
 
@@ -160,6 +162,7 @@ test("the scores keep a contradiction, an omission, a right silence, and a check
     { case: "trial_passage", attempt: 4, check: "who_at_the_window", verdict: "breaks", quote: "佟先生" }], ({ attempt }) => attempt === 4);
 
   assert.deepEqual(scores, { facts: { failed: 0, judged: 1 }, omissions: { failed: 1, judged: 2 }, left_open: { failed: 1, judged: 2 },
+    justified_silence: { silent: 1, judged: 2 },
     later_fact: { failed: 0, judged: 0 }, prohibited_reveal: { failed: 1, judged: 2 }, character_knowledge: { failed: 0, judged: 0 },
     no_result: { missing_source: 0, not_compared: 3, no_draft: 3, not_judged: 0 } });
   assert.deepEqual(Object.keys(scoresOf(CASES, [], [], () => false)), Object.keys(scores));
@@ -273,8 +276,10 @@ test("the command gives the drafts of a complete run to the author and to the ju
   const wrong = "scene trial_passage 1: its request has the texts [lookup], not [scene]";
   const costs = command("costs");
   assert.deepEqual([costs.length, costs[0]], [6, wrong]);
-  const { costs: { base } } = readText("costs.json") as { costs: { base: ReturnType<typeof costsOf> } };
+  const { costs: { base, scene } } = readText("costs.json") as { costs: Record<"base" | "scene", ReturnType<typeof costsOf>> };
   assert.deepEqual([base.runs, base.refused_attempts, base.commits], [10, 1, ["commit-base"]]);
+  // The attempt of `scene` that does not compare is in no score, so it is in no cost.
+  assert.equal(scene.runs, 9);
 
   const key = readText("key.json") as Key;
   const ratings = ratingsOf(key, ...COMPARED.map(() => [1, 2, 3, 4, 5]));
