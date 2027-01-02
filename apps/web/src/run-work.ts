@@ -56,6 +56,12 @@ function hosts(urls: readonly string[]): string {
   return urls.map((url) => parsed(url)?.host || url).join("、");
 }
 
+/** The words of a search by meaning that ended: with no search by meaning, the words that the search used. */
+function meaningSearchWords({ question, exact_terms: terms }: Extract<ToolUseInspect, { kind: "hybrid_search" }>): string {
+  if (terms === undefined) return `按意思搜索了「${question}」`;
+  return terms.length === 0 ? `没能按意思搜索「${question}」` : `没能按意思搜索，只按词搜索了「${terms.join("、")}」`;
+}
+
 /** The words of a Tool Use: the present words while it works, and the past words when it is done. */
 function toolUseWords(use: ToolUseInspect): string {
   const working = use.state === "working";
@@ -66,7 +72,7 @@ function toolUseWords(use: ToolUseInspect): string {
       return working ? `正在全书搜索「${use.query}」` : `在全书中搜索了「${use.query}」（${use.matches ?? 0} 处）`;
     case "hybrid_search":
       return working ? `正在按意思搜索「${use.question}」`
-        : `${use.exact_terms_only === true ? "没能按意思搜索，只按词搜索了" : "按意思搜索了"}「${use.question}」（${use.passages ?? 0} 处）`;
+        : `${meaningSearchWords(use)}（${use.passages ?? 0} 处）`;
     case "memory_read":
       return working ? "正在查看记忆" : `查看了记忆「${use.title ?? ""}」`;
     case "memory_search":

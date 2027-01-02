@@ -3,7 +3,7 @@
 
 use storyos_application::{AgentRunSteeringInspect, RunTimelineItem, SubrunEntry};
 use storyos_contracts as contracts;
-use storyos_core::{PlanStep, PlanStepStatus, SkillUse, ToolUse, ToolUseState};
+use storyos_core::{PlanStep, PlanStepStatus, SkillUse, StopReason, ToolUse, ToolUseState};
 
 /// No field when the Run used no Skill (ADR 0089).
 pub(super) fn skill_uses(uses: Option<Vec<SkillUse>>) -> Option<Vec<contracts::SkillUseInspect>> {
@@ -98,12 +98,12 @@ fn tool_use(tool_use: ToolUse) -> contracts::ToolUseInspect {
             state: of,
             question,
             passages,
-            exact_terms_only,
+            exact_terms,
         } => contracts::ToolUseInspect::HybridSearch {
             state: state(of),
             question,
             passages,
-            exact_terms_only: exact_terms_only.then_some(true),
+            exact_terms,
         },
         ToolUse::MemoryRead {
             state: of,
@@ -186,11 +186,24 @@ fn steering_input(
     }
 }
 
+/// The wire form of the cause of a Run of the author or of a Subrun.
+pub(super) fn stop_reason(reason: StopReason) -> contracts::StopReasonInspect {
+    match reason {
+        StopReason::NotSent => contracts::StopReasonInspect::NotSent,
+        StopReason::NoCompleteAnswer => contracts::StopReasonInspect::NoCompleteAnswer,
+        StopReason::DestinationRefused => contracts::StopReasonInspect::DestinationRefused,
+        StopReason::OutputLimit => contracts::StopReasonInspect::OutputLimit,
+        StopReason::StepLimit => contracts::StopReasonInspect::StepLimit,
+        StopReason::NoText => contracts::StopReasonInspect::NoText,
+        StopReason::TooLong => contracts::StopReasonInspect::TooLong,
+    }
+}
+
 fn subrun(entry: SubrunEntry) -> contracts::SubrunEntryInspect {
     contracts::SubrunEntryInspect {
         subrun_id: entry.subrun_id,
         title: entry.title,
         state: super::subrun::subrun_state(entry.state),
-        stop_reason: entry.stop_reason.map(super::subrun::stop_reason),
+        stop_reason: entry.stop_reason.map(stop_reason),
     }
 }

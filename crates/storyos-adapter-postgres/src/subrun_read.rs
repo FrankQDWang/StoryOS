@@ -13,7 +13,7 @@ use storyos_core::{
 };
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
-use crate::stop_reason::{stop_facts, stop_reason};
+use crate::stop_reason::{blank_finish, stop_facts, stop_reason};
 use crate::subrun::{subrun_end, subrun_end_columns};
 
 // A private read of one text must use the same selection as the Subrun panel.
@@ -41,7 +41,7 @@ pub(crate) async fn load_entries(
                 "SELECT request.subrun_run_id::text, request.title, ",
                 subrun_end_columns!(),
                 ", call.decision_position::text, call.call_position::text, ",
-                stop_facts!("subrun"),
+                stop_facts!("subrun", blank_finish!("subrun")),
                 " FROM storyos.subrun_requests AS request
                   JOIN storyos.tool_calls AS call
                     ON (call.owner_user_id, call.project_id, call.tool_call_id) =
@@ -107,7 +107,7 @@ pub(crate) async fn read(
                       AND attempt.dispatch_state = 'settled'
                       -- A request that was not submitted or that was rejected has no response.
                       AND NOT attempt.payload ?| array['submission', 'rejection']), ",
-                stop_facts!("subrun"),
+                stop_facts!("subrun", blank_finish!("subrun")),
                 "
                   FROM storyos.subrun_requests AS request
                   JOIN storyos.agent_runs AS subrun

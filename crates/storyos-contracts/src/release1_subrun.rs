@@ -49,23 +49,6 @@ pub enum SubrunStateInspect {
     Stopped,
 }
 
-/// Why a Run ended with no final answer. `not_sent`: the last request did not leave StoryOS.
-/// `no_complete_answer`: it left, and no complete answer came. `destination_refused`: the model
-/// service refused it. `output_limit`: the response used all its output tokens. `step_limit`: the
-/// last RunStep gave no text. Only a Subrun has `no_text`, for a
-/// blank answer, and `too_long`, for a request that was too long.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum StopReasonInspect {
-    NotSent,
-    NoCompleteAnswer,
-    DestinationRefused,
-    OutputLimit,
-    StepLimit,
-    NoText,
-    TooLong,
-}
-
 /// One Subrun Request of a Run, in the order of the `start_subrun` calls of the Run.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -76,7 +59,7 @@ pub struct SubrunEntryInspect {
     // The proved cause of the state `no_result`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub stop_reason: Option<StopReasonInspect>,
+    pub stop_reason: Option<crate::StopReasonInspect>,
 }
 
 /// One entry of the RunSteps of a Subrun. No entry has a Chapter text, a passage text, or a
@@ -114,7 +97,7 @@ pub struct GetSubrunResponse {
     // The proved cause of the state `no_result`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub stop_reason: Option<StopReasonInspect>,
+    pub stop_reason: Option<crate::StopReasonInspect>,
     pub step_count: u32,
     pub steps: Vec<SubrunStepInspect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

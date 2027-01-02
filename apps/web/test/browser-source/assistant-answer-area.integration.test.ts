@@ -2,8 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import {
-  CANCELLED_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE, STOP_WORDS,
-  type ShownRun,
+  CANCELLED_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE, type ShownRun,
 } from "../../src/assistant-run-outcome.ts";
 import { seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
@@ -83,12 +82,15 @@ const ROWS: readonly Row[] = [
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
   { name: "stopped with no result after its Tool calls", run: { status: "waiting", decision: request("settled") },
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
-  // The suggestion or the research result stays, and one line names the cause of the end (#2825).
-  ...(["not_sent", "no_complete_answer", "destination_refused", "output_limit"] as const).map((reason): Row => ({
-    name: `has an Artifact and stopped by ${reason}`,
-    run: { status: "completed", decision: { kind: "absent" }, stop_reason: reason }, results: (runId) => [research(runId)],
-    current: [WORK, ...ARTIFACT, `后面的步骤没有完成：${STOP_WORDS[reason]}。`],
-    history: [WORK, ...ARTIFACT, `后面的步骤没有完成：${STOP_WORDS[reason]}。`] })),
+  // The result stays, and one line names the cause of the end (#2825). A Run with an unknown outcome waits.
+  ...([["completed", "not_sent", "后面的步骤没有完成：没有连上模型服务。"],
+    ["waiting", "no_complete_answer", "后面的步骤没有完成：没有收到完整的回答。"],
+    ["completed", "destination_refused", "后面的步骤没有完成：模型服务拒绝了请求。"],
+    ["completed", "output_limit", "后面的步骤没有完成：超过了单次长度上限。"]] as const).map(([status, reason, line]): Row => {
+    const shown = [status === "waiting" ? FOLDED : WORK, ...ARTIFACT, line];
+    return { name: `has an Artifact and stopped by ${reason}`, run: { status, decision: { kind: "absent" }, stop_reason: reason },
+      results: (runId) => [research(runId)], current: shown, history: shown };
+  }),
   // The results are what the Run made, so a last step with no text is no failure of them.
   { name: "has an Artifact and used its steps",
     run: { status: "completed", decision: { kind: "absent" }, stop_reason: "step_limit" }, results: (runId) => [research(runId)],

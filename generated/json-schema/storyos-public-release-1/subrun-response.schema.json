@@ -19,7 +19,7 @@
       "type": "object"
     },
     "StopReasonInspect": {
-      "description": "Why a Run ended with no final answer. `not_sent`: the last request did not leave StoryOS.\n`no_complete_answer`: it left, and no complete answer came. `destination_refused`: the model\nservice refused it. `output_limit`: the response used all its output tokens. `step_limit`: the\nlast RunStep gave no text. Only a Subrun has `no_text`, for a\nblank answer, and `too_long`, for a request that was too long.",
+      "description": "Why a Run or a Subrun ended with no final answer. `not_sent`: the last request did not leave\nStoryOS. `no_complete_answer`: a request left, and no complete answer came. `destination_refused`:\nthe model service refused the last request. `output_limit`: the response used all its output\ntokens. `step_limit`: the last RunStep gave no text. `no_text`: the answer of a Subrun is blank.\n`too_long`: the request was too long.",
       "enum": [
         "not_sent",
         "no_complete_answer",

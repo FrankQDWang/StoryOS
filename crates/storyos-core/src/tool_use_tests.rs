@@ -229,13 +229,13 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
                     state: working,
                     question: "谁在等船？".to_owned(),
                     passages: None,
-                    exact_terms_only: false,
+                    exact_terms: None,
                 },
                 ToolUse::HybridSearch {
                     state: done,
                     question: "谁在等船？".to_owned(),
                     passages: Some(1),
-                    exact_terms_only: true,
+                    exact_terms: Some(vec!["林雪".to_owned()]),
                 },
                 ToolUse::MemoryRead {
                     state: working,

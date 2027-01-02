@@ -6,10 +6,14 @@ use storyos_core::{AgentRunKind, AgentRunStatus, StopReason};
 use crate::create_agent_run::agent_run_parse_error;
 
 /// The column of the `StopFacts` of the Run with the alias `$run` as JSON text, or NULL for a Run that
-/// works or that the author cancelled. The read opens the payload of the newest Attempt of the active
-/// RunStep one time, and only when the Attempt made no Agent Decision.
+/// works or that the author cancelled. `$more` is the text of more facts, each with a comma after
+/// it. The read opens the payload of the newest Attempt of the active RunStep one time, and only when
+/// the Attempt made no Agent Decision.
 macro_rules! stop_facts {
     ($run:literal) => {
+        crate::stop_reason::stop_facts!($run, "")
+    };
+    ($run:literal, $more:expr) => {
         concat!(
             "CASE WHEN ",
             $run,
@@ -33,14 +37,13 @@ macro_rules! stop_facts {
             ".project_id, ",
             $run,
             ".project_model_use_binding_revision)),
-               'blank_finish', EXISTS (SELECT 1 FROM (",
-            crate::agent_run_final_answer::counted_finish_rows!($run),
-            ") AS counted WHERE counted.answer ~ ",
-            crate::agent_run_final_answer::blank_answer_pattern!(),
-            "),
+               ",
+            $more,
+            "
                'attempt', (
                  SELECT jsonb_build_object(
                           'decided', last.decision_id IS NOT NULL,
+                          'repeated', last.attempt_role = 'successor',
                           'not_submitted', record.submission IS NOT DISTINCT FROM 'not_submitted',
                           'rejected', record.rejection IS NOT NULL,
                           'output_tokens', CASE WHEN record.usage->>'kind' = 'reported'
@@ -66,6 +69,21 @@ macro_rules! stop_facts {
     };
 }
 pub(crate) use stop_facts;
+
+/// The fact of `stop_facts` that only a Subrun has: its `finish` call has a blank answer. A Run of the
+/// author ends at such a call only with a result for the author.
+macro_rules! blank_finish {
+    ($run:literal) => {
+        concat!(
+            "'blank_finish', EXISTS (SELECT 1 FROM (",
+            crate::agent_run_final_answer::counted_finish_rows!($run),
+            ") AS counted WHERE counted.answer ~ ",
+            crate::agent_run_final_answer::blank_answer_pattern!(),
+            "),"
+        )
+    };
+}
+pub(crate) use blank_finish;
 
 /// The cause of the end of a Run from its `stop_facts` column.
 pub(crate) fn stop_reason(

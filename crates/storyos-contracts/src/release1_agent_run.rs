@@ -1009,6 +1009,23 @@ pub struct AgentRunSteeringInspect {
     pub model_attempt_id: Option<String>,
 }
 
+/// Why a Run or a Subrun ended with no final answer. `not_sent`: the last request did not leave
+/// StoryOS. `no_complete_answer`: a request left, and no complete answer came. `destination_refused`:
+/// the model service refused the last request. `output_limit`: the response used all its output
+/// tokens. `step_limit`: the last RunStep gave no text. `no_text`: the answer of a Subrun is blank.
+/// `too_long`: the request was too long.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReasonInspect {
+    NotSent,
+    NoCompleteAnswer,
+    DestinationRefused,
+    OutputLimit,
+    StepLimit,
+    NoText,
+    TooLong,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct GetAgentRunResponse {
@@ -1029,11 +1046,11 @@ pub struct GetAgentRunResponse {
     #[ts(optional)]
     pub ended_at: Option<String>,
     // The cause that the stored records prove, for a Run that ended with no final answer. No field
-    // for a Run that works, for one that the author cancelled, and with no proved cause. A
-    // refused Run has its cause in `decision`. Only the Run read has it.
+    // for a Run that works, for one that the author cancelled, and with no proved cause.
+    // Only the Run read has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub stop_reason: Option<crate::StopReasonInspect>,
+    pub stop_reason: Option<StopReasonInspect>,
     // Only the Run read has it: the Run Timeline. Each Tool Use and each Subrun Request of the Run
     // in the order of the RunStep and of the call, each Work Note before the item of its call,
     // each Steering Input before the items of the RunStep that read it, and each Steering Input

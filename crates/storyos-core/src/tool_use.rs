@@ -53,8 +53,9 @@ pub enum ToolUse {
         state: ToolUseState,
         question: String,
         passages: Option<u32>,
-        /// The result has no search by meaning: only the passages with the exact terms.
-        exact_terms_only: bool,
+        /// The terms of a result with no search by meaning, which has only the passages with these
+        /// terms. The list can be empty.
+        exact_terms: Option<Vec<String>>,
     },
     /// `title` is the title of the entry at the time of the read, and `memory_entry_id` the entry
     /// that the read gave.
@@ -196,12 +197,13 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
             query,
             matches: done(result, |text| header_number(text, "matches"))?,
         },
-        ToolIntake::HybridSearchManuscript { question, .. } => ToolUse::HybridSearch {
+        ToolIntake::HybridSearchManuscript { question, terms } => ToolUse::HybridSearch {
             state,
             question,
             passages: done(result, |text| header_number(text, "passages"))?,
-            exact_terms_only: call.result_text.and_then(|text| text.lines().next())
-                == Some(crate::NO_SEARCH_BY_MEANING),
+            exact_terms: (call.result_text.and_then(|text| text.lines().next())
+                == Some(crate::NO_SEARCH_BY_MEANING))
+            .then_some(terms),
         },
         ToolIntake::ReadMemoryEntry { .. } => ToolUse::MemoryRead {
             state,

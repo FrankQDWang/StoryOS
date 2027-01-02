@@ -40,7 +40,17 @@ fn hybrid_search(question: &str, passages: u32) -> ToolUse {
         state: ToolUseState::Done,
         question: question.to_owned(),
         passages: Some(passages),
-        exact_terms_only: question.starts_with("SCRIPT:embedding-rejected"),
+        exact_terms: None,
+    }
+}
+
+/// A search by meaning that found only the passages with `terms`.
+fn exact_terms(question: &str, terms: &[&str]) -> ToolUse {
+    ToolUse::HybridSearch {
+        state: ToolUseState::Done,
+        question: question.to_owned(),
+        passages: Some(0),
+        exact_terms: Some(terms.iter().map(|term| (*term).to_owned()).collect()),
     }
 }
 
@@ -178,12 +188,14 @@ async fn the_run_read_names_each_question_of_a_hybrid_search_only_in_its_own_run
     let (bound, chapter_id, first) = embedding_project(&store, &admin, ["feb", "fec"], FAKE).await;
     complete(&store, &admin, &bound, &first).await;
     // A hybrid search, a keyword search, the same question again with no term, an empty
-    // question, and a second question whose embedding request is rejected.
+    // question, and two questions whose embedding request is rejected, the second with no term.
     let rejected = format!("{EMBEDDING_REJECTION_MARKER} 钟声从哪里来？");
+    let termless = format!("{EMBEDDING_REJECTION_MARKER} 谁不上船？");
     let message = format!(
         "SCRIPT:hybrid_search_manuscript 谁在渡口等船？|Lin\nSCRIPT:search_manuscript Lin\n\
          SCRIPT:hybrid_search_manuscript 谁在渡口等船？\n\
-         SCRIPT:hybrid_search_manuscript |Lin\nSCRIPT:hybrid_search_manuscript {rejected}"
+         SCRIPT:hybrid_search_manuscript |Lin\nSCRIPT:hybrid_search_manuscript {rejected}|Lin|Mei\n\
+         SCRIPT:hybrid_search_manuscript {termless}"
     );
     let new = ConversationSelection::New;
     let used = admitted(&store, &bound, &chapter_id, "fed", &message, new).await;
@@ -228,6 +240,7 @@ async fn the_run_read_names_each_question_of_a_hybrid_search_only_in_its_own_run
                 (true, "settled", false),
                 (true, "refused", false),
                 (true, "settled", true),
+                (true, "settled", true),
                 (false, "refused", false),
             ]
             .map(|(bound, state, exact)| (bound, state.to_owned(), exact))
@@ -236,7 +249,8 @@ async fn the_run_read_names_each_question_of_a_hybrid_search_only_in_its_own_run
                 hybrid_search("谁在渡口等船？", 0),
                 keyword_search("Lin", 0),
                 hybrid_search("谁在渡口等船？", 0),
-                hybrid_search(&rejected, 0),
+                exact_terms(&rejected, &["Lin", "Mei"]),
+                exact_terms(&termless, &[]),
             ])),
             Some(Some(Vec::new())),
             Some(Some(vec![keyword_search("谁在渡口等船？", 0)])),

@@ -8,9 +8,10 @@ use crate::{AgentRunKind, AgentRunStatus, BudgetBounds, RunStepLimit};
 /// The proved cause of a Run with no final answer. The cancellation of the author is no such cause.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StopReason {
-    /// The last request did not leave StoryOS: no connection to the model service.
+    /// The last request did not leave StoryOS: no connection to the model service. A repeated request
+    /// has another cause, because the first request left.
     NotSent,
-    /// The last request left StoryOS, and no complete answer came, also after the recovery. A broken
+    /// A request left StoryOS, and no complete answer came, also after the recovery. A broken
     /// connection and a server error give the same record.
     NoCompleteAnswer,
     /// The model service refused the last request.
@@ -22,7 +23,7 @@ pub enum StopReason {
     /// The `finish` call of a Subrun has a blank answer. A Run of the author ends at such a call only
     /// with a result for the author.
     NoText,
-    /// The request of a Subrun was too long.
+    /// The request was too long.
     TooLong,
 }
 
@@ -35,7 +36,8 @@ pub struct StopFacts {
     pub decision_position: u64,
     /// The bounds of the pinned use binding.
     pub budget_bounds: Option<String>,
-    /// The `finish` call that counted has a blank answer.
+    /// The `finish` call that counted has a blank answer. Only the reads of a Subrun give this fact.
+    #[serde(default)]
     pub blank_finish: bool,
     /// The newest Model Attempt of the active RunStep.
     pub attempt: Option<StopAttempt>,
@@ -45,6 +47,8 @@ pub struct StopFacts {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 pub struct StopAttempt {
     pub decided: bool,
+    /// The Attempt repeats a request whose outcome stayed unknown.
+    pub repeated: bool,
     pub not_submitted: bool,
     pub rejected: bool,
     /// The reported output tokens, reasoning tokens included.
@@ -53,30 +57,31 @@ pub struct StopAttempt {
     pub bound: bool,
 }
 
-/// The proved cause of a Run of `kind` that ended in `status` with no final answer. A refused Run of
-/// the author gives none: its Decision names the refusal.
+/// The proved cause of a Run of `kind` that ended in `status` with no final answer. The Decision of a
+/// refused Run of the author can name its suggestion and not the refusal, so the rule gives the
+/// cause of the refusal also for such a Run.
 pub fn stop_reason(
     kind: AgentRunKind,
     status: AgentRunStatus,
     facts: &StopFacts,
 ) -> Option<StopReason> {
-    match (status, facts.settlement.as_deref()) {
-        (AgentRunStatus::Waiting, Some("outcome_unknown"))
-        | (AgentRunStatus::Paused, Some("unknown_create_successor")) => {
-            Some(StopReason::NoCompleteAnswer)
+    let settlement = facts.settlement.as_deref();
+    match status {
+        AgentRunStatus::Waiting => {
+            (settlement == Some("outcome_unknown")).then_some(StopReason::NoCompleteAnswer)
         }
-        (AgentRunStatus::Refused, _) if kind == AgentRunKind::Subrun => {
-            match facts.capability.as_deref() {
-                Some("conversation_too_long") => Some(StopReason::TooLong),
-                Some("destination_refused") => Some(StopReason::DestinationRefused),
-                _ => None,
-            }
+        // The author can also pause a Run, and then the Run has no such settlement.
+        AgentRunStatus::Paused => {
+            (settlement == Some("unknown_create_successor")).then_some(StopReason::NoCompleteAnswer)
         }
-        (AgentRunStatus::Completed, _) if kind == AgentRunKind::Subrun && facts.blank_finish => {
-            Some(StopReason::NoText)
-        }
-        (AgentRunStatus::Completed, _) => attempt_reason(kind, facts, facts.attempt.as_ref()?),
-        _ => None,
+        AgentRunStatus::Refused => match facts.capability.as_deref() {
+            Some("conversation_too_long") => Some(StopReason::TooLong),
+            Some("destination_refused") => Some(StopReason::DestinationRefused),
+            _ => None,
+        },
+        AgentRunStatus::Completed if facts.blank_finish => Some(StopReason::NoText),
+        AgentRunStatus::Completed => attempt_reason(kind, facts, facts.attempt.as_ref()?),
+        AgentRunStatus::Queued | AgentRunStatus::Claimed | AgentRunStatus::Cancelled => None,
     }
 }
 
@@ -93,7 +98,10 @@ fn attempt_reason(
     if attempt.decided {
         None
     } else if attempt.not_submitted {
-        Some(StopReason::NotSent)
+        Some(match attempt.repeated {
+            true => StopReason::NoCompleteAnswer,
+            false => StopReason::NotSent,
+        })
     } else if attempt.rejected {
         Some(StopReason::DestinationRefused)
     } else if (attempt.output_tokens.zip(max_output_tokens)).is_some_and(|(used, max)| used >= max)

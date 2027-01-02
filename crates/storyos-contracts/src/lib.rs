@@ -106,7 +106,7 @@ pub use release1_agent_run::{
     ProjectionMode, ProposalCandidateTarget, ProseChangeLocationCurrent,
     ProseChangeLocationInspect, ProseChangeLocationOutcome, ReferenceRecoveryDisposition,
     RunPreviewInspect, SelectionCoordinateProfile, SelectionPoint, SelectionReference,
-    SelectionReferenceInspect, SkillPackageReference, SourceAvailability,
+    SelectionReferenceInspect, SkillPackageReference, SourceAvailability, StopReasonInspect,
     TokenCountingProfileInspect, ToolCallInspect, ToolCallOutcomeInspect,
     UnknownCreateSuccessorDisposition, WATCH_AGENT_RUN_METHOD, WATCH_AGENT_RUN_PATH,
 };
@@ -343,7 +343,7 @@ pub use release1_snapshot::{
 };
 pub use release1_subrun::{
     GET_SUBRUN_METHOD, GET_SUBRUN_PATH, GET_SUBRUN_RESPONSE_SCHEMA_ID, GetSubrunResponse,
-    StopReasonInspect, SubrunEntryInspect, SubrunStateInspect, SubrunStepInspect,
+    SubrunEntryInspect, SubrunStateInspect, SubrunStepInspect,
 };
 pub use release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 pub use release1_undo_latest_author_action::{

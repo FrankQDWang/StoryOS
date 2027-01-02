@@ -47,6 +47,16 @@ fn each_end_with_no_answer_gives_the_reason_that_its_records_prove() {
             Some(StopReason::NotSent),
         ),
         (
+            "a repeated request that was not submitted",
+            (Author, Completed),
+            completed(StopAttempt {
+                repeated: true,
+                not_submitted: true,
+                ..attempt()
+            }),
+            Some(StopReason::NoCompleteAnswer),
+        ),
+        (
             "unknown outcome",
             (Author, Waiting),
             settled("outcome_unknown", None),
@@ -122,18 +132,6 @@ fn each_end_with_no_answer_gives_the_reason_that_its_records_prove() {
             Some(StopReason::NoText),
         ),
         (
-            "a blank finish after a result for the author",
-            (Author, Completed),
-            StopFacts {
-                blank_finish: true,
-                ..completed(StopAttempt {
-                    decided: true,
-                    ..attempt()
-                })
-            },
-            None,
-        ),
-        (
             "an answer",
             (Author, Completed),
             completed(StopAttempt {
@@ -164,7 +162,7 @@ fn each_end_with_no_answer_gives_the_reason_that_its_records_prove() {
             "a refused Run of the author",
             (Author, Refused),
             refused("destination_refused"),
-            None,
+            Some(StopReason::DestinationRefused),
         ),
         (
             "a pause of the author",

@@ -113,7 +113,7 @@ fn conversation_run(
         status: wire_agent_run_status(run.status),
         created_at: run.created_at,
         ended_at: shown.ended_at,
-        stop_reason: shown.stop_reason.map(super::subrun::stop_reason),
+        stop_reason: shown.stop_reason.map(super::agent_run_shown::stop_reason),
         decision: super::create_agent_run::inspect_decision(&shown.decision),
         results: shown.results,
         skill_uses: super::agent_run_shown::skill_uses(Some(shown.skill_uses)),

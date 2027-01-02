@@ -220,8 +220,10 @@ it.each([
   ["a Run that waits after an error", [], { status: "waiting", decision: { kind: "absent" } }, NO_RESULT_SENTENCE],
   ["a Run that 停止 ended after its text was stored", [], { status: "cancelled", results: [], decision: { kind: "advisory",
     decision_id: ANSWERED, selected: true, text: FIRST.slice(0, 30), continuation: { kind: "absent" } } }, CANCELLED_SENTENCE],
-  ["a Run with a suggestion that the destination refused", [proposal(0x1)], { status: "refused", decision: { kind: "execution_refused", decision_id: DECISION,
-    capability: "destination_refused" } }, "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。"],
+  ["a Run with a suggestion that the destination refused", [proposal(0x1)], { status: "refused",
+    stop_reason: "destination_refused", decision: { kind: "prose_change", decision_id: DECISION, selected: true, text: SUGGESTION,
+      producer_input: "[]", locations: proposal(0x1).locations, continuation: { kind: "absent" }, authoritative: false,
+      opened_proposal: { kind: "present", proposal_id: PROPOSAL } } }, "后面的步骤没有完成：模型服务拒绝了请求。"],
 ] as const)("keeps the text above the sentence of %s", async (_, cards, end, sentence) => {
   const { workspace, give } = await sendMessage({ runIds: [RUN, NEXT_RUN], proposals: [{ proposalId: PROPOSAL, decisionId: DECISION }] });
   const watched = watchTurn();

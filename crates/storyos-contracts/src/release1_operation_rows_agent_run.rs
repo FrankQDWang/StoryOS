@@ -24,8 +24,9 @@ use crate::release1_agent_run::{
     OptionalUnknownCreateSuccessorInspect, OriginalResultRetrievalDisposition, PassageTarget,
     ProjectionMode, ProposalCandidateTarget, ProseChangeLocationCurrent,
     ProseChangeLocationInspect, ProseChangeLocationOutcome, ReferenceRecoveryDisposition,
-    RunPreviewInspect, SkillPackageReference, SourceAvailability, TokenCountingProfileInspect,
-    ToolCallInspect, ToolCallOutcomeInspect, UnknownCreateSuccessorDisposition,
+    RunPreviewInspect, SkillPackageReference, SourceAvailability, StopReasonInspect,
+    TokenCountingProfileInspect, ToolCallInspect, ToolCallOutcomeInspect,
+    UnknownCreateSuccessorDisposition,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
@@ -34,7 +35,7 @@ use crate::release1_selection_reference::{
     SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
 };
 use crate::release1_skill_use::SkillUseInspect;
-use crate::release1_subrun::{StopReasonInspect, SubrunEntryInspect, SubrunStateInspect};
+use crate::release1_subrun::{SubrunEntryInspect, SubrunStateInspect};
 use crate::release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 
 pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
