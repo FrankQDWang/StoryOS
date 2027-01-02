@@ -75,6 +75,13 @@ fn timeless(result: &Value) -> String {
         .join("\n")
 }
 
+/// The line of a read for an entry whose one source is the Run `run_id`.
+async fn source_line(admin: &Client, run_id: &str) -> String {
+    let talk = "SELECT conversation_id::text FROM storyos.agent_runs WHERE run_id = $1::text::uuid";
+    let talk: String = admin.query_one(talk, &[&run_id]).await.unwrap().get(0);
+    format!("source_conversation: {talk}, Runs {run_id}")
+}
+
 /// For each selected item of each decision RunStep of the Run `run_id`: its source class, and
 /// whether its content has the intent and the question. Each distinct row once.
 async fn items(admin: &Client, run_id: &str) -> Value {
@@ -136,14 +143,8 @@ async fn a_run_of_the_author_gets_the_current_intent_and_a_capture_does_not() {
         &[character("林舟", "林舟是船夫。")],
     )
     .await;
-    run(
-        &store,
-        &admin,
-        project,
-        "721",
-        &author_part("create", "他怕水。"),
-    )
-    .await;
+    let create = author_part("create", "他怕水。");
+    let request = run(&store, &admin, project, "721", &create).await;
     run_intent(&store, &admin, &scope).await;
     let author = run(
         &store,
@@ -170,11 +171,19 @@ async fn a_run_of_the_author_gets_the_current_intent_and_a_capture_does_not() {
              {{\"author_part\":true,\"description\":\"船夫。\",\"id\":2,\"title\":\"林舟\"}}"
         ))
     };
-    let read = |origin: &str, intent: Option<&str>, text: &str| {
+    let storyos_application::MemoryCaptureSource::Conversation { first_run_id, .. } = &source
+    else {
+        panic!("the source is a Conversation");
+    };
+    let talks = [
+        source_line(&admin, first_run_id).await,
+        source_line(&admin, &request).await,
+    ];
+    let read = |origin: &str, talk: &str, intent: Option<&str>, text: &str| {
         let intent = intent.map_or(String::new(), |intent| format!("\nintent: {intent}"));
         format!(
             "type: character\ntitle: 林舟\ndescription: 船夫。\norigin: {origin}\n\
-             changed_at: <time>{intent}\n\n{text}"
+             changed_at: <time>\n{talk}{intent}\n\n{text}"
         )
     };
     let author_reads = results_of(&admin, &author, "read_memory_entry").await;
@@ -189,11 +198,11 @@ async fn a_run_of_the_author_gets_the_current_intent_and_a_capture_does_not() {
         (
             json!(vec![index(Some(INTENT)); 2]),
             vec![
-                read("conversation", Some(INTENT), "林舟是船夫。"),
-                read("author_request", None, "他怕水。")
+                read("conversation", &talks[0], Some(INTENT), "林舟是船夫。"),
+                read("author_request", &talks[1], None, "他怕水。")
             ],
             index(None),
-            vec![read("conversation", None, "林舟是船夫。")],
+            vec![read("conversation", &talks[0], None, "林舟是船夫。")],
         )
     );
 }

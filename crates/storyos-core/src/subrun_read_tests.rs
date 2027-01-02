@@ -128,6 +128,7 @@ fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
         author_text: None,
         flag: None,
         intent: None,
+        sources: Vec::new(),
     }
     .result()
     .text;

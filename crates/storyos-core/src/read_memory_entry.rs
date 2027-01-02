@@ -86,6 +86,122 @@ pub struct MemoryEntryRead {
     /// The text of the current intent of the character, when the entry is the part of the
     /// background work and the reader is a Run of the author (ADR 0101).
     pub intent: Option<String>,
+    /// Each Chapter and each Project Conversation that the version comes from, one time.
+    pub sources: Vec<MemoryEntrySource>,
+}
+
+/// One source of an entry at the time of a read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MemoryEntrySource {
+    /// A live Chapter with its address in the Chapter list.
+    Chapter {
+        address: i64,
+        text: MemorySourceText,
+    },
+    /// A Chapter that the manuscript of the Project does not have now.
+    MissingChapter,
+    /// A Project Conversation of the Project, with the first and the last Run of each capture.
+    Conversation {
+        conversation_id: String,
+        runs: Vec<(String, String)>,
+    },
+    /// A Project Conversation that the Project does not have now.
+    MissingConversation,
+}
+
+/// The text of a source Chapter now, against the Revision that the last capture read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemorySourceText {
+    Same,
+    Changed,
+    /// No capture of the entry gives the Revision.
+    NotRecorded,
+}
+
+/// The Chapter numbers of `addresses` in their order. Numbers above 0 that follow one another are
+/// one range.
+fn number_ranges(mut addresses: Vec<i64>) -> String {
+    addresses.sort_unstable();
+    let mut ranges: Vec<(i64, i64)> = Vec::new();
+    for address in addresses {
+        match ranges.last_mut() {
+            Some((first, last)) if *first > 0 && *last + 1 == address => *last = address,
+            _ => ranges.push((address, address)),
+        }
+    }
+    let texts = ranges.into_iter().map(|(first, last)| match first == last {
+        true => first.to_string(),
+        false => format!("{first}–{last}"),
+    });
+    texts.collect::<Vec<_>>().join(", ")
+}
+
+/// The lines of `sources`, each one after a line break: the Chapters in one list for each state of
+/// their text, each Conversation with its Runs, and the count of the sources that the Project does
+/// not have now. An entry with no reference says that its source is not recorded.
+fn source_lines(sources: &[MemoryEntrySource]) -> String {
+    if sources.is_empty() {
+        return "\nsource: not recorded".to_owned();
+    }
+    let mut lines = String::new();
+    for (key, state) in [
+        ("source_chapters", MemorySourceText::Same),
+        (
+            "source_chapters_changed_after_the_capture",
+            MemorySourceText::Changed,
+        ),
+        (
+            "source_chapters_with_no_recorded_revision",
+            MemorySourceText::NotRecorded,
+        ),
+    ] {
+        let addresses: Vec<i64> = (sources.iter())
+            .filter_map(|source| match source {
+                MemoryEntrySource::Chapter { address, text } if *text == state => Some(*address),
+                MemoryEntrySource::Chapter { .. }
+                | MemoryEntrySource::MissingChapter
+                | MemoryEntrySource::Conversation { .. }
+                | MemoryEntrySource::MissingConversation => None,
+            })
+            .collect();
+        if !addresses.is_empty() {
+            lines.push_str(&format!("\n{key}: {}", number_ranges(addresses)));
+        }
+    }
+    for source in sources {
+        if let MemoryEntrySource::Conversation {
+            conversation_id,
+            runs,
+        } = source
+        {
+            let runs: Vec<String> = (runs.iter())
+                .map(|(first, last)| match first == last {
+                    true => first.clone(),
+                    false => format!("{first} to {last}"),
+                })
+                .collect();
+            let runs = match runs.is_empty() {
+                true => "not recorded".to_owned(),
+                false => runs.join(", "),
+            };
+            lines.push_str(&format!(
+                "\nsource_conversation: {conversation_id}, Runs {runs}"
+            ));
+        }
+    }
+    for (key, missing) in [
+        ("missing_source_chapters", MemoryEntrySource::MissingChapter),
+        (
+            "missing_source_conversations",
+            MemoryEntrySource::MissingConversation,
+        ),
+    ] {
+        let count = sources.iter().filter(|source| **source == missing).count();
+        if count > 0 {
+            lines.push_str(&format!("\n{key}: count {count}"));
+        }
+    }
+    lines
 }
 
 /// The text that the author wrote for a character entry, and the time of that text.
@@ -156,11 +272,11 @@ impl MemoryFlagSource {
 
 impl MemoryEntryRead {
     /// The result of the settled read: the lines `type`, `title`, `description`, `origin`, and
-    /// `changed_at`, an empty line, and then the exact text of the entry. A title and a
-    /// description are one line, so each line has one value. An entry with an intent has the
-    /// line `intent` after `changed_at`, with the intent on one line: each sequence of line breaks
-    /// with the white space around it is one space. An entry with a conflict flag has the lines
-    /// `conflict_flag` with the reason and `conflict_source` after them. A character entry whose text
+    /// `changed_at`, the lines of the sources, an empty line, and then the exact text of the
+    /// entry. A title and a description are one line, so each line has one value. An entry with an
+    /// intent has the line `intent` after the sources, with the intent on one line: each sequence of
+    /// line breaks with the white space around it is one space. An entry with a conflict flag has
+    /// the lines `conflict_flag` with the reason and `conflict_source` after them. A character entry whose text
     /// the author edited has the lines `author_edited` and `author_text_at` after `origin`, and its
     /// text is two blocks with a name: the text of the author, and the text that the background work
     /// added after it (ADR 0171).
@@ -189,12 +305,13 @@ impl MemoryEntryRead {
             ),
         };
         crate::host_tool_result(&format!(
-            "type: {}\ntitle: {}\ndescription: {}\norigin: {}{edited}\nchanged_at: {}{intent}{flag}\n\n{}",
+            "type: {}\ntitle: {}\ndescription: {}\norigin: {}{edited}\nchanged_at: {}{}{intent}{flag}\n\n{}",
             self.entry_type.as_str(),
             self.title,
             self.description,
             self.origin,
             self.changed_at,
+            source_lines(&self.sources),
             text
         ))
     }

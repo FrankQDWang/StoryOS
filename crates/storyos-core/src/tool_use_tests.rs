@@ -69,6 +69,7 @@ fn results() -> Results {
         author_text: None,
         flag: None,
         intent: None,
+        sources: Vec::new(),
     };
     Results {
         read: crate::admit_chapter_read(chapters, 1, BlockRange::default(), Vec::new(), "call-1")
