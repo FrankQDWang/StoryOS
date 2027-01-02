@@ -3,19 +3,21 @@
 //! Chapter to an entry, what a capture reads, its failed outcomes, the Project Scope, the actions
 //! of the author during a capture, and a stopped Worker.
 
-use storyos_application::MemoryEntryListOrigin;
-use storyos_application::MemoryEntrySourceItem;
+use storyos_application::{ContractFaultPoint, MemoryEntryListOrigin, MemoryEntrySourceItem};
 
 use super::*;
 use crate::shared_tests::agent_run_finish_rule::complete;
+use crate::shared_tests::agent_run_tool_recovery::{Fault, FaultAt};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_capture_schedule::{
     Fixture, due_state, fixture, input_of, make_chapter_due, row,
 };
+use crate::shared_tests::memory_capture::run_capture;
 use crate::shared_tests::memory_capture_loop::settlement;
 use crate::shared_tests::memory_consolidation::{create, scripted};
+use crate::shared_tests::memory_consolidation_schedule::claim_pass;
 use crate::shared_tests::memory_work_outcome::stopped_at_the_start;
-use crate::shared_tests::model_gateway::NoEmbeddings;
+use crate::shared_tests::model_gateway::{NoEmbeddings, RuntimeClock, claim_run};
 use crate::shared_tests::test_leads::block_suffix;
 
 /// The fake destination with no Tool destination and no embedding destination.
@@ -59,18 +61,13 @@ fn observation_text() -> [String; 2] {
     ["林舟在雨夜撑船。".to_owned(), call]
 }
 
-/// A Project of 5 Chapters that the author wrote before the first Run, in the reverse of the
-/// Chapter order. Each row becomes `held`. The settlement of the first completed Run of the author
-/// makes each row due at its commit and 1 hour. Then `run_once` starts one capture for each
-/// Chapter in Chapter order, a claim before 2 minutes waits for the rate, and a second pass over
-/// the rows starts no capture. The test moves the due times and the capture starts back.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chapter_order() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+/// A Project of one Chapter for each item of `texts`, in Chapter order. The author wrote each text
+/// before the first Run, in the reverse of the Chapter order, so each row is `held` at its claim.
+/// Returns the Chapters and the queued first Run. `base` is the 16-block of the commands.
+async fn backlog(prefix: &str, base: u16, texts: &[[String; 2]]) -> (Fixture, Vec<String>, String) {
     let (store, admin) = stores().await;
-    let (scope, chapter_a, first) = queued(&store, "891").await;
-    let request = open_session_request(&store, &scope, "89b0").await;
+    let (scope, chapter_a, first) = queued(&store, prefix).await;
+    let request = open_session_request(&store, &scope, &format!("{base:04x}")).await;
     store.create_editor_session(&request).await.unwrap();
     let session = request.editor_session_id.as_ref().to_owned();
     let f = Fixture {
@@ -88,18 +85,18 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
         .unwrap()
         .get(0);
     let mut chapters = vec![chapter_a];
-    for (index, title) in ["Chapter B", "Chapter C", "Chapter D", "Chapter E"]
-        .into_iter()
-        .enumerate()
-    {
+    for (index, title) in (0..).zip(["Chapter B", "Chapter C", "Chapter D", "Chapter E"]) {
+        if chapters.len() == texts.len() {
+            break;
+        }
         let input = CreateChapterInput {
             identity: None,
             volume_id: volume_id.clone(),
             title: title.to_owned(),
             placement: CreateChapterPlacement::Append,
-            expected_tree_revision: 3 + u64::try_from(index).unwrap(),
+            expected_tree_revision: 3 + u64::from(index),
         };
-        let suffix = block_suffix(0x89b1, u16::try_from(index).unwrap());
+        let suffix = block_suffix(base, 1 + index);
         let call = issued(&f.store, &f.scope, suffix, &CREATE_CHAPTER, input).await;
         let outcome = create_chapter(&f.store, &call).await.unwrap().outcome;
         let TransitionOutcome::Applied(created) = outcome else {
@@ -107,22 +104,55 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
         };
         chapters.push(created.effect.chapter_id);
     }
-    let no_observation = script(&[record(json!([]))]);
-    let call = no_observation.lines().last().unwrap();
     let mut from = chapters[0].clone();
-    for (sequence, chapter_id) in (1..).zip(chapters.iter().rev()) {
+    for (sequence, (chapter_id, text)) in (1..).zip(chapters.iter().zip(texts).rev()) {
         if *chapter_id != from {
-            f.select(block_suffix(0x89b4, sequence), chapter_id, &from)
-                .await;
+            let suffix = block_suffix(base, 4 + sequence);
+            f.select(suffix, chapter_id, &from).await;
         }
-        f.edit(
-            (u64::from(sequence), block_suffix(0x89b9, sequence)),
-            chapter_id,
-            &["雨。", call],
-        )
-        .await;
+        let edit = (u64::from(sequence), block_suffix(base, 9 + sequence));
+        f.edit(edit, chapter_id, &[&text[0], &text[1]]).await;
         from.clone_from(chapter_id);
     }
+    (f, chapters, first)
+}
+
+/// Each row of the Project that has a due time is due now, and no Chapter row of another Project
+/// is due.
+const DUE_NOW: &str = "UPDATE storyos.memory_work_schedules
+                          SET due_at = CASE WHEN project_id = $1::text::uuid
+                                            THEN clock_timestamp() END
+                        WHERE due_at IS NOT NULL
+                          AND (work_kind = 'chapter_capture' OR project_id <> $1::text::uuid)";
+
+/// Makes the row of each Chapter of the Project due one more time, and claims `count` rows.
+/// Returns the label of each outcome.
+async fn claimed_again(f: &Fixture, count: usize) -> Vec<&'static str> {
+    let all_due = "UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()
+                    WHERE project_id = $1::text::uuid AND work_kind = 'chapter_capture'";
+    project_sql(f, all_due).await;
+    project_sql(f, DUE_NOW).await;
+    let mut labels = Vec::new();
+    for _ in 0..count {
+        let claimed = f.store.claim_due_memory_work().await.unwrap().unwrap();
+        labels.push(claimed.outcome.diagnostic());
+    }
+    labels
+}
+
+/// A Project of 5 Chapters that the author wrote before the first Run, in the reverse of the
+/// Chapter order. Each row becomes `held`. The settlement of the first completed Run of the author
+/// makes each row due at its commit and 1 hour. Then `run_once` starts one capture for each
+/// Chapter in Chapter order, a claim before 2 minutes waits for the rate, and a second pass over
+/// the rows starts no capture. The test moves the due times and the capture starts back.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chapter_order() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let no_observation = script(&[record(json!([]))]);
+    let call = no_observation.lines().last().unwrap().to_owned();
+    let texts = vec![["雨。".to_owned(), call]; 5];
+    let (f, _, first) = backlog("891", 0x89b0, &texts).await;
     let rows = async || {
         let rows = project_sql(
             &f,
@@ -136,12 +166,7 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
         );
         serde_json::from_str::<Value>(rows.await[0].get(0)).unwrap()
     };
-    // Each row of the Project that has a due time is due now, and no row of another Project is due.
-    let due_now = "UPDATE storyos.memory_work_schedules
-                      SET due_at = CASE WHEN project_id = $1::text::uuid THEN clock_timestamp() END
-                    WHERE due_at IS NOT NULL
-                      AND (work_kind = 'chapter_capture' OR project_id <> $1::text::uuid)";
-    project_sql(&f, due_now).await;
+    project_sql(&f, DUE_NOW).await;
     let mut holds = Vec::new();
     for _ in 0..5 {
         let claimed = f.store.claim_due_memory_work().await.unwrap().unwrap();
@@ -169,7 +194,7 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
             if rate.is_none() {
                 let claimed = f.store.claim_due_memory_work().await.unwrap();
                 rate = claimed.map(|claimed| claimed.outcome.diagnostic());
-                project_sql(&f, due_now).await;
+                project_sql(&f, DUE_NOW).await;
             }
             f.move_starts_back().await;
         }
@@ -180,15 +205,7 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
             break;
         }
     }
-    let all_due = "UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()
-                    WHERE project_id = $1::text::uuid AND work_kind = 'chapter_capture'";
-    project_sql(&f, all_due).await;
-    project_sql(&f, due_now).await;
-    let mut second = Vec::new();
-    for _ in 0..5 {
-        let claimed = f.store.claim_due_memory_work().await.unwrap().unwrap();
-        second.push(claimed.outcome.diagnostic());
-    }
+    let second = claimed_again(&f, 5).await;
 
     assert_eq!(
         (holds, held, released, order.join(" "), rate, second),
@@ -199,6 +216,125 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
             "Chapter A Chapter B Chapter C Chapter D Chapter E".to_owned(),
             Some("rate_wait"),
             vec!["revision_read"; 5]
+        )
+    );
+}
+
+/// A backfill of 3 Chapters stops and goes on. The Worker loses the Run Lease of the second capture
+/// after the store has its response, and the row of that Chapter comes one more time while the
+/// capture runs. After the end, the row of each Chapter comes one more time. Each Revision has one
+/// capture with one request and one observation, and one version of one entry.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_backfill_that_stops_and_goes_on_gives_one_result_for_each_revision_when_its_work_comes_two_times()
+ {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let names = [(1, "渡口"), (2, "铜铃"), (3, "旧船")];
+    let texts = names.map(|(number, name)| {
+        let observation = scripted(name, &[create("other", name, json!([number]))]);
+        let call = script(&[record(json!([observation]))]);
+        [
+            format!("{name}在雨里。"),
+            call.lines().last().unwrap().to_owned(),
+        ]
+    });
+    let (f, chapters, first) = backlog("e19", 0xe1a0, &texts).await;
+    complete(&f.store, &f.admin, &f.scope, &first).await;
+    // The pass of the Project waits until the backfill ended.
+    let chapters_due = "UPDATE storyos.memory_work_schedules
+                           SET due_at = CASE WHEN project_id <> $1::text::uuid THEN NULL
+                                             WHEN work_kind = 'chapter_capture'
+                                             THEN clock_timestamp()
+                                             ELSE clock_timestamp() + interval '1 hour' END
+                         WHERE due_at IS NOT NULL";
+    let captures = "SELECT run_id::text, state FROM storyos.memory_captures
+                     WHERE project_id = $1::text::uuid ORDER BY started_at, capture_id";
+    let result = async || {
+        let rows = project_sql(
+            &f,
+            "SELECT jsonb_agg(jsonb_build_array(capture.chapter_id,
+                      capture.chapter_revision_id = head.current_revision_id, capture.outcome,
+                      (SELECT count(*) FROM storyos.model_attempts AS attempt
+                        WHERE attempt.run_id = capture.run_id),
+                      (SELECT count(*) FROM storyos.memory_observations AS item
+                        WHERE item.capture_id = capture.capture_id),
+                      (SELECT jsonb_agg(jsonb_build_array(entry.title, entry.version))
+                         FROM storyos.memory_entry_versions AS entry
+                        WHERE entry.project_id = capture.project_id
+                          AND entry.source_references @> jsonb_build_array(
+                                jsonb_build_object('chapter_id', capture.chapter_id))))
+                      ORDER BY chapter.tree_order)::text
+               FROM storyos.memory_captures AS capture
+               JOIN storyos.manuscript_objects AS chapter
+                 ON chapter.manuscript_object_id = capture.chapter_id
+               JOIN storyos.authoritative_heads AS head
+                 ON head.manuscript_object_id = capture.chapter_id
+              WHERE capture.project_id = $1::text::uuid",
+        );
+        let rows = rows.await;
+        let text: &str = rows[0].get(0);
+        serde_json::from_str::<Value>(text).unwrap()
+    };
+    let expected = (chapters.iter().zip(names))
+        .map(|(chapter, (_, name))| {
+            json!([chapter, true, "observations_recorded", 1, 1, [[name, 1]]])
+        })
+        .collect::<Value>();
+    let mut stop = None;
+    for _ in 0..60 {
+        project_sql(&f, chapters_due).await;
+        f.move_starts_back().await;
+        storyos_worker::run_once(&f.store, &destination())
+            .await
+            .unwrap();
+        let rows = project_sql(&f, captures).await;
+        if let (None, [_, second]) = (&stop, &rows[..]) {
+            // The second capture started, and the Worker stops in it.
+            let run_id: String = second.get(0);
+            let stale = claim_run(&f.admin, f.scope.clone(), run_id.clone()).await;
+            let fault = Fault::TakeOver {
+                admin: &f.admin,
+                run_id: run_id.clone(),
+            };
+            let observer = FaultAt::new(ContractFaultPoint::StreamCommitted, 1, fault);
+            let (store, clock) = (&f.store, &RuntimeClock);
+            let lost = complete_agent_run(store, &FakeDestination, &observer, clock, &stale).await;
+            make_chapter_due(&f.admin, &f.scope, &chapters[1], /*seconds*/ 60).await;
+            let claimed = f.store.claim_due_memory_work().await.unwrap().unwrap();
+            stop = Some((
+                lost.is_err(),
+                claimed.source == MemoryWorkSource::Chapter(chapters[1].clone()),
+                claimed.outcome.diagnostic(),
+            ));
+            let expired = "UPDATE storyos.agent_runs SET lease_expires_at = clock_timestamp()
+                            WHERE run_id = $1::text::uuid";
+            f.admin.execute(expired, &[&run_id]).await.unwrap();
+        }
+        let settled = rows.iter().all(|row| row.get::<_, &str>(1) == "settled");
+        if rows.len() == 3 && settled {
+            break;
+        }
+    }
+    let MemoryWorkOutcome::PassStarted(pass) = claim_pass(&f.store, &f.admin, &f.scope).await
+    else {
+        panic!("the observations of the backfill must start a pass");
+    };
+    run_capture(&f.store, &f.admin, &f.scope, &pass.run_id).await;
+    let ended = result().await;
+    let again = claimed_again(&f, 3).await;
+    for _ in 0..3 {
+        storyos_worker::run_once(&f.store, &destination())
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        (stop, ended, again, result().await),
+        (
+            Some((true, true, "capture_in_progress")),
+            expected.clone(),
+            vec!["revision_read"; 3],
+            expected
         )
     );
 }
