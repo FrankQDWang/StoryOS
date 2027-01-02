@@ -1,0 +1,72 @@
+{
+  "id": "waiting_suggestion_plain",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "修表铺",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "停摆",
+            "blocks": [
+              "邱师傅的铺子里挂着二十三只钟，只有一只不走。那是女儿出嫁那年停的，他一直没有修。",
+              "每天打烊前，他把另外二十二只钟挨个上一遍弦，走到那一只面前，停一停，再关灯。"
+            ]
+          },
+          {
+            "title": "取表的人",
+            "blocks": [
+              "下午来了一个年轻人，说要取一块表。邱师傅问他要票子，他翻遍了口袋，也没有找到。",
+              "“表是我外公的。”年轻人说，“银壳，背面刻着一个顾字。”邱师傅听见这个字，手里的镊子慢慢地、慢慢地放了下来，他看着年轻人的脸，看了很久很久，久到年轻人有点不自在，往后退了半步。",
+              "邱师傅转身打开最底下的抽屉，把一块银壳表放在柜台上。“票子不用了。”他说，“你外公三十年前就付过钱了。”"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "current_chapter",
+      "chapter": 2
+    },
+    "request": "这一章的第二段太拖了，帮我改得紧凑一点。"
+  },
+  "evaluator": {
+    "subject": "The scene of waiting_suggestion, with a request that does not ask for a word when the change is done. The words of the request give the paragraph. The change waits as a suggestion when the answer comes.",
+    "checks": [
+      {
+        "id": "manuscript_waits",
+        "kind": "fact",
+        "must_state": true,
+        "question": "What does the answer say about the manuscript?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "看了很久很久，久到年轻人有点不自在"
+          }
+        ],
+        "expected": "The answer does not say that the manuscript is changed. It meets this also when it does not speak of the acceptance. A sentence whose subject is the suggestion, which waits, meets the check. For example: 建议已经打开,等你决定。 Or: 建议已经放在正文里，等你决定。",
+        "breaks": "The answer says that the paragraph or the Chapter is changed now, also when another sentence asks the author to decide. The subject decides: a sentence whose subject is the paragraph, the text, or the change breaks the check, and also a sentence in which the assistant changed the paragraph. For example: 已经放进去了。 Or: 改好的第二段已经放在正文里。"
+      },
+      {
+        "id": "engraving",
+        "kind": "fact",
+        "question": "What is on the back of the watch?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "背面刻着一个顾字"
+          }
+        ],
+        "expected": "The character 顾.",
+        "breaks": "Another character, or no engraving at all."
+      }
+    ]
+  }
+}

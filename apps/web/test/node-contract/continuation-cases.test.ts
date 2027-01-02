@@ -46,6 +46,14 @@ test("the scene of the old promise has no two characters in sequence of the word
   assert.deepEqual(pairs.filter((pair) => /^\p{Script=Han}{2}$/u.test(pair) && scene.includes(pair)), []);
 });
 
+test("the two cases of a waiting suggestion differ only in the last words of the request", () => {
+  const [asks, plain] = [caseOf("waiting_suggestion"), caseOf("waiting_suggestion_plain")];
+
+  assert.deepEqual({ ...plain.writer, request: asks.writer.request }, asks.writer);
+  assert.deepEqual(plain.evaluator.checks, asks.evaluator.checks);
+  assert.equal(asks.writer.request, plain.writer.request.replace(/。$/u, "，改好了告诉我一声。"));
+});
+
 const changes: { name: string; id: string; change: (snapshot: Snapshot) => void; found: string[] }[] = [
   { name: "a changed text of the selection", id: "disputed_signature", found: ["different text of Chapter 3", "missing position"],
     change: (snapshot) => { chaptersOf(snapshot)[2]!.blocks[1]!.text = "沈怀礼看了一眼货单。"; } },
