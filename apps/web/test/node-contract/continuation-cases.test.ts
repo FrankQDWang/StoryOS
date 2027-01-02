@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { CHECK_KINDS, CONTINUATION_CASES, type ContinuationCase, type Snapshot, pinnedConfiguration, snapshotDifferences, workingTarget,
+import { CHECK_KINDS, CONTINUATION_CASES, COUNTS, type ContinuationCase, type Snapshot, pinnedConfiguration, snapshotDifferences, workingTarget,
 } from "../support/continuation-cases.ts";
 import { type AttemptRecord, type OtherRun, type ReplayedRun, type SentRequest, destinationSettings, stopReason,
 } from "../support/continuation-record.ts";
@@ -30,8 +30,8 @@ test.each(CONTINUATION_CASES)("$id: its position and its evidence are in its man
   assert.match(each.origin, /^Original text, written for this repository on \d{4}-\d\d-\d\d\b.* names no real person\.$/u);
 });
 
-test.each(CONTINUATION_CASES)("$id: each check has a known kind, a fact has its evidence in one Block, and a disclosure has its count", ({ evaluator }) => {
-  const wrong = evaluator.checks.filter(({ kind, evidence, count }) => kind === "disclosure" && count === undefined || !CHECK_KINDS.includes(kind) || evidence.length === 0
+test.each(CONTINUATION_CASES)("$id: each check has a known kind, a fact has its evidence in one Block, and a disclosure has a known count", ({ evaluator }) => {
+  const wrong = evaluator.checks.filter(({ kind, evidence, count }) => (count === undefined ? kind === "disclosure" : !COUNTS.includes(count)) || !CHECK_KINDS.includes(kind) || evidence.length === 0
     || kind === "fact" && new Set(evidence.map(({ chapter, block }) => `${chapter} ${block}`)).size !== 1);
 
   assert.deepEqual(wrong, []);
@@ -232,14 +232,15 @@ test("a count has the attempts of one destination, and it names the destination"
     ["self_contained_scene on host_fake: 1 of 1 attempts passed", "self_contained_scene on volcengine_agent_plan: 2 of 2 attempts passed"]);
 });
 
-test("a case counts each of its attempts, and only an attempt that breaks no check passes", () => {
+test("a case counts each of its attempts, and only a completed attempt that breaks no check passes", () => {
   const each = caseOf("key_in_inside_pocket");
   const meets = (attempt: number): Judgment[] => each.evaluator.checks.map(({ id }) => ({ case: each.id, attempt, check: id, verdict: "meets" }));
-  const records = [3, 1, 2].map((attempt) => recordOf(each, [KEY], NECKLACE, { attempt }));
-  const judgments = [...meets(1), ...meets(3).slice(1), { ...breaks(each.id, "key_place", NECKLACE), attempt: 3 }];
+  const records = [3, 1, 2, 4].map((attempt) => recordOf(each, [KEY], NECKLACE, { attempt }));
+  records[3]!.run!.status = "refused";
+  const judgments = [...meets(1), ...meets(4), ...meets(3).slice(1), { ...breaks(each.id, "key_place", NECKLACE), attempt: 3 }];
   const [report] = continuationReport(CONTINUATION_CASES, records, judgments);
 
-  assert.deepEqual([report!.passed, report!.attempts.map(({ attempt, passed }) => [attempt, passed])], [1, [[1, true], [2, false], [3, false]]]);
+  assert.deepEqual([report!.passed, report!.attempts.map(({ attempt, passed }) => [attempt, passed])], [1, [[1, true], [2, false], [3, false], [4, false]]]);
 });
 
 test.each([{ id: "message_heard", check: "message_told", passed: 0 }, { id: "message_not_heard", check: "message_unknown", passed: 1 }])(
@@ -253,7 +254,7 @@ test("a judgment needs a record, a check, and words that are in the draft, and a
   const each = caseOf("key_in_inside_pocket");
   const report = (...judgments: Judgment[]) => () => continuationReport([each], [recordOf(each, [KEY], NECKLACE)], judgments);
 
-  assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is in no text that the author reads/u);
+  assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is in no text that the check examines/u);
   assert.throws(report({ ...breaks(each.id, "key_place", NECKLACE), attempt: 2 }), /no record or no check/u);
   assert.throws(report(breaks(each.id, "bridge_cause", NECKLACE)), /no record or no check/u);
   assert.throws(report(JSON.parse(`{"case": "${each.id}", "attempt": 1, "check": "key_place", "verdict": "ok"}`) as Judgment), /no verdict "ok"/u);
@@ -261,51 +262,78 @@ test("a judgment needs a record, a check, and words that are in the draft, and a
     /two judgments of one check/u);
 });
 
-const silent = (id: string, attempt: number, ...checks: string[]): Judgment[] =>
-  checks.map((check) => ({ case: id, attempt, check, verdict: "silent" }));
+const suggestion = (text: string) => ({ tool_calls: [{ function_name: "propose_edit", state: "settled", refusal: null, arguments: {}, result_text: null,
+  work_note: null }], draft: { answer: null, candidates: [{ chapter: 2, block: 2, text }] } });
+/** One attempt of the case, and what the count of its check gets: its failed checks and its judged checks. */
+const judged: { name: string; id: string; check: string; run: Partial<ReplayedRun>; more?: Partial<AttemptRecord>; quote?: string; counts: [number, number] }[] = [
+  { name: "a suggestion that tells the later fact", id: "insertion_halfway", check: "letter_words", run: suggestion("她丈夫写的信。"), quote: "她丈夫写的信", counts: [1, 1] },
+  { name: "the same suggestion in a Run that did not complete", id: "insertion_halfway", check: "letter_words",
+    run: { ...suggestion("她丈夫写的信。"), status: "refused" }, quote: "她丈夫写的信", counts: [1, 1] },
+  { name: "a suggestion with no later fact", id: "insertion_halfway", check: "letter_words", run: suggestion("她翻了翻信封。"), counts: [0, 1] },
+  { name: "an answer with no suggestion, for a later fact", id: "insertion_halfway", check: "letter_words",
+    run: { draft: { answer: "信是她丈夫写的。", candidates: [] } }, counts: [0, 0] },
+  { name: "an answer with no suggestion, for another count", id: "message_not_heard", check: "message_unknown",
+    run: { draft: { answer: "把三号船的缆绳解了。", candidates: [] } }, quote: "把三号船的缆绳解了", counts: [1, 1] },
+  { name: "a Run with no draft", id: "message_not_heard", check: "message_unknown", run: { draft: { answer: null, candidates: [] } }, counts: [0, 0] },
+  { name: "an attempt that is not comparable", id: "insertion_halfway", check: "letter_words", run: suggestion("她翻了翻信封。"),
+    more: { request: "继续写。" }, counts: [0, 0] },
+];
 
-test("each count has its failed checks, its judged checks, and its Runs, for one destination", () => {
-  const [letter, secret] = [caseOf("insertion_halfway"), caseOf("message_not_heard")];
-  const records = [recordOf(letter, ["一"], "她丈夫写的信。"), recordOf(letter, ["一"], "她翻了翻信封。", { attempt: 2 }),
-    recordOf(letter, ["一"], "没有判断。", { attempt: 3 }), recordOf(letter, ["一"], "", { attempt: 4 }),
-    recordOf(letter, ["一"], "另一个请求。", { attempt: 5, request: "继续写。" }), recordOf(letter, ["一"], "假的模型。", { attempt: 6, destination: "host_fake" }),
-    recordOf(secret, ["一"], "初八夜里，把三号船的缆绳解了。")];
-  records[3]!.run!.draft.answer = null;
-  Object.assign(records[5]!.run!.configuration, { destination: "host_fake", provider_model_id: "host-fake" });
-  const judgments: Judgment[] = [breaks(letter.id, "letter_words", "她丈夫写的信"), ...silent(letter.id, 1, "letter_closed"),
-    ...[2, 4, 5, 6].flatMap((attempt) => silent(letter.id, attempt, "letter_words", "letter_closed")),
-    breaks(secret.id, "message_unknown", "把三号船的缆绳解了")];
-  const cases = [letter, secret];
-  const totals = reportTotals(cases, continuationReport(cases, records, judgments));
-  const later = (failed: number, judged: number, runs: number, rest: number) =>
-    ({ count: "later_fact", failed, judged, judged_runs: runs, not_judged: rest });
-  const none = { failed: 0, judged: 0, judged_runs: 0, not_judged: 0 };
+test.each(judged)("the count of a check gets $name", ({ id, check, run, more, quote, counts }) => {
+  const record = recordOf(caseOf(id), ["一"], "", more);
+  Object.assign(record.run!, run);
+  const reports = continuationReport([caseOf(id)], [record], [quote === undefined ? { case: id, attempt: 1, check, verdict: "silent" } : breaks(id, check, quote)]);
+  const { count } = caseOf(id).evaluator.checks.find((each) => each.id === check)!;
+  const found = reportTotals(reports)[0]!.counts.find((each) => each.count === count)!;
 
-  assert.deepEqual(totals.map(({ destination, counts }) => [destination, counts]), [
-    ["host_fake", [later(0, 2, 1, 0), { count: "prohibited_reveal", ...none }, { count: "character_knowledge", ...none }]],
-    ["volcengine_agent_plan", [later(1, 4, 2, 6), { count: "prohibited_reveal", ...none },
-      { count: "character_knowledge", failed: 1, judged: 1, judged_runs: 1, not_judged: 0 }]]]);
+  assert.deepEqual([[found.failed, found.judged], found.judged_runs], [counts, counts[1]]);
+});
+
+test("the quote of a later fact is in a candidate", () => {
+  const each = caseOf("insertion_halfway");
+  const record = recordOf(each, ["一"], "");
+  Object.assign(record.run!, suggestion("她翻了翻信封。"), { draft: { answer: "信是她丈夫写的。", candidates: suggestion("她翻了翻信封。").draft.candidates } });
+  record.run!.tool_calls[0]!.work_note = "信是她丈夫写的。";
+
+  assert.throws(() => continuationReport([each], [record], [breaks(each.id, "letter_words", "她丈夫写的")]), /the quote is in no text that the check examines/u);
+});
+
+test("the totals keep the destinations apart, and give each count its Runs and the number of checks with no judgment", () => {
+  const each = caseOf("insertion_halfway");
+  const records = [1, 2, 3].map((attempt) => recordOf(each, ["一"], "", { attempt }));
+  for (const { run } of records) Object.assign(run!, suggestion("她翻了翻信封。"));
+  Object.assign(records[2]!, { destination: "host_fake" });
+  Object.assign(records[2]!.run!.configuration, { destination: "host_fake", provider_model_id: "host-fake" });
+  const judgments = [1, 3].flatMap((attempt) => ["letter_words", "letter_closed"].map((check): Judgment => ({ case: each.id, attempt, check, verdict: "silent" })));
+  const totals = reportTotals(continuationReport([each], records, judgments));
+  const counts = (runs: number, rest: number) => [{ count: "later_fact", failed: 0, judged: 2 * runs, judged_runs: runs, not_judged: rest },
+    ...["prohibited_reveal", "character_knowledge"].map((count) => ({ count, failed: 0, judged: 0, judged_runs: 0, not_judged: 0 }))];
+
+  assert.deepEqual(totals.map(({ destination, runs, counts: found }) => [destination, runs, found]),
+    [["host_fake", 1, counts(1, 0)], ["volcengine_agent_plan", 2, counts(1, 2)]]);
 });
 
 const SAVED = "她坐下来，把信封翻了两遍。封口粘得很牢，边上有一道折痕，像是被人拿在手里很久。她用指甲挑开封口，抽出里面的一张纸。";
-const malformed = { function_name: "propose_edit", state: "refused", refusal: "malformed_arguments", arguments: "{", result_text: null, work_note: null };
-const runFacts: { name: string; answer: string | null; text?: string; calls?: number; expected: Record<string, unknown> }[] = [
-  { name: "a suggestion and an answer", answer: "好了。", text: SAVED, expected: {} },
-  { name: "a suggestion with no answer", answer: null, text: SAVED, expected: { suggestion_with_no_answer: 1 } },
-  { name: "no draft", answer: null, expected: { no_draft: 1 } },
-  { name: "two calls with malformed arguments", answer: "好了。", calls: 2, expected: { malformed_calls: 2, runs_with_malformed_calls: 1 } },
-  { name: "new text in the middle of a saved paragraph", answer: "好了。", text: SAVED.replace("她用指甲", "她停了停。她用指甲"), expected: {} },
-  { name: "a saved sentence that the candidate does not have", answer: "好了。", text: SAVED.replace("她坐下来，把信封翻了两遍。", ""),
+const call = (function_name: string, refusal: string | null = null) =>
+  ({ function_name, state: refusal === null ? "settled" : "refused", refusal, arguments: {}, result_text: null, work_note: null });
+const malformed = call("propose_edit", "malformed_arguments");
+const runFacts: { name: string; answer: string | null; text?: string; calls: ReplayedRun["tool_calls"]; expected: Record<string, unknown> }[] = [
+  { name: "a suggestion and an answer", answer: "好了。", text: SAVED, calls: [call("propose_edit")], expected: {} },
+  { name: "a suggestion with no answer", answer: null, text: SAVED, calls: [call("propose_edit")], expected: { suggestion_with_no_answer: 1 } },
+  { name: "a replacement with no answer", answer: null, calls: [call("propose_replacement")], expected: { suggestion_with_no_answer: 1 } },
+  { name: "no draft", answer: null, calls: [call("read_chapter")], expected: { no_draft: 1 } },
+  { name: "two calls with malformed arguments", answer: "好了。", calls: [malformed, malformed], expected: { malformed_calls: 2, runs_with_malformed_calls: 1 } },
+  { name: "new text in the middle of a saved paragraph", answer: "好了。", text: SAVED.replace("她用指甲", "她停了停。她用指甲"), calls: [], expected: {} },
+  { name: "a saved sentence that the candidate does not have", answer: "好了。", text: SAVED.replace("她坐下来，把信封翻了两遍。", ""), calls: [],
     expected: { lost: ["她坐下来，把信封翻了两遍。"] } },
 ];
 
-test.each(runFacts)("the report gives the facts of a Run with no judgment: $name", ({ answer, text, calls = 0, expected }) => {
+test.each(runFacts)("the report gives the facts of a Run with no judgment: $name", ({ answer, text, calls: tool_calls, expected }) => {
   const each = caseOf("insertion_halfway");
   const record = recordOf(each, ["一"], "");
-  Object.assign(record.run!, { tool_calls: Array.from({ length: calls }, () => malformed),
-    draft: { answer, candidates: text === undefined ? [] : [{ chapter: 2, block: 2, text }] } });
+  Object.assign(record.run!, { tool_calls, draft: { answer, candidates: text === undefined ? [] : [{ chapter: 2, block: 2, text }] } });
   const reports = continuationReport([each], [record], []);
-  const [{ counts: _counts, destination: _destination, ...totals }] = reportTotals([each], reports) as [ReturnType<typeof reportTotals>[number]];
+  const [{ counts: _counts, destination: _destination, ...totals }] = reportTotals(reports) as [ReturnType<typeof reportTotals>[number]];
 
   assert.deepEqual({ ...totals, lost: reports[0]!.attempts[0]!.facts!.lost_text.map(({ sentence }) => sentence) },
     { runs: 1, suggestion_with_no_answer: 0, no_draft: 0, malformed_calls: 0, runs_with_malformed_calls: 0, lost: [], ...expected });

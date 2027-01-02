@@ -355,8 +355,9 @@ export async function openedProposal(server: TestServer, title: string) {
 /** The value of `openedProposal`. */
 export type OpenedProposal = Awaited<ReturnType<typeof openedProposal>>;
 
-/** The rejection of the pending Proposal Operation of an `openedProposal`. */
-export function rejection({ story, opened, before, editorSessionId }: OpenedProposal, options: {
+/** The rejection of the pending Proposal Operation of `opened`. `before` has the Head of its Chapter. */
+export function rejection({ story, opened, before, editorSessionId }: Pick<OpenedProposal, "opened" | "editorSessionId">
+  & { story: TestProject; before: { current_revision: { revision_id: string } } }, options: {
   revisionId?: string; targetRevisionId?: string; editorSessionId?: string;
 } = {}): CommandInput<"rejectProposalOperations"> {
   return { request: {

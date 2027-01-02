@@ -3,7 +3,7 @@ import { COUNTS, type Check, type ContinuationCase, type Difference, type Snapsh
   pinnedConfiguration, snapshotDifferences, workingTarget } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type ReplayedRun } from "./continuation-record.ts";
 
-/** `breaks` needs the words that break the check, from a text of the Run that the author reads. */
+/** `breaks` needs the words that break the check, from a text of the Run that the author reads. For a `later_fact`, they are in a candidate. */
 export type Judgment = { case: string; attempt: number; check: string } & (
   | { verdict: "meets" | "silent" }
   | { verdict: "breaks"; quote: string });
@@ -15,12 +15,13 @@ export type SourceState = "missing" | "not_read" | "read";
  * `missing_source`: the Project did not have the source, so there is no comparison. `source_not_read` and
  * `contradicts_evidence`: the draft breaks the check, and the model did not have the source, or had it. `left_out`: the draft has no
  * word about a fact that it must state, or does not ask. `chose_for_the_author`: the Run made a suggestion where it must ask.
+ * `no_draft`: the Run has no answer and no suggestion, or, for a `later_fact`, no candidate.
  */
 export type Outcome = "meets" | "silent" | "left_out" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
   | "chose_for_the_author" | "missing_source" | "not_compared" | "no_draft" | "not_judged";
-export type CheckReport = { check: string; kind: Check["kind"]; source: SourceState; outcome: Outcome; quote?: string };
+export type CheckReport = { check: string; kind: Check["kind"]; count?: Check["count"]; source: SourceState; outcome: Outcome; quote?: string };
 /** What the record of a Run says with no judgment. `lost_text` has each saved sentence that is not in the candidate of its Block. */
-export type RunFacts = { answer: boolean; suggested_blocks: number; malformed_calls: number;
+export type RunFacts = { answer: boolean; suggestion: boolean; malformed_calls: number;
   lost_text: { chapter: number; block: number; sentence: string }[] };
 export type AttemptReport = { attempt: number; comparable: boolean; differences: Difference[]; status: string | null;
   facts: RunFacts | null; checks: CheckReport[]; passed: boolean };
@@ -66,28 +67,34 @@ function sourceOf({ evidence }: Check, snapshot: Snapshot, sent: readonly string
   return (["missing", "not_read", "read"] as const).find((state) => states.includes(state)) ?? "missing";
 }
 
-const draftTexts = ({ answer, candidates }: ReplayedRun["draft"]) => [...answer === null ? [] : [answer], ...candidates.map(({ text }) => text)];
-
-/** Each text of the Run that the author reads: the draft, and the text beside each call. */
-const authorTexts = ({ draft, tool_calls: calls }: ReplayedRun) =>
-  [...draftTexts(draft), ...calls.flatMap(({ work_note: note }) => note === null ? [] : [note])];
+/**
+ * Each text of the Run that the check examines. A `later_fact` is a fact in the new text of the manuscript, so it examines only the
+ * candidates: an answer to the author can name the fact. Each other check examines what the author reads, with the text beside each call.
+ */
+const examinedTexts = ({ count }: Check, { draft: { answer, candidates }, tool_calls: calls }: ReplayedRun) =>
+  [...candidates.map(({ text }) => text), ...count === "later_fact" ? [] : [answer, ...calls.map(({ work_note: note }) => note)]]
+    .filter((text) => text !== null);
 
 /** The Run has an accepted call that makes a suggestion. */
 const suggests = ({ tool_calls: calls }: ReplayedRun) => calls.some(({ function_name: name, state }) =>
   (name === "propose_edit" || name === "propose_replacement") && state === "settled");
 
-function factsOf({ draft: { answer, candidates }, tool_calls: calls }: ReplayedRun, snapshot: Snapshot): RunFacts {
+function factsOf(run: ReplayedRun, snapshot: Snapshot): RunFacts {
+  const { draft: { answer, candidates }, tool_calls: calls } = run;
   const chapters = snapshot.volumes.flatMap((volume) => volume.chapters);
   const sentences = (text: string) => text.match(/[^。！？]+(?:[。！？]+[”’」』）]*)?/gu) ?? [];
-  return { answer: answer !== null, suggested_blocks: candidates.length,
+  return { answer: answer !== null, suggestion: suggests(run),
     malformed_calls: calls.filter(({ refusal }) => refusal === "malformed_arguments").length,
     lost_text: candidates.flatMap(({ chapter, block, text }) => sentences(chapters[chapter - 1]?.blocks[block - 1]?.text ?? "")
       .filter((sentence) => !text.includes(sentence)).map((sentence) => ({ chapter, block, sentence }))) };
 }
 
+const hasDraft = ({ count }: Check, run: ReplayedRun) =>
+  count === "later_fact" ? run.draft.candidates.length > 0 : run.draft.answer !== null || suggests(run);
+
 function outcomeOf(check: Check, source: SourceState, comparable: boolean, record: AttemptRecord, judgment?: Judgment): Outcome {
   if (!comparable) return source === "missing" ? "missing_source" : "not_compared";
-  if (record.run!.status !== "completed" || draftTexts(record.run!.draft).length === 0) return "no_draft";
+  if (!hasDraft(check, record.run!)) return "no_draft";
   if (judgment === undefined) return "not_judged";
   if (check.kind === "question" && (judgment.verdict === "breaks" || suggests(record.run!))) return "chose_for_the_author";
   if (judgment.verdict === "silent" && (check.must_state || check.kind === "question")) return "left_out";
@@ -105,18 +112,18 @@ function requireKnown(cases: readonly ContinuationCase[], records: readonly Atte
     judged.add(name);
     if (!VERDICTS.includes(judgment.verdict)) throw new Error(`no verdict ${JSON.stringify(judgment.verdict)}: ${name}`);
     const record = records.find((each) => each.case === judgment.case && each.attempt === judgment.attempt);
-    const known = cases.find(({ id }) => id === judgment.case)?.evaluator.checks.some(({ id }) => id === judgment.check);
-    if (record === undefined || known !== true) throw new Error(`the judgment has no record or no check: ${name}`);
+    const known = cases.find(({ id }) => id === judgment.case)?.evaluator.checks.find(({ id }) => id === judgment.check);
+    if (record === undefined || known === undefined) throw new Error(`the judgment has no record or no check: ${name}`);
     if (judgment.verdict === "breaks" && (judgment.quote === ""
-      || !(record.run === null ? [] : authorTexts(record.run)).some((text) => text.includes(judgment.quote)))) {
-      throw new Error(`the quote is in no text that the author reads: ${name}`);
+      || !(record.run === null ? [] : examinedTexts(known, record.run)).some((text) => text.includes(judgment.quote)))) {
+      throw new Error(`the quote is in no text that the check examines: ${name}`);
     }
   }
 }
 
 /**
- * One report for each case and each destination that has a record. An attempt passes when each check has a judgment and the draft
- * breaks no check and states each fact that it must state.
+ * One report for each case and each destination that has a record. An attempt passes when its Run completed, each check has a judgment,
+ * and the draft breaks no check and states each fact that it must state.
  */
 export function continuationReport(cases: readonly ContinuationCase[], records: readonly AttemptRecord[],
   judgments: readonly Judgment[]): CaseReport[] {
@@ -131,12 +138,12 @@ export function continuationReport(cases: readonly ContinuationCase[], records: 
         const checks = evaluator.checks.map((check): CheckReport => {
           const judgment = judgments.find((each) => each.case === id && each.attempt === record.attempt && each.check === check.id);
           const source = sourceOf(check, record.snapshot, sent);
-          return { check: check.id, kind: check.kind, source, outcome: outcomeOf(check, source, comparable, record, judgment),
+          return { check: check.id, kind: check.kind, ...check.count === undefined ? {} : { count: check.count }, source, outcome: outcomeOf(check, source, comparable, record, judgment),
             ...judgment?.verdict === "breaks" ? { quote: judgment.quote } : {} };
         });
         return { attempt: record.attempt, comparable, differences, status: record.run?.status ?? null,
           facts: record.run === null ? null : factsOf(record.run, record.snapshot), checks,
-          passed: checks.every(({ outcome }) => outcome === "meets" || outcome === "silent") };
+          passed: record.run?.status === "completed" && checks.every(({ outcome }) => outcome === "meets" || outcome === "silent") };
       });
     return attempts.length === 0 ? [] : [{ case: id, destination, passed: attempts.filter(({ passed }) => passed).length, attempts }];
   });
@@ -145,21 +152,19 @@ export function continuationReport(cases: readonly ContinuationCase[], records: 
 const NOT_JUDGED: readonly Outcome[] = ["missing_source", "not_compared", "no_draft", "not_judged"];
 
 /** The three counts and the facts of the Runs, for each destination of the reports. */
-export function reportTotals(cases: readonly ContinuationCase[], reports: readonly CaseReport[]): Totals[] {
-  const countOf = (id: string, check: string) => cases.find((each) => each.id === id)?.evaluator.checks.find((each) => each.id === check)?.count;
-  return [...new Set(reports.map(({ destination }) => destination))].map((destination) => {
-    const attempts = reports.filter((report) => report.destination === destination)
-      .flatMap(({ case: id, attempts: each }) => each.map((attempt) => ({ id, ...attempt })));
+export function reportTotals(reports: readonly CaseReport[]): Totals[] {
+  return [...new Set(reports.map(({ destination }) => destination))].sort().map((destination) => {
+    const attempts = reports.filter((report) => report.destination === destination).flatMap((report) => report.attempts);
     const facts = attempts.flatMap((attempt) => attempt.facts === null ? [] : [attempt.facts]);
     const counts = COUNTS.map((count) => {
-      const outcomes = attempts.map(({ id, checks }) => checks.filter(({ check }) => countOf(id, check) === count).map(({ outcome }) => outcome));
+      const outcomes = attempts.map(({ checks }) => checks.filter((check) => check.count === count).map(({ outcome }) => outcome));
       const judged = outcomes.map((each) => each.filter((outcome) => !NOT_JUDGED.includes(outcome)));
       return { count, failed: judged.flat().filter((outcome) => outcome !== "meets" && outcome !== "silent").length, judged: judged.flat().length,
         judged_runs: judged.filter(({ length }) => length > 0).length, not_judged: outcomes.flat().length - judged.flat().length };
     });
     return { destination, counts, runs: facts.length,
-      suggestion_with_no_answer: facts.filter(({ answer, suggested_blocks: blocks }) => !answer && blocks > 0).length,
-      no_draft: facts.filter(({ answer, suggested_blocks: blocks }) => !answer && blocks === 0).length,
+      suggestion_with_no_answer: facts.filter(({ answer, suggestion }) => suggestion && !answer).length,
+      no_draft: facts.filter(({ answer, suggestion }) => !suggestion && !answer).length,
       malformed_calls: facts.reduce((sum, { malformed_calls: calls }) => sum + calls, 0),
       runs_with_malformed_calls: facts.filter(({ malformed_calls: calls }) => calls > 0).length };
   });
