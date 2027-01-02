@@ -136,7 +136,7 @@ async fn a_chapter_with_no_number_has_an_address_below_0() {
     };
     let renamed = issued(&store, &scope, 0x4b64, &UPDATE_CHAPTER, input).await;
     update_chapter(&store, &renamed).await.unwrap();
-    let message = "SCRIPT:read_chapter -1,1,2";
+    let message = "SCRIPT:read_chapter -1,1,2,0,-2";
     let new = ConversationSelection::New;
     let run_id = admitted(&store, &scope, &prologue, "4cd", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
@@ -146,18 +146,21 @@ async fn a_chapter_with_no_number_has_an_address_below_0() {
         read_head(&admin, &fog).await,
     ];
     let not_found = ChapterReadRefusal::NotFound;
+    let refused = json!([
+        "read_chapter",
+        "refused",
+        not_found.label(),
+        not_found.result().text,
+        true
+    ]);
     assert_eq!(
         calls(&admin, &run_id).await[1],
         json!([
             settled(&read_text(-1, ("楔子", &prologue, &heads[0]), &["Rain."])),
             settled(&read_text(1, ("第1章 Fog", &fog, &heads[1]), &[""])),
-            [
-                "read_chapter",
-                "refused",
-                not_found.label(),
-                not_found.result().text,
-                true
-            ],
+            refused.clone(),
+            refused.clone(),
+            refused,
             finish(),
         ])
     );
@@ -524,4 +527,49 @@ async fn a_later_range_names_the_blocks_of_the_new_head() {
             ]
         ])
     );
+}
+
+/// A read gets the stored text of its Chapter only: the text of each other Chapter is not valid
+/// UTF-8 here, and the database refuses to decode it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_read_gets_no_text_of_another_chapter() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, harbor, fog, _) = project(&store, &admin, "3b7", 0x4c90, &["Rain."]).await;
+    let input = UpdateChapterInput {
+        volume_id: None,
+        chapter_id: ChapterId::new(fog.as_str()),
+        title: "番外 灯塔".to_owned(),
+        order: 2,
+        expected_tree_revision: 4,
+    };
+    let renamed = issued(&store, &scope, 0x4c94, &UPDATE_CHAPTER, input).await;
+    update_chapter(&store, &renamed).await.unwrap();
+
+    let mut read = Vec::new();
+    for (address, other) in [(1, &fog), (-1, &harbor)] {
+        admin
+            .batch_execute("BEGIN; SET LOCAL session_replication_role = replica")
+            .await
+            .unwrap();
+        let damaged = admin
+            .execute(
+                "UPDATE storyos.authoritative_payloads AS payload
+                    SET canonical_bytes = '\\xff'
+                   FROM storyos.authoritative_heads AS head
+                   JOIN storyos.authoritative_revisions AS revision
+                     ON revision.revision_id = head.current_revision_id
+                  WHERE head.manuscript_object_id = $1::text::uuid
+                    AND payload.payload_id = revision.payload_id",
+                &[&other],
+            )
+            .await
+            .unwrap();
+        assert_eq!(damaged, 1);
+        let chapter = super::chapter_at(&admin, &scope, address).await;
+        read.push(chapter.map(|read| read.unwrap().0.chapter_id).ok());
+        admin.batch_execute("ROLLBACK").await.unwrap();
+    }
+    assert_eq!(read, [Some(harbor), Some(fog)]);
 }

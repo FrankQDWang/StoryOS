@@ -259,8 +259,8 @@ async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_go
             .unwrap()
             .kept_result_tokens
     };
-    assert!(kept(0).is_some_and(|kept| kept > 0));
-    assert_eq!(kept(1), None);
+    // The read makes the cut, and the projection of the next request cuts nothing more.
+    assert_eq!([kept(0), kept(1)], [None, None]);
 
     admin
         .execute(

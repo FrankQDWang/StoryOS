@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    ChapterPassages, EmbeddingRefusal, IntakeRefusal, NearestPassage, PassageTerms,
+    ChapterPassages, EmbeddingRefusal, IndexedQuestion, IntakeRefusal, PassageTerms,
     TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation, ToolResultText, ToolSpec,
     admit_passage_ranking, exact_term_list, fuse_passage_lists, vector_list,
 };
@@ -120,24 +120,54 @@ pub fn admit_hybrid_search(
 pub const NO_SEARCH_BY_MEANING: &str = "The search by meaning was not available for this call, so \
 this result has only the passages that have the exact terms.";
 
+/// The first line of a result that could not examine the current text of the Chapters `chapter_ids` by
+/// meaning. `None`: the index has the text of each Chapter. The line has the number of each of these
+/// Chapters in manuscript order, and a range for numbers that follow each other.
+fn chapters_without_vector(chapters: &[ChapterPassages], chapter_ids: &[String]) -> Option<String> {
+    let mut ranges: Vec<(i64, i64)> = Vec::new();
+    for chapter in (chapters.iter()).filter(|chapter| chapter_ids.contains(&chapter.chapter_id)) {
+        match ranges.last_mut() {
+            Some((_, last)) if *last > 0 && chapter.address == *last + 1 => *last += 1,
+            _ => ranges.push((chapter.address, chapter.address)),
+        }
+    }
+    let numbers: Vec<String> = (ranges.iter())
+        .map(|(first, last)| match first == last {
+            true => first.to_string(),
+            false => format!("{first}–{last}"),
+        })
+        .collect();
+    (!numbers.is_empty()).then(|| {
+        format!(
+            "The search by meaning did not examine all the text of the Chapters with these numbers, \
+             because the index does not have their current text yet: {}. Read them with \
+             read_chapter, or search them with search_manuscript.",
+            numbers.join(", ")
+        )
+    })
+}
+
 /// The result of a call with the terms `terms` for the current passages `chapters` (ADR 0095).
-/// With the nearest vector rows of the question, the exact-term list and the vector
-/// list are joined with Reciprocal Rank Fusion. With no vector of the question, because the
-/// embedding request failed, the result is the exact-term list with `NO_SEARCH_BY_MEANING` as its
-/// first line.
+/// With the answer `indexed` of the index, the exact-term list and the vector list are joined with
+/// Reciprocal Rank Fusion, and the first line names the Chapters with no vector, if any. With none,
+/// because the embedding request failed or the database has no vector store, the result is the
+/// exact-term list with `NO_SEARCH_BY_MEANING` as its first line.
 pub fn hybrid_search_result(
     chapters: &[ChapterPassages],
-    nearest: Option<&[NearestPassage]>,
+    indexed: Option<&IndexedQuestion>,
     terms: &PassageTerms,
     call_id: &str,
 ) -> ToolResultText {
     let exact = exact_term_list(chapters, terms);
-    let (vector, notice) = match nearest {
-        Some(nearest) => (vector_list(chapters, nearest), None),
-        None => (Vec::new(), Some(NO_SEARCH_BY_MEANING)),
+    let (vector, notice) = match indexed {
+        Some(indexed) => (
+            vector_list(chapters, &indexed.nearest),
+            chapters_without_vector(chapters, &indexed.without_vector),
+        ),
+        None => (Vec::new(), Some(NO_SEARCH_BY_MEANING.to_owned())),
     };
     let ranked = fuse_passage_lists([&exact, &vector]);
-    admit_passage_ranking(chapters, &ranked, terms, notice, call_id)
+    admit_passage_ranking(chapters, &ranked, terms, notice.as_deref(), call_id)
 }
 
 #[cfg(test)]

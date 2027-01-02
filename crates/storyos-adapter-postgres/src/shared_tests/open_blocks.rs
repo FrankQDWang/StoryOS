@@ -265,3 +265,32 @@ pub(crate) fn refused(position: u64, label: &str, reason: &str) -> Value {
     };
     json!([position, "refused", label, text])
 }
+
+/// The refusal of a call whose paragraphs changed after the model read them. `named` has each one as
+/// `Chapter <number>, block <number>`.
+pub(crate) fn changed(position: u64, label: &str, named: &str) -> Value {
+    let reason = match label {
+        "stale_candidate" => "the open suggestion changed after this request read it",
+        _ => "it names a paragraph whose text changed after you read it in this conversation",
+    };
+    json!([
+        position,
+        "refused",
+        label,
+        format!(
+            "The Host refused this call because {reason}, so no Proposal opened. Read these blocks \
+             again with read_chapter: {named}. Then make this call again with all its changes, \
+             and write the changes of these blocks on their current text."
+        )
+    ])
+}
+
+/// The author replaces the range of `block` with `text`.
+pub(crate) fn replace(block: &str, (from, to): (u32, u32), text: &str) -> AuthorEditPrimitive {
+    AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: block.to_owned(),
+        from,
+        to,
+        text: text.to_owned(),
+    }
+}

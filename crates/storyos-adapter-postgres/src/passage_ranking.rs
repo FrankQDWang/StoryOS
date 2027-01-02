@@ -5,9 +5,13 @@
 
 use std::collections::BTreeSet;
 
+use tokio_postgres::types::ToSql;
+
 use crate::statement_cache::GenericClient;
 use storyos_application::{PassageRankingFacts, ProjectReadError, ProjectScope, QuestionVector};
-use storyos_core::{NearestPassage, PASSAGE_CUT_REVISION, PASSAGE_LIST_LIMIT, current_passages};
+use storyos_core::{
+    IndexedQuestion, NearestPassage, PASSAGE_CUT_REVISION, PASSAGE_LIST_LIMIT, current_passages,
+};
 
 use crate::manuscript_search::{
     LiveChapterReadExtent, read_live_chapter_blocks, readable_chapters,
@@ -30,6 +34,18 @@ pub(crate) const NEAREST_PASSAGES_SQL: &str =
       ORDER BY vector.embedding OPERATOR(extensions.<=>) $7::text::extensions.vector,
                vector.chapter_id, vector.passage_digest
       LIMIT $8";
+
+/// Each Chapter of the current passages `$3`/`$4` (Chapter, digest) of the Project that has a passage
+/// with no vector for the Registration `$5` and the cut revision `$6`.
+const CHAPTERS_WITHOUT_VECTOR_SQL: &str = "SELECT DISTINCT current.chapter_id
+       FROM unnest($3::text[], $4::text[]) AS current(chapter_id, passage_digest)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM storyos.passage_vectors AS vector
+         WHERE vector.owner_user_id = $1::text::uuid AND vector.project_id = $2::text::uuid
+           AND vector.chapter_id = current.chapter_id::uuid
+           AND vector.embedding_registration_revision = $5::text::uuid
+           AND vector.cut_revision = $6
+           AND vector.passage_digest = current.passage_digest)";
 
 /// Reads the facts of one ranking with `client`, in the transaction of the caller.
 pub(crate) async fn read_facts(
@@ -62,7 +78,7 @@ pub(crate) async fn read_facts(
         .await
         .map_err(read_error)?
         .get(/*idx*/ 0);
-    let nearest = match (question, available) {
+    let indexed = match (question, available) {
         (Some(question), true) => {
             let current: BTreeSet<(&str, &str)> = (chapters.iter())
                 .flat_map(|chapter| {
@@ -72,32 +88,39 @@ pub(crate) async fn read_facts(
                 .collect();
             let (chapter_ids, digests): (Vec<&str>, Vec<&str>) = current.into_iter().unzip();
             let limit = i64::try_from(PASSAGE_LIST_LIMIT).unwrap_or(i64::MAX);
-            client
-                .query(
-                    NEAREST_PASSAGES_SQL,
-                    &[
-                        &owner,
-                        &project,
-                        &chapter_ids,
-                        &digests,
-                        &question.registration_revision,
-                        &PASSAGE_CUT_REVISION,
-                        &vector_text(question.values),
-                        &limit,
-                    ],
-                )
-                .await
-                .map_err(read_error)?
-                .iter()
-                .map(|row| NearestPassage {
-                    chapter_id: row.get(/*idx*/ 0),
-                    passage_digest: row.get(/*idx*/ 1),
-                })
-                .collect()
+            let vector = vector_text(question.values);
+            let current: [&(dyn ToSql + Sync); 6] = [
+                &owner,
+                &project,
+                &chapter_ids,
+                &digests,
+                &question.registration_revision,
+                &PASSAGE_CUT_REVISION,
+            ];
+            let nearest: Vec<&(dyn ToSql + Sync)> = current
+                .into_iter()
+                .chain([&vector as _, &limit as _])
+                .collect();
+            let (without_vector, nearest) = tokio::join!(
+                biased;
+                client.query(CHAPTERS_WITHOUT_VECTOR_SQL, &current),
+                client.query(NEAREST_PASSAGES_SQL, &nearest),
+            );
+            Some(IndexedQuestion {
+                nearest: (nearest.map_err(read_error)?.iter())
+                    .map(|row| NearestPassage {
+                        chapter_id: row.get(/*idx*/ 0),
+                        passage_digest: row.get(/*idx*/ 1),
+                    })
+                    .collect(),
+                without_vector: (without_vector.map_err(read_error)?.iter())
+                    .map(|row| row.get(/*idx*/ 0))
+                    .collect(),
+            })
         }
-        _ => Vec::new(),
+        _ => None,
     };
-    Ok(Some(PassageRankingFacts { chapters, nearest }))
+    Ok(Some(PassageRankingFacts { chapters, indexed }))
 }
 
 #[cfg(test)]
