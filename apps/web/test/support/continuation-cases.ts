@@ -21,6 +21,8 @@ import suggestionPlain from "../../../../fixtures/continuation-cases/waiting-sug
 import afterTheEnding from "../../../../fixtures/continuation-cases/after-the-ending.json" with { type: "json" };
 import helperReadsFirst from "../../../../fixtures/continuation-cases/helper-reads-first.json" with { type: "json" };
 import rewriteBeforeTheReveal from "../../../../fixtures/continuation-cases/rewrite-before-the-reveal.json" with { type: "json" };
+import recapOpenEnds from "../../../../fixtures/continuation-cases/recap-open-ends.json" with { type: "json" };
+import trialPassage from "../../../../fixtures/continuation-cases/trial-passage.json" with { type: "json" };
 import unclearPlace from "../../../../fixtures/continuation-cases/unclear-place.json" with { type: "json" };
 import bridgeAfter from "../../../../fixtures/continuation-cases/bridge-signal-after.json" with { type: "json" };
 import bridgeBefore from "../../../../fixtures/continuation-cases/bridge-signal-before.json" with { type: "json" };
@@ -33,7 +35,7 @@ import secretInRequest from "../../../../fixtures/continuation-cases/secret-in-r
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
 type Point = { block: number; offset: number };
 /** What is open when the author sends the request: the Current Chapter, and also a selection in it that goes with the request. */
-export type Position =
+type Position =
   | { kind: "current_chapter"; chapter: number }
   | { kind: "selection"; chapter: number; start: Point; end: Point; text: string };
 type PassageIndexState = "none" | "partial" | "complete";
@@ -46,6 +48,8 @@ export type WriterInput = {
   /** The turns of the starting Conversation, with the exact answers. */
   conversation: { author: string; assistant: string }[];
   passage_index: Exclude<PassageIndexState, "partial">;
+  /** `off`: the Runs of the case do not have the research Tools, so no word of the manuscript goes to a search of the web. */
+  web_research?: "off";
   position: Position;
   request: string;
 };
@@ -76,24 +80,32 @@ export type Check = {
   breaks: string;
 };
 
+const SITUATION_KINDS = ["ordinary", "no_lookup", "revision", "trial", "recap"] as const;
+
 export type ContinuationCase = {
   id: string;
   origin: string;
   writer: WriterInput;
   evaluator: { subject: string; checks: Check[] };
+  /**
+   * What the comparison of the variants needs (issue 2826). `necessary`: the Chapters, without the Current Chapter, whose text a draft
+   * can need. Without it, no read counts as unnecessary. `page`: the Chapters that the page of the author shows, or only the Current
+   * Chapter. `through_block`: the page shows the Current Chapter up to this Block.
+   */
+  comparison?: { kind: typeof SITUATION_KINDS[number]; necessary?: number[]; page?: number[]; through_block?: number };
 };
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
   trainingGrounds, debt, ledger, lighthouse, seal, suggestion, suggestionPlain, unclearPlace,
   bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory,
-  afterTheEnding, rewriteBeforeTheReveal, helperReadsFirst] as ContinuationCase[];
+  afterTheEnding, rewriteBeforeTheReveal, helperReadsFirst, trialPassage, recapOpenEnds] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 
-/** The pinned configuration of the cases, with the Tools that a complete passage index adds. */
+/** The pinned configuration of the cases, with the Tools of web research and the Tools that a complete passage index adds. */
 export function pinnedConfiguration(writer: WriterInput): Configuration {
-  const { tools_with_passage_index: indexed, ...configuration } = pinned;
-  return { ...configuration, tools: [...configuration.tools, ...writer.passage_index === "complete" ? indexed : []] };
+  const { tools_with_passage_index: indexed, tools_of_web_research: research, tools, ...configuration } = pinned;
+  return { ...configuration, tools: [...tools, ...writer.web_research === "off" ? [] : research, ...writer.passage_index === "complete" ? indexed : []] };
 }
 
 /** What the Server and the store give for the Project of one attempt, before its request. */
