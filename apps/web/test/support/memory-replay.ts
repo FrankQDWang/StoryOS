@@ -8,7 +8,7 @@ import { closeSync, openSync } from "node:fs";
 import { promisify } from "node:util";
 
 import type { Snapshot } from "./continuation-cases.ts";
-import { type Destination, type EmbeddingRequest, type OtherRun, limitRefusal, refusesSubscription } from "./continuation-record.ts";
+import { type Destination, type EmbeddingRequest, type OtherRun, limitRefusal, lostConnection, refusesSubscription } from "./continuation-record.ts";
 import { PASS_LIMIT_MS, type ReplayServers, admit, bindProject, commitOf, embeddingRequests, environment, makeProject, otherRuns, passageIndex, readSnapshot, rows,
   runIds, writeChapters } from "./continuation-replay.ts";
 import { TestProject, type TestServer, type TestStory, createChapterInput, runRequest, runWorker, settleRun } from "./http-harness.ts";
@@ -116,6 +116,8 @@ export const letTimePass = (project: TestProject, seconds: number) => queryStory
 export const DAY_SECONDS = 86_400;
 /** The Run that waits for a Worker, and the seconds to the next due work. */
 type Next = { run_id: string | null; wait: number | null };
+/** Why a part stops when `lostConnection` is true. Such a failure is no result of the model. */
+export const CONNECTION_FAILED = "the connection to the model failed";
 /** One more pass of a Run than its recovery needs. */
 const PASSES_OF_A_RUN = 5;
 /** The passage index does a Chapter again this many seconds after a failed try (`PASSAGE_INDEX_QUIET_TIME`). */
@@ -139,6 +141,12 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
       WHERE ${project} AND run_id = (SELECT run_id FROM storyos.agent_runs WHERE ${project} AND run_id::text = '${run}' AND status <> 'completed')`),
       ...await embeddingRequests(story, knownEmbeddings)];
     return limitRefusal(requests)?.rejection ?? (refusesSubscription(requests) ? "the subscription" : null);
+  };
+
+  const connectionFailed = async (run: string) => {
+    const [{ status }, requests] = [(await rows<{ status: string }>(`SELECT status FROM storyos.agent_runs WHERE ${project} AND run_id = '${run}'::uuid`))[0]!,
+      await rows<{ submission: string | null }>(`SELECT payload ->> 'submission' AS submission FROM storyos.model_attempts WHERE ${project} AND run_id = '${run}'::uuid`)];
+    return lostConnection({ status, requests });
   };
 
   // The greeting is no part of the story, so no capture reads its Conversation. An Intent Pass runs only at a position.
@@ -167,6 +175,7 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
       passes.set(run, (passes.get(run) ?? 0) + 1);
       const refused = await refusal(run);
       if (refused !== null) return `the provider refused a request: ${refused}`;
+      if (await connectionFailed(run)) return CONNECTION_FAILED;
       const failed = await rows(`SELECT FROM storyos.memory_consolidation_passes WHERE ${project} AND run_id = '${run}'::uuid AND outcome = 'failed'`);
       if (failed.length > 0) passFailed = true;
       if (passes.get(run)! === PASSES_OF_A_RUN) return `a background Run did not end: ${run}`;

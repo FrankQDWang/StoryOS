@@ -13,7 +13,9 @@ const REFUSED_SUBSCRIPTION = "InvalidSubscription";
 /** One model request of the Run, as the store has it. The identity of the attempt (UUID v7) gives its time. */
 export type SentRequest = { model_attempt_id: string; response_reference: string | null; role: string; dispatch_state: string;
   /** The reason that the destination gave when it rejected the request. */
-  rejection: string | null; mapping_revision: string; usage: unknown; payload: unknown;
+  rejection: string | null;
+  /** `not_submitted`: the request did not leave this computer. */
+  submission?: string | null; mapping_revision: string; usage: unknown; payload: unknown;
   /** The RunStep, which the calls of this request have too. */
   step: number;
   /** The cached part of the reported input, or `null` when the destination did not report it. */
@@ -74,6 +76,10 @@ export const tokensOf = (requests: readonly SentRequest[]) =>
 
 export const refusesSubscription = (requests: readonly { rejection: string | null }[]) =>
   requests.some(({ rejection }) => rejection?.includes(REFUSED_SUBSCRIPTION) === true);
+
+/** The connection to the model failed in this Run: a request did not leave, or no complete answer came, also after the recovery. */
+export const lostConnection = ({ status, requests }: { status: string; requests: readonly { submission?: string | null }[] }) =>
+  status === "waiting" || status === "paused" || requests.some(({ submission }) => submission === "not_submitted");
 
 /** The first request that the provider refused with an HTTP status or for a quota. */
 export const limitRefusal = (requests: readonly { rejection: string | null }[]) =>
