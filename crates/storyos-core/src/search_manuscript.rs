@@ -7,7 +7,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::read_chapter::{BlockPart, block_line, bounded_blocks};
+use crate::read_chapter::{BlockPart, KeptBlocks, block_line, bounded_blocks};
 use crate::{
     IntakeRefusal, ReadableChapter, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
     ToolResultText, ToolSpec,
@@ -47,9 +47,9 @@ pub(crate) fn parameters() -> Value {
             },
             "after_block_id": {
                 "type": ["string", "null"],
-                "description": "Null starts at the first Block of the manuscript. When a result \
-                                is not complete, give the block_id that its last line names, and \
-                                the search goes on after that Block."
+                "description": "Null starts at the first Block of the manuscript. When the last \
+                                line of a result names an after_block_id, give it, and the search \
+                                goes on after that Block."
             }
         },
         "required": ["query", "after_block_id"],
@@ -148,13 +148,17 @@ pub fn admit_manuscript_search(
     let found: usize = hits.iter().map(|(_, _, count)| count).sum();
     let blocks = hits.len();
     let hits = &hits[skipped..];
-    let header = |returned: usize, cut: bool| {
+    let header = |kept: KeptBlocks| {
+        let complete = match kept {
+            KeptBlocks::Complete(returned) => returned == hits.len(),
+            KeptBlocks::PartOfFirst => false,
+        };
         crate::project_archive::canonical_json(&json!({
             "query": query,
             "matches": found,
-            "complete": returned == hits.len() && !cut,
+            "complete": complete,
             "blocks": blocks,
-            "blocks_returned": returned,
+            "blocks_returned": kept.count(),
         }))
     };
     if hits.is_empty() {
@@ -164,7 +168,7 @@ pub fn admit_manuscript_search(
         };
         return Ok(crate::host_tool_result(&format!(
             "{}\n{sentence}",
-            header(0, false)
+            header(KeptBlocks::Complete(0))
         )));
     }
     let readable = |(chapter, block, _): (usize, usize, usize)| &chapters[chapter].blocks[block];
@@ -193,6 +197,7 @@ pub fn admit_manuscript_search(
             BlockPart {
                 before: format!("{chapter_line}\n{line}\n"),
                 text: readable.text.clone(),
+                suggestion: String::new(),
             }
         })
         .collect();
@@ -208,10 +213,12 @@ pub fn admit_manuscript_search(
     let (chapter, block, _) = hits[0];
     let cut_line = format!(
         "\n[The text of block {} is cut here because of the length limit of one result. This \
-         result does not have the matches after the cut. read_chapter has the same limit.]",
+         result does not have the matches after the cut, and a further search does not give the rest \
+         of this Block. read_chapter has the same limit.]",
         block + 1
     );
-    let (mut result, kept, cut) = bounded_blocks(&parts, header, more, &cut_line, call_id);
+    let (mut result, kept, cut) =
+        bounded_blocks(&parts, header, more, |_| cut_line.clone(), call_id);
     // A part is no read of the Block.
     result.shown_chapters = crate::ShownChapter::each_once(
         (hits[..kept].iter()).map(|&hit| {

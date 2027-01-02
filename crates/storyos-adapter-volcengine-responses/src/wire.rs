@@ -251,8 +251,8 @@ fit after the change, name them in the summary, and say that they stay until the
 Then ask one question for each name: can these words mean someone or something else? When they \
 cannot, set places to null: each match then changes. The matches of a search result are the exact \
 count of the manuscript, so you do not need to read the other parts of a result for such a name. \
-When they can, you must see each match: when a result is not complete, go on with after_block_id. \
-Read each match in its paragraph, then in the paragraphs around it, then in the Chapter, and give \
+When they can, you must see each match: when the last line of a result names an after_block_id, \
+search again with it. Read each match in its paragraph, then in the paragraphs around it, then in the Chapter, and give \
 one result for each match: change, keep, or unsure. Use unsure also when the sentence makes no \
 sense after the change, for example a sentence about the meaning of the name. Do not guess: a \
 wrong change is worse than a place that stays.

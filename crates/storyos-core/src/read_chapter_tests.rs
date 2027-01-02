@@ -263,6 +263,49 @@ fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
     );
 }
 
+/// The line of a cut says if the text of the Block or its open suggestion is cut. The record counts
+/// only the characters of the text of the Block.
+#[test]
+fn a_cut_in_the_open_suggestion_leaves_the_text_of_the_block_complete() {
+    let read = |text: &str, suggested: &str| {
+        let suggestion = crate::OpenCandidate {
+            chapter_id: "chapter-Harbor".to_owned(),
+            manuscript_block_id: "b1".to_owned(),
+            base_authoritative_revision_id: "revision-Harbor".to_owned(),
+            proposal_id: "proposal".to_owned(),
+            operation_id: "operation".to_owned(),
+            revision_id: "proposal-revision".to_owned(),
+            candidate_text: suggested.to_owned(),
+        };
+        let chapter = chapter(1, "Harbor", &[text]);
+        let result = admit_chapter_read(
+            Some(&chapter),
+            BlockRange::default(),
+            vec![suggestion],
+            "call-1",
+        )
+        .unwrap();
+        assert!(item_tokens(&result.text) <= CONTEXT_ITEM_TOKEN_LIMIT);
+        let line = result.text.lines().last().unwrap().to_owned();
+        (line, result.unshown_blocks.partial[0].chars)
+    };
+    let long = "x".repeat(40_000);
+    let (in_suggestion, complete) = read("Rain fell.", &long);
+    let (in_text, part) = read(&long, "Fog fell.");
+
+    assert_eq!(
+        (in_suggestion.as_str(), complete, in_text.as_str()),
+        (
+            "[The open suggestion of block 1 is cut here because of the length limit of one result. \
+             The text of block 1 before it is complete.]",
+            "Rain fell.".len(),
+            "[Block 1 is cut here because of the length limit of one result. This result does not \
+             have its text after the cut.]",
+        )
+    );
+    assert!((25_000..32_000).contains(&part));
+}
+
 /// A range gives its Blocks from `first_block` to `last_block`, and the
 /// header names its first and last Block. A null value is the first or the last Block, and a
 /// `last_block` above the count reads to the last Block.

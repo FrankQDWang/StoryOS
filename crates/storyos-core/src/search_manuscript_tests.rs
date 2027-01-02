@@ -40,6 +40,11 @@ fn search_after(chapters: &[ReadableChapter], query: &str, block_id: &str) -> St
         .text
 }
 
+/// The line of a cut Block 1.
+const CUT: &str = "\n[The text of block 1 is cut here because of the length limit of one result. \
+                   This result does not have the matches after the cut, and a further search does \
+                   not give the rest of this Block. read_chapter has the same limit.]";
+
 /// The token count of the `tool_result` item of the result `text` of the call `call-1`.
 fn item_tokens(text: &str) -> u64 {
     count_context_item_tokens(&ToolResultProjection::Ok(text).continuation_text("call-1"))
@@ -91,8 +96,8 @@ fn each_current_mapping_declares_search_manuscript_with_a_strict_schema() {
                         "after_block_id": {
                             "type": ["string", "null"],
                             "description": "Null starts at the first Block of the manuscript. \
-                                            When a result is not complete, give the block_id that \
-                                            its last line names, and the search goes on after \
+                                            When the last line of a result names an \
+                                            after_block_id, give it, and the search goes on after \
                                             that Block."
                         }
                     },
@@ -386,11 +391,8 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     ));
     let fills = format!("Lin{}", filler(CONTEXT_ITEM_TOKEN_LIMIT - one));
     let alone = result(&fills, "Lin");
-    let cut_line = "\n[The text of block 1 is cut here because of the length limit of one result. \
-                    This result does not have the matches after the cut. read_chapter has the \
-                    same limit.]";
     let start = format!("{}\n[block 1: 1 match] [block_id: Long-1]\n", header(1));
-    let rest = item_tokens(&format!("{start}Lin{cut_line}{more}"));
+    let rest = item_tokens(&format!("{start}Lin{CUT}{more}"));
     let kept = filler(CONTEXT_ITEM_TOKEN_LIMIT - rest);
 
     assert_eq!(
@@ -407,7 +409,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
                 header(1)
             ),
             item_tokens(&cut) <= CONTEXT_ITEM_TOKEN_LIMIT,
-            alone == format!("{start}Lin{kept}{cut_line}{more}"),
+            alone == format!("{start}Lin{kept}{CUT}{more}"),
             item_tokens(&alone) <= CONTEXT_ITEM_TOKEN_LIMIT,
         ),
         (true, true, true, true, true, true, true)
@@ -527,8 +529,6 @@ fn a_search_records_the_hits_that_it_leaves_out_and_the_part_that_it_cuts() {
 fn a_cut_block_is_not_complete_and_the_later_blocks_stay_in_reach() {
     let limit = usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap();
     let long = format!("Lin{}Lin", "x".repeat(limit));
-    let cut = "\n[The text of block 1 is cut here because of the length limit of one result. This \
-               result does not have the matches after the cut. read_chapter has the same limit.]";
     let alone = search(&[chapter(1, "Harbor", &[&long])], "Lin");
     let chapters = [chapter(1, "Harbor", &[&long, "Then Lin."])];
     let first = search(&chapters, "Lin");
@@ -537,10 +537,10 @@ fn a_cut_block_is_not_complete_and_the_later_blocks_stay_in_reach() {
     assert_eq!(
         (
             alone.lines().next().unwrap(),
-            alone.ends_with(&format!("x{cut}")),
+            alone.ends_with(&format!("x{CUT}")),
             first.lines().next().unwrap(),
             first.ends_with(&format!(
-                "x{cut}\n[This result does not have the other 1 Blocks with a match. To go on, \
+                "x{CUT}\n[This result does not have the other 1 Blocks with a match. To go on, \
                  search the same text with after_block_id \"Harbor-1\".]"
             )),
             rest.lines().next().unwrap(),
