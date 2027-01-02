@@ -87,6 +87,15 @@ pub struct LastGot {
     pub open_candidates: Vec<OpenCandidate>,
 }
 
+impl LastGot {
+    /// The reads of `shown`, oldest first, whose text gives the open set. `shown` also has the reads of the
+    /// earlier Runs that the Run continues. Only a Chapter that the Run itself got is in its open set.
+    pub fn open_reads(&self, mut shown: Vec<ShownChapter>) -> Vec<ShownChapter> {
+        shown.retain(|read| self.revisions.contains_key(&read.chapter_id));
+        shown
+    }
+}
+
 /// The last text that the Run got. The request of a decision position comes before the results of
 /// the calls of its response, and those results come in call order. For each Block, the newest fact
 /// that tells its open suggestion counts, a request and a read alike.

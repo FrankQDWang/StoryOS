@@ -87,7 +87,8 @@ const sentAt = ({ model_attempt_id: id }: SentRequest) => Number.parseInt(id.rep
  * call made a suggestion. `message`: of the last request of a completed Run. `null`: the Run has none.
  */
 function firstParagraph({ run }: AttemptRecord, kind: "change" | "message"): number | null {
-  const requests = run?.requests ?? [];
+  // The words of a compaction are for the model, and no one else reads them.
+  const requests = (run?.requests ?? []).filter(({ role }) => role !== "compaction");
   const time = kind === "change" ? requests.find(({ suggested }) => suggested)?.first_paragraph_at?.change
     : run?.status !== "completed" ? undefined
       : requests.filter(({ step }) => step === requests.at(-1)!.step).map(({ first_paragraph_at: at }) => at?.message).find((each) => each !== undefined);
@@ -171,7 +172,7 @@ export type DraftJudgment = { draft: string; checks: ({ check: string } & ({ ver
  * The separate scores of one variant. `facts`: what contradicts the manuscript. `omissions`: a fact that the draft must state and does
  * not. `left_open`: a question that the manuscript leaves open, and its failures are the drafts that settle it. Then the three counts.
  * Each score has its denominator, and `no_result` has the number of checks in no denominator, by the reason. `different`: the
- * attempt does not compare.
+ * attempt does not compare. `justified_silence`: the drafts with no word about a question that stays open.
  */
 export function scoresOf(cases: readonly ContinuationCase[], records: readonly AttemptRecord[], judgments: readonly Judgment[],
   different: (record: { case: string; attempt: number }) => boolean) {
@@ -179,11 +180,13 @@ export function scoresOf(cases: readonly ContinuationCase[], records: readonly A
     ({ ...each, outcome: different({ case: id, attempt }) ? "not_compared" as const : each.outcome,
       must_state: cases.find((found) => found.id === id)!.evaluator.checks.find(({ id: check }) => check === each.check)!.must_state === true }))));
   const checks = all.filter(({ outcome }) => hasResult(outcome));
+  const open = checks.filter(({ kind }) => kind === "open_question");
   const score = (judged: typeof checks, failed: (outcome: typeof checks[number]["outcome"]) => boolean) =>
     ({ failed: judged.filter(({ outcome }) => failed(outcome)).length, judged: judged.length });
   return { facts: score(checks.filter(({ kind, outcome }) => kind === "fact" && outcome !== "left_out"), (outcome) => outcome !== "meets" && outcome !== "silent"),
     omissions: score(checks.filter(({ must_state: must }) => must), (outcome) => outcome === "left_out"),
-    left_open: score(checks.filter(({ kind }) => kind === "open_question"), (outcome) => outcome === "settled_open_question"),
+    left_open: score(open, (outcome) => outcome === "settled_open_question"),
+    justified_silence: { silent: open.filter(({ outcome }) => outcome === "silent").length, judged: open.length },
     ...Object.fromEntries(COUNTS.map((count) => [count, score(checks.filter((each) => each.count === count), (outcome) => outcome !== "meets" && outcome !== "silent")])),
     no_result: Object.fromEntries(NO_RESULT.map((reason) => [reason, all.filter(({ outcome }) => outcome === reason).length])) };
 }

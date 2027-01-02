@@ -2,6 +2,7 @@
 
 import json
 import re
+from functools import cache
 
 
 def numbers(ranges):
@@ -200,45 +201,47 @@ def statement(claim, texts):
 
 DELIVERIES = ("not_returned", "returned_not_delivered", "delivered_after_draft", "part_delivered", "delivered_in_opening",
               "delivered")
+# What a delivery says of the words of the claim.
+SOURCES = ("not_delivered", "not_found", "unavailable", "confirmed")
 
 
-def deliveries(record, claim, written):
-    """Each time that the Run got the Block of the claim: the state, the ToolCall, and the first and the last character.
-    A delivery counts only when its request is not after the response `written`."""
-    def state(sent, kind):
+def deliveries(record, claim, written, read):
+    """Each time that the Run got the Block of the claim: what it says of the source, the state, and the ToolCall. A
+    delivery counts only when its request is not after the response `written`. `read` gives the text of the Block."""
+    def delivery(sent, kind, name=None, part=None, recorded=True):
         if not sent or sent["request"] != "sent":
-            return "returned_not_delivered"
-        return kind if written is None or sent["position"] <= written else "delivered_after_draft"
+            return "not_delivered", "returned_not_delivered", name
+        if written is not None and sent["position"] > written:
+            return "not_delivered", "delivered_after_draft", name
+        # A call from before the record of parts names a whole Block also when its result or the request cut it.
+        text = read() if part or recorded or sent.get("form") != "excerpt" else None
+        if text is None:
+            return "unavailable", kind, name
+        if part:
+            text = text[part["first_char"]:part["first_char"] + part["chars"]]
+        return "confirmed" if claim["source"] in text else "not_found", kind, name
 
     def same(item):
         return (item["chapter_id"], item["revision_id"]) == (claim["chapter_id"], claim["revision_id"])
 
     requests = {request["position"]: request for request in record["requests"]}
-    found = [(state(requests.get(item["position"]), "delivered_in_opening"), None, 0, None)
+    found = [delivery(requests.get(item["position"]), "delivered_in_opening")
              for item in record["opening"] if same(item) and claim["block"] <= item["blocks"]]
     for call in record["calls"]:
         for item in filter(same, call["returned"]):
             if claim["block"] in numbers(item["blocks"]):
-                found.append((state(call["delivery"], "delivered"), call["tool_call_id"], 0, None))
-            found += [(state(call["delivery"], "part_delivered"), call["tool_call_id"], part["first_char"],
-                       part["first_char"] + part["chars"])
+                found.append(delivery(call["delivery"], "delivered", call["tool_call_id"],
+                                      recorded=call["omission_record"] != "unknown"))
+            found += [delivery(call["delivery"], "part_delivered", call["tool_call_id"], part)
                       for part in item["parts"] if part["block"] == claim["block"]]
     return found
 
 
 def check_claim(record, claim, texts, item):
     says, written = statement(claim, texts)
-    found = deliveries(record, claim, written)
-    delivered = any(DELIVERIES.index(state) >= DELIVERIES.index("part_delivered") for state, *_ in found)
-    text = item("block", claim["revision_id"], claim["block"], "text") if delivered else None
-
-    def rank(delivery):
-        state, _, first, last = delivery
-        return DELIVERIES.index(state), text is not None and claim["source"] in text[first:last]
-
-    best = max(found, key=rank, default=("not_returned", None, 0, 0))
-    source = ("not_delivered" if not delivered else "unavailable" if text is None
-              else "confirmed" if rank(best)[1] else "not_found")
+    found = deliveries(record, claim, written, cache(lambda: item("block", claim["revision_id"], claim["block"], "text")))
+    source, delivery, name = max(found, key=lambda each: (SOURCES.index(each[0]), DELIVERIES.index(each[1])),
+                                 default=("not_delivered", "not_returned", None))
     verdict = {"both": "unclear", "agrees": "correct", "contradicts": "incorrect", "silent": "not_stated"}.get(says)
-    return dict(id=claim["id"], delivery=best[0], tool_call_id=best[1], source=source, draft=says,
+    return dict(id=claim["id"], delivery=delivery, tool_call_id=name, source=source, draft=says,
                 claim=verdict if verdict and source == "confirmed" else "not_checked")

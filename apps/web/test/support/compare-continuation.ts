@@ -4,13 +4,16 @@
  *
  *   node apps/web/test/support/compare-continuation.ts costs DIRECTORY [--cases FILE]
  *   node apps/web/test/support/compare-continuation.ts sheet DIRECTORY [--cases FILE]
- *   node apps/web/test/support/compare-continuation.ts report DIRECTORY [--cases FILE]
+ *   node apps/web/test/support/compare-continuation.ts report DIRECTORY [--cases FILE] [--not-rated]
  *
  * Each command takes each case with a `comparison`, and it refuses a record of another case.
- * `costs` writes `costs.json` from the records alone. The time of a request has the time of its Tools. `sheet` writes `sheet.html` for the author, `drafts.json` for the judge of the
- * checks, and `key.json`, and it replaces none of them. Use it one time, when each attempt has its record. `report` opens the key, and it refuses to do so before `ratings.json` of the
- * author and `judgments.json` of the judge are complete. It writes `comparison.json`. `costs.json` and `comparison.json` have no
- * text of a manuscript or a draft. They name each attempt that has no record or does not compare.
+ * `costs` writes `costs.json` from the records alone. An attempt with a draft that does not compare is in no cost and in no score. The
+ * time of a request has the time of its Tools. `sheet` writes `sheet.html` for the author, `drafts.json` for the judge of the checks, and
+ * `key.json`, and it replaces none of them. Use it one time, when each attempt has its record. `report` opens the key, and it refuses to
+ * do so before `ratings.json` of the author and `judgments.json` of the judge are complete. Use `--not-rated` when the author does not
+ * rate the sheet: `report` then needs no `ratings.json`, and it gives "not rated" and no number for the pairs and the adoption. It writes
+ * `comparison.json`. `costs.json` and `comparison.json` have no text of a manuscript or a draft. They name each attempt that has no
+ * record or does not compare.
  */
 import { createHash, randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -26,6 +29,9 @@ const attemptsOf = (directory: string): Attempt[] => Object.keys(VARIANTS).filte
   const own = join(directory, variant);
   return [...recordsOf(own).map((record) => ({ variant, record, refused: false })), ...refusedRecordsOf(own).map((record) => ({ variant, record, refused: true }))];
 });
+
+/** The value of each result that needs the ratings of the author, when the author does not rate. */
+const NOT_RATED = "not rated";
 
 /** The key has each record, and each draft has one judgment of each check and the count of the lookups that went on. */
 function requireJudgments(judgments: readonly DraftJudgment[], key: Key, cases: readonly ContinuationCase[], attempts: readonly Attempt[]): void {
@@ -44,7 +50,7 @@ function requireJudgments(judgments: readonly DraftJudgment[], key: Key, cases: 
 }
 
 export function compareContinuation(args: string[], note: (line: string) => void): void {
-  const { positionals: [command, directory], values } = parseArgs({ args, allowPositionals: true, options: { cases: { type: "string" } } });
+  const { positionals: [command, directory], values } = parseArgs({ args, allowPositionals: true, options: { cases: { type: "string" }, "not-rated": { type: "boolean" } } });
   if (directory === undefined) throw new Error("the head of compare-continuation.ts gives the use of this command");
   const file = (name: string) => join(directory, name);
   const attempts = attemptsOf(directory);
@@ -54,7 +60,8 @@ export function compareContinuation(args: string[], note: (line: string) => void
   const differences = variantDifferences(cases, attempts);
 
   if (command === "costs") {
-    const costs = Object.fromEntries(Object.keys(VARIANTS).map((variant) => [variant, attempts.filter((each) => each.variant === variant)] as const)
+    const costs = Object.fromEntries(Object.keys(VARIANTS).map((variant) => [variant, attempts.filter((each) => each.variant === variant
+      && (each.refused || !differs(differences, variant, each.record.case, each.record.attempt)))] as const)
       .filter(([, own]) => own.length > 0).map(([variant, own]) => [variant, costsOf(cases, own)]));
     writeJson(file("costs.json"), { differences, costs }, "w");
     for (const line of [...differences.map(differenceLine), ...Object.entries(costs).map(([variant, found]) => `${variant}: ${JSON.stringify(found)}`)]) note(line);
@@ -65,23 +72,30 @@ export function compareContinuation(args: string[], note: (line: string) => void
     writeFileSync(file("sheet.html"), sheetHtml(pages), { flag: "wx" });
     note(`${pages.length} pages, ${drafts.length} drafts, SHA-256 of key.json ${createHash("sha256").update(readFileSync(file("key.json"))).digest("hex")}`);
   } else if (command === "report") {
-    const [ratings, judgments, key] = [readJson(file("ratings.json")) as Ratings, readJson(file("judgments.json")) as DraftJudgment[], readJson(file("key.json")) as Key];
-    const { pairs, adopted } = pairResults(ratings, key, (variant, id) => differs(differences, variant, id, 1));
+    if (values["not-rated"] === true && existsSync(file("ratings.json"))) throw new Error("--not-rated, and the sheet has ratings.json");
+    const ratings = values["not-rated"] === true ? undefined : readJson(file("ratings.json")) as Ratings;
+    if (ratings !== undefined && !Array.isArray(ratings)) throw new Error("the ratings are not a list");
+    const [judgments, key] = [readJson(file("judgments.json")) as DraftJudgment[], readJson(file("key.json")) as Key];
+    const rated = ratings === undefined ? null : pairResults(ratings, key, (variant, id) => differs(differences, variant, id, 1));
     requireJudgments(judgments, key, cases, attempts);
     const variants = Object.keys(VARIANTS).map((variant) => {
+      const excluded = ({ case: id, attempt }: { case: string; attempt: number }) => differs(differences, variant, id, attempt);
       const own = judgments.filter(({ draft }) => key.drafts[draft]!.variant === variant);
+      const compared = own.filter(({ draft }) => !excluded(key.drafts[draft]!));
       const checks = own.flatMap(({ draft, checks: found }) => found.map((each) => ({ ...each, case: key.drafts[draft]!.case, attempt: key.drafts[draft]!.attempt })));
       const records = attempts.filter((each) => each.variant === variant && !each.refused).map(({ record }) => record);
-      return [variant, { ...scoresOf(cases, records, checks, ({ case: id, attempt }) => differs(differences, variant, id, attempt)),
-        lookups_that_went_on: own.reduce((total, { went_on: count }) => total + count, 0),
-        runs_with_a_lookup_that_went_on: own.filter(({ went_on: count }) => count > 0).length }] as const;
+      return [variant, { ...scoresOf(cases, records, checks, excluded),
+        lookups_that_went_on: compared.reduce((total, { went_on: count }) => total + count, 0),
+        runs_with_a_lookup_that_went_on: compared.filter(({ went_on: count }) => count > 0).length }] as const;
     });
-    writeJson(file("comparison.json"), { differences, scores: Object.fromEntries(variants), pairs, adopted }, "w");
+    writeJson(file("comparison.json"), { differences, scores: Object.fromEntries(variants), pairs: rated?.pairs ?? NOT_RATED, adopted: rated?.adopted ?? NOT_RATED }, "w");
     for (const line of differences.map(differenceLine)) note(line);
-    for (const [variant, scores] of variants) note(`${variant}: ${JSON.stringify(scores)}, adopted ${adopted[variant]!.adopted} of ${adopted[variant]!.drafts}`);
+    const adoption = (variant: string) => rated === null ? NOT_RATED : `${rated.adopted[variant]!.adopted} of ${rated.adopted[variant]!.drafts}`;
+    for (const [variant, scores] of variants) note(`${variant}: ${JSON.stringify(scores)}, adopted ${adoption(variant)}`);
     for (const variant of OTHERS) {
-      const own = pairs.filter((pair) => pair.variant === variant);
-      note(`${variant} against base: ${["variant", "base", "equal", "neither", "not_comparable"].map((result) => `${result} ${own.filter((pair) => pair.result === result).length}`).join(", ")}`);
+      const own = rated?.pairs.filter((pair) => pair.variant === variant);
+      note(`${variant} against base: ${own === undefined ? NOT_RATED
+        : ["variant", "base", "equal", "neither", "not_comparable"].map((result) => `${result} ${own.filter((pair) => pair.result === result).length}`).join(", ")}`);
     }
   } else throw new Error("the head of compare-continuation.ts gives the use of this command");
 }

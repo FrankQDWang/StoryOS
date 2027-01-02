@@ -132,11 +132,19 @@ async function bindProject(project: TestProject, chapterId: string): Promise<voi
 }
 
 /**
- * The state of the research Tools in this database. A Run has them only when their Registration is active, and the first bound Project
- * writes its row.
+ * Does `work` with no research Tools in this database. A Run has them only when their Registration is active, and the first bound Project
+ * writes its row. Then each row that this changed is active again, also after a failure, because the next case needs them.
  */
-const setWebResearch = (state: "active" | "retired") => queryStoryOSPostgres(
-  `UPDATE storyos.tool_registration_revisions SET lifecycle = '${state}' WHERE registration_kind = 'mcp_remote' AND lifecycle IN ('active', 'retired')`);
+async function withoutWebResearch<Result>(work: () => Promise<Result>): Promise<Result> {
+  const retired = (await queryStoryOSPostgres(`WITH retired AS (UPDATE storyos.tool_registration_revisions SET lifecycle = 'retired'
+    WHERE registration_kind = 'mcp_remote' AND lifecycle = 'active' RETURNING tool_registration_revision) SELECT * FROM retired`)).split("\n");
+  try {
+    return await work();
+  } finally {
+    await queryStoryOSPostgres(`UPDATE storyos.tool_registration_revisions SET lifecycle = 'active'
+      WHERE tool_registration_revision::text = ANY ('{${retired.join(",")}}'::text[])`);
+  }
+}
 
 /** `complete`: the vectors of each Chapter cover its current text. `none`: the Project has no index work. */
 async function passageIndex(project: TestProject): Promise<Snapshot["passage_index"]> {
@@ -263,16 +271,7 @@ export async function makeProject(server: TestServer, writer: WriterInput): Prom
 }
 
 /** One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. */
-export async function replayAttempt(...args: Parameters<typeof attemptOf>): Promise<AttemptRecord> {
-  try {
-    return await attemptOf(...args);
-  } finally {
-    // The state is for the complete database, so a failure does not leave the next case with no research Tools.
-    await setWebResearch("active");
-  }
-}
-
-async function attemptOf(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
+export async function replayAttempt(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
   destination: Destination): Promise<AttemptRecord> {
   const { packageDirectory } = servers;
   const real = environment(packageDirectory, destination, writer.passage_index === "complete" ? destination : undefined);
@@ -293,26 +292,28 @@ async function attemptOf(servers: ReplayServers, id: string, writer: WriterInput
   const served = new TestProject(serving, project.projectId, project.session);
   const withoutResearch = writer.web_research === "off";
   if (withoutResearch || writer.passage_index === "complete") await bindProject(served, chapterId);
-  if (withoutResearch) await setWebResearch("retired");
-  if (writer.passage_index === "complete") {
-    // One pass does the work of one Chapter. A request that gives no vector ends its work, so the state can stay `partial`.
-    for (let count = 0; count < chapterIds.length && await passageIndex(project) !== "complete"
-      && !refusesSubscription(await embeddingRequests(project)); count += 1) await pass(real);
-  }
-
-  const snapshot = await readSnapshot(project, conversationId);
-  const target = workingTarget(writer.position, snapshot);
-  let run: ReplayedRun | null = null;
-  if (target !== undefined && snapshotDifferences(writer, snapshot).length === 0) {
-    const { runId } = await admit(served, { command_schema: "storyos.command.create-agent-run.request.v2", create_agent_run_input: {
-      conversation: conversationId === undefined ? { kind: "new" } : { kind: "existing", conversation_id: conversationId },
-      author_message: { text: writer.request }, working_target: target, instruction: { kind: "absent" }, cause: { kind: "author_request" },
-      reasoning_effort: pinnedConfiguration(writer).reasoning_effort, ...BINDING, correlation_id: served.key() } });
-    // After the admission, a failure of a pass does not lose the record of the requests that left.
-    await settleRun(served.baseUrl, served, runId, ({ status }) => ENDED.includes(status), () => pass(real))
-      .catch((error: unknown) => workerLogs.push(String(error)));
-    run = await replayedRun(served, runId, snapshot);
-  }
+  const send = async () => {
+    if (writer.passage_index === "complete") {
+      // One pass does the work of one Chapter. A request that gives no vector ends its work, so the state can stay `partial`.
+      for (let count = 0; count < chapterIds.length && await passageIndex(project) !== "complete"
+        && !refusesSubscription(await embeddingRequests(project)); count += 1) await pass(real);
+    }
+    const snapshot = await readSnapshot(project, conversationId);
+    const target = workingTarget(writer.position, snapshot);
+    let run: ReplayedRun | null = null;
+    if (target !== undefined && snapshotDifferences(writer, snapshot).length === 0) {
+      const { runId } = await admit(served, { command_schema: "storyos.command.create-agent-run.request.v2", create_agent_run_input: {
+        conversation: conversationId === undefined ? { kind: "new" } : { kind: "existing", conversation_id: conversationId },
+        author_message: { text: writer.request }, working_target: target, instruction: { kind: "absent" }, cause: { kind: "author_request" },
+        reasoning_effort: pinnedConfiguration(writer).reasoning_effort, ...BINDING, correlation_id: served.key() } });
+      // After the admission, a failure of a pass does not lose the record of the requests that left.
+      await settleRun(served.baseUrl, served, runId, ({ status }) => ENDED.includes(status), () => pass(real))
+        .catch((error: unknown) => workerLogs.push(String(error)));
+      run = await replayedRun(served, runId, snapshot);
+    }
+    return { snapshot, target, run };
+  };
+  const { snapshot, target, run } = await (withoutResearch ? withoutWebResearch(send) : send());
   // The work of this Project also stays held during the passes of a later attempt.
   await holdMemoryWork(project);
   const { source_commit: commit } = JSON.parse(readFileSync(join(packageDirectory, "web", "manifest.json"), "utf8")) as { source_commit: string };

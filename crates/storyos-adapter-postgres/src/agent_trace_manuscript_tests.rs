@@ -1,6 +1,6 @@
 //! The evidence of a Run with real PostgreSQL and the fake model of the tool loop profile. Chapter A
 //! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7`, `d2`, `0f`,
-//! `ef`, `fa`, `fd`, `cb`, and `85`. The next Run of a Conversation has the larger prefix.
+//! `ef`, `fa`, `fd`, `cb`, `85`, and `be`. The next Run of a Conversation has the larger prefix.
 
 use serde_json::json;
 use storyos_application::{CacheSetting, CacheUse, RunPlace};
@@ -11,7 +11,7 @@ use crate::agent_run_observation::encode_usage;
 use crate::provider_evidence::{encode_cache_setting, encode_cache_use};
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_read_chapter::read_head;
-use crate::shared_tests::agent_run_steering::AuthorAction;
+use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle, steering};
 use crate::shared_tests::agent_run_submit_research::research_project;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::admitted;
@@ -428,6 +428,49 @@ async fn the_evidence_reads_the_stored_usage_and_the_request_that_the_provider_r
             2
         )
     );
+}
+
+/// A Steering Input that comes before a request opens the next RunStep, and the position of that request sends nothing.
+/// The evidence names the position whose request went out: for the opening text, and for the result of a read.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_evidence_gives_a_text_to_the_position_whose_request_went_out() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "be9", 0xbea0).await;
+    for (prefix, suffix, request, opening) in [("beb", 0xbed0, 1, 1), ("bec", 0xbed1, 2, 0)] {
+        let run_id = fixture.run(&store, prefix, "SCRIPT:read_chapter 2").await;
+        let text = "SCRIPT:read_chapter 2\nKeep the voice.";
+        let input = steering(&store, &fixture.scope, suffix, &run_id, text, None).await;
+        let author = AuthorAt::new(
+            &store,
+            Moment::BeforeRequest(request),
+            AuthorAction::Steer(vec![input]),
+        );
+        settle(&store, &admin, &fixture.scope, &run_id, &author)
+            .await
+            .unwrap();
+
+        let run = evidence_of(&store, &fixture, &run_id).await;
+        let sent = AgentTraceRequestState::Sent;
+        let [text] = &run.evidence.opening[..] else {
+            panic!("{:?}", run.evidence.opening);
+        };
+        let read = run.calls[0]
+            .delivery
+            .as_ref()
+            .expect("the request with the result");
+        assert_eq!(
+            (
+                text.decision_position,
+                read.position,
+                read.state,
+                run.model_turns
+            ),
+            (opening, 2, sent, run.requests.len()),
+            "{request}"
+        );
+    }
 }
 
 /// Each citation of a research result names its claim and its source: a Source Snapshot, or a Source Gap.
