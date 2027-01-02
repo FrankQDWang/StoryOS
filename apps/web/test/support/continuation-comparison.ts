@@ -57,7 +57,7 @@ export function pairDifferences(cases: readonly ContinuationCase[], attempts: re
 const median = (sorted: readonly number[]) => sorted.length === 0 ? null
   : (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.ceil((sorted.length - 1) / 2)]!) / 2;
 /** The median, the 90th percentile (the smallest value that 90 percent of the values do not exceed), and the largest value. */
-export type Spread = { count: number; median: number | null; p90: number | null; max: number | null };
+type Spread = { count: number; median: number | null; p90: number | null; max: number | null };
 export function spreadOf(values: readonly (number | null)[]): Spread {
   const sorted = values.filter((value) => value !== null).sort((left, right) => left - right);
   return { count: sorted.length, median: median(sorted), p90: sorted[Math.ceil(0.9 * sorted.length) - 1] ?? null, max: sorted.at(-1) ?? null };
@@ -76,7 +76,7 @@ function firstParagraph({ run }: AttemptRecord, kind: "change" | "message"): num
 type Step = { milliseconds: number; input_tokens: number };
 /** The step of each request with a read of a Chapter that the case does not name as necessary. */
 function unnecessaryReads({ comparison, writer }: ContinuationCase, { run }: AttemptRecord): Step[] {
-  if (run === null || comparison === undefined) return [];
+  if (run === null || comparison?.necessary === undefined) return [];
   const needed = [...comparison.necessary, writer.position.chapter];
   const steps = new Set(run.tool_calls.filter(({ function_name: name, state, arguments: value }) =>
     name === "read_chapter" && state === "settled" && !needed.includes((value as { chapter: number }).chapter)).map(({ step }) => step));

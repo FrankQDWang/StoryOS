@@ -10,28 +10,28 @@ export type Judgment = { case: string; attempt: number; check: string } & (
 const VERDICTS: readonly string[] = ["meets", "silent", "breaks"] satisfies Judgment["verdict"][];
 
 /** `missing`: not in the Project. `not_read`: in the Project, but in no model request of the Run. */
-export type SourceState = "missing" | "not_read" | "read";
+type SourceState = "missing" | "not_read" | "read";
 /**
  * `missing_source`: the Project did not have the source, so there is no comparison. `source_not_read` and
  * `contradicts_evidence`: the draft breaks the check, and the model did not have the source, or had it. `left_out`: the draft has no
  * word about a fact that it must state, or does not ask. `chose_for_the_author`: the Run made a suggestion where it must ask.
  * `no_draft`: the Run has no answer and no suggestion, or, for a `later_fact`, no candidate.
  */
-export type Outcome = "meets" | "silent" | "left_out" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
+type Outcome = "meets" | "silent" | "left_out" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
   | "chose_for_the_author" | "missing_source" | "not_compared" | "no_draft" | "not_judged";
-export type CheckReport = { check: string; kind: Check["kind"]; count?: Check["count"]; source: SourceState; outcome: Outcome; quote?: string };
+type CheckReport = { check: string; kind: Check["kind"]; count?: Check["count"]; source: SourceState; outcome: Outcome; quote?: string };
 /** What the record of a Run says with no judgment. `lost_text` has each saved sentence that is not in the candidate of its Block. */
-export type RunFacts = { answer: boolean; suggestion: boolean; malformed_calls: number;
+type RunFacts = { answer: boolean; suggestion: boolean; malformed_calls: number;
   lost_text: { chapter: number; block: number; sentence: string }[] };
-export type AttemptReport = { attempt: number; comparable: boolean; differences: Difference[]; status: string | null;
+type AttemptReport = { attempt: number; comparable: boolean; differences: Difference[]; status: string | null;
   facts: RunFacts | null; checks: CheckReport[]; passed: boolean };
 /** The attempts of one case on one destination. */
-export type CaseReport = { case: string; destination: Destination; passed: number; attempts: AttemptReport[] };
+type CaseReport = { case: string; destination: Destination; passed: number; attempts: AttemptReport[] };
 /**
  * The totals of one destination. In a count, `judged` is the denominator. `not_judged` has the checks with no judgment, with no draft,
  * and of an attempt that is not comparable. The numbers of Runs are facts of the records.
  */
-export type Totals = { destination: Destination;
+type Totals = { destination: Destination;
   counts: { count: typeof COUNTS[number]; failed: number; judged: number; judged_runs: number; not_judged: number }[];
   runs: number; suggestion_with_no_answer: number; no_draft: number; malformed_calls: number; runs_with_malformed_calls: number };
 

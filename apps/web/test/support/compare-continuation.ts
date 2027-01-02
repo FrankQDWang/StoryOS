@@ -48,7 +48,8 @@ export function compareContinuation(args: string[], note: (line: string) => void
 
   if (command === "costs") {
     const differences = pairDifferences(cases, attempts);
-    const costs = Object.fromEntries(Object.keys(VARIANTS).map((variant) => [variant, costsOf(cases, attempts.filter((each) => each.variant === variant))]));
+    const costs = Object.fromEntries(Object.keys(VARIANTS).map((variant) => [variant, attempts.filter((each) => each.variant === variant)] as const)
+      .filter(([, own]) => own.length > 0).map(([variant, own]) => [variant, costsOf(cases, own)]));
     writeJson(file("costs.json"), { differences, costs }, "w");
     for (const line of [...differences, ...Object.entries(costs).map(([variant, found]) => `${variant}: ${JSON.stringify(found)}`)]) note(line);
   } else if (command === "sheet") {

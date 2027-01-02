@@ -35,7 +35,7 @@ import secretInRequest from "../../../../fixtures/continuation-cases/secret-in-r
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
 type Point = { block: number; offset: number };
 /** What is open when the author sends the request: the Current Chapter, and also a selection in it that goes with the request. */
-export type Position =
+type Position =
   | { kind: "current_chapter"; chapter: number }
   | { kind: "selection"; chapter: number; start: Point; end: Point; text: string };
 type PassageIndexState = "none" | "partial" | "complete";
@@ -89,9 +89,9 @@ export type ContinuationCase = {
   evaluator: { subject: string; checks: Check[] };
   /**
    * What the comparison of the variants needs (issue 2826). `necessary`: the Chapters, without the Current Chapter, whose text a draft
-   * can need. `through_block`: the page of the author shows the Current Chapter up to this Block.
+   * can need. Without it, no read counts as unnecessary. `through_block`: the page of the author shows the Current Chapter up to this Block.
    */
-  comparison?: { kind: typeof SITUATION_KINDS[number]; necessary: number[]; through_block?: number };
+  comparison?: { kind: typeof SITUATION_KINDS[number]; necessary?: number[]; through_block?: number };
 };
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
