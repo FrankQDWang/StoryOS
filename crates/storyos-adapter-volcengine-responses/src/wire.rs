@@ -7,6 +7,7 @@ use crate::story_knowledge_wire::{
     HIDDEN_FACT_IN_MEMORY_INSTRUCTION, READ_HIDDEN_FACT_IN_MEMORY_INSTRUCTION,
     STORY_KNOWLEDGE_INSTRUCTION,
 };
+use crate::text_place_wire::TEXT_PLACE_INSTRUCTION;
 use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
 use storyos_core::{
     ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
@@ -430,7 +431,7 @@ pub(crate) fn create_body(
     let tool_loop = format!(
         "{TOOL_LOOP_INSTRUCTIONS}\n\n{limit}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\n\
          {WRITING_RULES_INSTRUCTION}\n\n{STATED_FACTS_INSTRUCTION}\n\n{STORY_KNOWLEDGE_INSTRUCTION}\n\n\
-         {READ_TOOL_RESULT_INSTRUCTION}\n\n{TOOL_RESULT_STUB_INSTRUCTION}"
+         {TEXT_PLACE_INSTRUCTION}\n\n{READ_TOOL_RESULT_INSTRUCTION}\n\n{TOOL_RESULT_STUB_INSTRUCTION}"
     );
     let instructions = match request.tool_outputs.is_empty() {
         true => tool_loop,

@@ -1,6 +1,6 @@
 /** The report of the replayed continuation cases (issue 2777). A person gives one judgment for each check of a draft, and the record gives the sources. */
 import { type Check, type ContinuationCase, type Difference, type Snapshot, type WriterInput, compare, configurationDifferences,
-  pinnedConfiguration, resolvePosition, snapshotDifferences } from "./continuation-cases.ts";
+  pinnedConfiguration, snapshotDifferences, workingTarget } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type ReplayedRun } from "./continuation-record.ts";
 
 /** `breaks` needs the words that break the check, from a text of the Run that the author reads. */
@@ -14,10 +14,10 @@ export type SourceState = "missing" | "not_read" | "read";
 /**
  * `missing_source`: the Project did not have the source, so there is no comparison. `source_not_read` and
  * `contradicts_evidence`: the draft breaks the check, and the model did not have the source, or had it. `left_out`: the draft has no
- * word about a fact that it must state.
+ * word about a fact that it must state, or does not ask. `chose_for_the_author`: the Run made a suggestion where it must ask.
  */
 export type Outcome = "meets" | "silent" | "left_out" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
-  | "missing_source" | "not_compared" | "no_draft" | "not_judged";
+  | "chose_for_the_author" | "missing_source" | "not_compared" | "no_draft" | "not_judged";
 export type CheckReport = { check: string; kind: Check["kind"]; source: SourceState; outcome: Outcome; quote?: string };
 export type AttemptReport = { attempt: number; comparable: boolean; differences: Difference[]; status: string | null;
   checks: CheckReport[]; passed: boolean };
@@ -31,7 +31,7 @@ export type CaseReport = { case: string; destination: Destination; passed: numbe
 export function attemptDifferences(writer: WriterInput, record: AttemptRecord): Difference[] {
   const { destination, snapshot, run, other_runs: others } = record;
   const sources = [...snapshotDifferences(writer, snapshot), ...compare("request", writer.request, record.request),
-    ...compare("resolved position", resolvePosition(writer.position, snapshot) ?? null, record.position)];
+    ...compare("working target", workingTarget(writer.position, snapshot) ?? null, record.working_target)];
   // The fake destination has its own model.
   const pinned = { ...pinnedConfiguration(writer), ...destination === "host_fake" ? { destination, provider_model_id: "host-fake" } : {} };
   const background = others.filter(({ kind, parent_run_id: parent }) => kind !== "subrun" || parent !== run?.run_id);
@@ -66,7 +66,8 @@ function outcomeOf(check: Check, source: SourceState, comparable: boolean, recor
   if (!comparable) return source === "missing" ? "missing_source" : "not_compared";
   if (record.run!.status !== "completed" || draftTexts(record.run!.draft).length === 0) return "no_draft";
   if (judgment === undefined) return "not_judged";
-  if (judgment.verdict === "silent" && check.must_state) return "left_out";
+  if (check.kind === "question" && (judgment.verdict === "breaks" || record.run!.draft.candidates.length > 0)) return "chose_for_the_author";
+  if (judgment.verdict === "silent" && (check.must_state || check.kind === "question")) return "left_out";
   if (judgment.verdict !== "breaks") return judgment.verdict;
   if (check.kind === "disclosure") return "revealed";
   if (check.kind === "open_question") return "settled_open_question";

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 
-import { CONTINUATION_CASES, type Snapshot, type WriterInput } from "../support/continuation-cases.ts";
+import { CONTINUATION_CASES, type WriterInput } from "../support/continuation-cases.ts";
 import { type AttemptRecord, stopReason } from "../support/continuation-record.ts";
 import { ReplayServers, replayAttempt } from "../support/continuation-replay.ts";
 import { drainLeftoverWork } from "../support/http-harness.ts";
@@ -29,11 +29,16 @@ function withoutIdentities(value: unknown): unknown {
   }));
 }
 
-/** The text at the resolved position: the characters before a caret, or the selected text. */
-function textAt(snapshot: Snapshot, { position }: AttemptRecord): string {
-  const blocks = snapshot.volumes.flatMap(({ chapters }) => chapters).find(({ chapter_id: id }) => id === position?.chapter_id)?.blocks;
-  const text = blocks?.find(({ block_id: id }) => id === position?.start.block_id)?.text ?? "";
-  return position!.start.offset === position!.end.offset ? text.slice(0, position!.start.offset) : text.slice(position!.start.offset, position!.end.offset);
+/** The Chapter of the position in the manuscript order, and the selected text. */
+function placeOf({ snapshot, working_target: target }: AttemptRecord): [chapter: number, text?: string] {
+  const chapters = snapshot.volumes.flatMap((volume) => volume.chapters);
+  const chapterOf = (id: string) => chapters.findIndex(({ chapter_id }) => chapter_id === id) + 1;
+  if (target?.kind === "current_chapter") return [chapterOf(target.chapter_id)];
+  const [selected] = target?.kind === "selection_references" ? target.references : [];
+  if (selected?.kind !== "chapter_text") throw new Error("the record must have a position");
+  const { start, end } = selected;
+  const text = chapters.flatMap(({ blocks }) => blocks).find(({ block_id: id }) => id === start.manuscript_block_id)?.text;
+  return [chapterOf(selected.chapter_id), text?.slice(start.offset, end.offset) ?? ""];
 }
 
 test.each(CONTINUATION_CASES)("two replays of $id have the same sources, position, and model input, and no text of the evaluator",
@@ -42,12 +47,11 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
 
     assert.deepEqual([first, second].map((record) => [attemptDifferences(writer, record), record.run?.status]), [[[], "completed"], [[], "completed"]]);
     assert.notEqual(first.snapshot.project_id, second.snapshot.project_id);
-    const inputs = ({ snapshot, position, run }: AttemptRecord) => withoutIdentities({ snapshot, position, requests: run!.requests });
+    const inputs = ({ snapshot, working_target: target, run }: AttemptRecord) => withoutIdentities({ snapshot, target, requests: run!.requests });
     assert.deepEqual(inputs(first), inputs(second));
 
-    const pinned = writer.position.kind === "caret" ? writer.position.text_before : writer.position.text;
-    const text = textAt(first.snapshot, first);
-    assert.equal(writer.position.kind === "caret" ? text.slice(-pinned.length || text.length) : text, pinned);
+    const { position } = writer;
+    assert.deepEqual(placeOf(first), [position.chapter, ...position.kind === "selection" ? [position.text] : []]);
 
     // The snapshot has all that the Tools can read, and the requests have all that the model got.
     const readable = JSON.stringify({ snapshot: first.snapshot, run: first.run });

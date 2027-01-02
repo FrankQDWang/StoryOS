@@ -216,6 +216,7 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
     for message in [
         "Revise paragraph 1 of chapter 2",
         "修改\"Chapter B\"后2段",
+        "修改\"Chapter B\"倒数第1段",
         "修改\"第2章 Chapter B\"后2段",
         "Revise paragraph 1 of chapter 3",
         "Revise paragraph 1 of chapter 4",
@@ -246,6 +247,7 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
         [
             Some(vec![(second.clone(), vec![block_id(0)])]),
             Some(vec![(second.clone(), vec![block_id(1), block_id(2)])]),
+            Some(vec![(second.clone(), vec![block_id(2)])]),
             Some(vec![(second, vec![block_id(1), block_id(2)])]),
             Some(vec![(last, vec![last_block])]),
             None,

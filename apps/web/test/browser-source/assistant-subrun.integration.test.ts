@@ -378,7 +378,7 @@ it("opens the drawer with the record, and closes it with the button, the dim lay
     }
 
     expect([opened, closed, shown.unexpected]).toEqual([
-      ["dialog", "子任务记录", ["子任务：通读前文", "已完成 · 7 步", ["指令", BRIEF],
+      ["dialog", "子任务记录", ["子任务记录", "已完成 · 7 步", ["指令", BRIEF],
         ["过程", "先找名字。", "读取 渡口、夜航", "检索 “林舟” — 3 处", "检索 “谁在等船？” — 2 处", "读取 归途",
           "查看记忆 林舟", "检索记忆 “渡口” — 4 条"], ["结论", "林舟只有一种写法。"]], true, 1, "关闭"],
       Array(3).fill([null, null, true]), []]);
@@ -865,8 +865,8 @@ it("shows the sentence for a failed read with no record until a read gives the r
     await shown.advance(1);
 
     expect([failed, shownDrawer(shown.drawer()), shown.requests, shown.unexpected]).toEqual([
-      [["子任务：通读前文", UNREADABLE], 1, 1],
-      ["子任务：通读前文", "进行中 · 第 1 步", ["指令", BRIEF], ["过程", "先读第一章。"]],
+      [["子任务记录", UNREADABLE], 1, 1],
+      ["子任务记录", "进行中 · 第 1 步", ["指令", BRIEF], ["过程", "先读第一章。"]],
       Array(2).fill(`GET ${project}/subruns/${subrun}`), []]);
   } finally {
     await shown.panel.close();

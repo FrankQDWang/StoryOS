@@ -13,6 +13,7 @@ mod step_limit_wire;
 mod story_knowledge_wire;
 mod stream;
 mod subrun_wire;
+mod text_place_wire;
 mod wire;
 
 use std::time::Duration;

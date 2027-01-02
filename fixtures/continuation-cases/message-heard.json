@@ -29,11 +29,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 2,
-      "offset": 27,
-      "text_before": "门，抬头看了一眼。"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "接着写一场，用陈穗的视角：母亲问起早上河边的事，她都说了。"
   },

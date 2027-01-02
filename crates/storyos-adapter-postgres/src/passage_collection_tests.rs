@@ -144,8 +144,7 @@ async fn the_second_request_of_a_message_with_named_paragraphs_does_not_send_the
     let fixture = Fixture::new(&store, &admin, "619", 0x61a0).await;
     let mut observed = Vec::new();
     for (prefix, named) in [("61b", "本章第1段"), ("61c", r#"本章第1段和"Fog"第2段"#)] {
-        // No Chapter has the block, so the Host refuses the call, and no suggestion opens. An identity
-        // with a number is one more number of the passage request, so the message would not resolve.
+        // No Chapter has the block, so the Host refuses the call, and no suggestion opens.
         let message = format!("修改{named}\nSCRIPT:propose_block unknown");
         let run_id = fixture.run(&store, prefix, &message).await;
         complete(&store, &admin, &fixture.scope, &run_id).await;

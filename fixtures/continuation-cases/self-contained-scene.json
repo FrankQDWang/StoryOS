@@ -31,11 +31,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 5,
-      "offset": 40,
-      "text_before": "我得走到寺里。”"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "继续写。"
   },

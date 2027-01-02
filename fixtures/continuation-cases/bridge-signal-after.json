@@ -75,11 +75,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 9,
-      "block": 3,
-      "offset": 23,
-      "text_before": "说话，把门闩上了。"
+      "kind": "current_chapter",
+      "chapter": 9
     },
     "request": "接着写，让贺青把这几个月的事前前后后想明白。"
   },

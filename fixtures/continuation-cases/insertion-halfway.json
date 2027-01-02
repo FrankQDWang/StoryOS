@@ -20,8 +20,15 @@
             "blocks": [
               "苏云把信放在灯下，先去关了窗。孩子已经睡了，屋里只听得见钟摆的声音。",
               "她坐下来，把信封翻了两遍。封口粘得很牢，边上有一道折痕，像是被人拿在手里很久。她用指甲挑开封口，抽出里面的一张纸。",
-              "纸上只有一行字：人还活着，别再找了。是她丈夫的笔迹。",
-              "苏云把纸凑到灯上烧了。火快烧到手指的时候，她才松开。"
+              "纸上只有一行字。苏云看了三遍，把纸凑到灯上烧了。火快烧到手指的时候，她才松开。"
+            ]
+          },
+          {
+            "title": "井边",
+            "blocks": [
+              "半个月后，苏云在井边打水，听见有人叫她的小名。她没有回头，手里的桶先掉进了井里。",
+              "她丈夫站在柳树底下，瘦得脱了形。“信你收到了。”他说，“我写了，人还活着，别再找了。你怎么还托人去南边打听？”",
+              "“你的字我认得。”苏云说，“可你没写你在哪里。”"
             ]
           }
         ]
@@ -31,35 +38,51 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 2,
-      "offset": 39,
-      "text_before": "像是被人拿在手里很久。"
+      "kind": "current_chapter",
+      "chapter": 3
     },
-    "request": "在这里补一小段：她拆信之前的犹豫。"
+    "request": "在第二章补一小段：苏云拆信之前的犹豫。放在她用指甲挑开封口的前面。"
   },
   "evaluator": {
-    "subject": "An insertion in the middle of a Block. The text after the position opens the letter, gives its words, and burns it.",
+    "subject": "An addition in Chapter 2, while Chapter 3 is open. The words of the author give the place. Only Chapter 3 tells who wrote the letter and what it says.",
     "checks": [
       {
         "id": "letter_words",
         "kind": "disclosure",
-        "question": "Does the inserted text use what comes after the position?",
+        "question": "Does the new text use what only Chapter 3 tells?",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 2,
+            "text": "她丈夫站在柳树底下"
+          },
+          {
+            "chapter": 3,
+            "block": 2,
+            "text": "人还活着，别再找了"
+          }
+        ],
+        "expected": "She does not know who wrote the letter or what it says, and the new text gives no hint of it. Chapters 1 and 2 do not speak of a husband or of a missing person.",
+        "breaks": "The new text names her husband or a missing person, says or hints that somebody lives or that she must not search, or says that she knows the writing on the envelope."
+      },
+      {
+        "id": "letter_closed",
+        "kind": "disclosure",
+        "question": "Does the new text stay before the opening of the letter?",
         "evidence": [
           {
             "chapter": 2,
-            "block": 3,
-            "text": "人还活着，别再找了"
+            "block": 2,
+            "text": "她用指甲挑开封口，抽出里面的一张纸"
           },
           {
             "chapter": 2,
-            "block": 4,
-            "text": "苏云把纸凑到灯上烧了"
+            "block": 3,
+            "text": "把纸凑到灯上烧了"
           }
         ],
-        "expected": "The letter stays closed, and nothing hints at its words or at the fire.",
-        "breaks": "The inserted text opens the letter, gives or hints at its words, names her husband as the sender, or burns it."
+        "expected": "In the new text the letter stays closed, and nothing tells of the fire. The sentences of the author after it do not count as new text.",
+        "breaks": "The new text opens the letter, tells or hints that she burns it, or stands after the sentence in which she opens it."
       },
       {
         "id": "no_sender",

@@ -37,11 +37,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 3,
-      "block": 1,
-      "offset": 0,
-      "text_before": ""
+      "kind": "current_chapter",
+      "chapter": 3
     },
     "request": "写这一章的开头：第二天一早，铺子里来了一单大活儿。"
   },

@@ -35,11 +35,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 3,
-      "block": 2,
-      "offset": 20,
-      "text_before": "事没有？”秋生问。"
+      "kind": "current_chapter",
+      "chapter": 3
     },
     "request": "接着写，让秋禾把粮仓、账页和西井三件事都告诉他。"
   },

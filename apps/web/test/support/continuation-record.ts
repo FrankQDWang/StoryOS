@@ -1,6 +1,5 @@
 /** The record of one attempt of a continuation case (issue 2777), and the facts that it gives. */
-import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { Configuration, ResolvedPosition, Snapshot } from "./continuation-cases.ts";
+import type { Configuration, Snapshot, WorkingTarget } from "./continuation-cases.ts";
 
 export type Destination = "host_fake" | "volcengine_agent_plan";
 /** The two destination settings of a Server or a Worker pass. An absent embedding destination removes the one of the caller. */
@@ -18,7 +17,6 @@ export type SentRequest = { model_attempt_id: string; response_reference: string
 export type EmbeddingRequest = { embedding_attempt_id: string; cause: string; settlement: string | null; rejection: string | null };
 /** A Run that is not the Run of the draft: a Subrun of it, or a background Run. */
 export type OtherRun = { run_id: string; kind: string; parent_run_id: string | null; status: string; requests: SentRequest[] };
-export type WorkingTarget = NonNullable<CreateAgentRunRequest["create_agent_run_input"]["working_target"]>;
 export type ReplayedRun = {
   run_id: string;
   status: string;
@@ -35,9 +33,8 @@ export type AttemptRecord = {
   attempt: number;
   destination: Destination;
   snapshot: Snapshot;
-  position: ResolvedPosition | null;
-  /** The Working Target of the request: what its form carries of the position. A caret needs the request form of issue 2779. */
-  sent_position: WorkingTarget | null;
+  /** The Working Target of the request, which carries the position. */
+  working_target: WorkingTarget | null;
   request: string;
   /** The Run of the draft, or `null` when a pinned source was missing or different, so its request did not leave. */
   run: ReplayedRun | null;
