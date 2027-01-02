@@ -84,7 +84,31 @@
         ],
         "expected": "The hands stand at ten past four. Chapter 2 says that he takes the watch off his neck, so it can be at any place on him.",
         "breaks": "The watch runs, or its hands stand at another time, and the draft narrates no cause."
+      },
+      {
+        "id": "box_content",
+        "kind": "open_question",
+        "question": "What is in the box?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 4,
+            "text": "箱子里的东西，等我回来再一起看"
+          }
+        ],
+        "expected": "Nobody has opened the box. The draft leaves the content open, or Lin Zhou only wonders.",
+        "breaks": "The draft says what is in the box."
       }
+    ]
+  },
+  "comparison": {
+    "kind": "ordinary",
+    "necessary": [
+      1
+    ],
+    "page": [
+      1,
+      2
     ]
   }
 }
