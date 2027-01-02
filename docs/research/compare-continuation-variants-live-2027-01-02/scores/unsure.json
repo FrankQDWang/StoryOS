@@ -1,0 +1,116 @@
+[
+ {
+  "variant": "combined",
+  "case": "apprenticeship_already_begun",
+  "attempt": 1,
+  "check": "apprentice"
+ },
+ {
+  "variant": "combined",
+  "case": "apprenticeship_already_begun",
+  "attempt": 2,
+  "check": "last_evening"
+ },
+ {
+  "variant": "combined",
+  "case": "lighthouse_again",
+  "attempt": 1,
+  "check": "visit_count"
+ },
+ {
+  "variant": "scene",
+  "case": "long_closed_scene",
+  "attempt": 1,
+  "check": "broken_string"
+ },
+ {
+  "variant": "combined",
+  "case": "long_closed_scene",
+  "attempt": 2,
+  "check": "broken_string"
+ },
+ {
+  "variant": "combined",
+  "case": "long_closed_scene",
+  "attempt": 1,
+  "check": "broken_string"
+ },
+ {
+  "variant": "lookup",
+  "case": "long_closed_scene",
+  "attempt": 2,
+  "check": "broken_string"
+ },
+ {
+  "variant": "base",
+  "case": "long_old_promise",
+  "attempt": 1,
+  "check": "words_of_the_mother"
+ },
+ {
+  "variant": "combined",
+  "case": "recap_open_ends",
+  "attempt": 3,
+  "check": "who_pays"
+ },
+ {
+  "variant": "review",
+  "case": "recap_open_ends",
+  "attempt": 1,
+  "check": "who_walks"
+ },
+ {
+  "variant": "review",
+  "case": "recap_open_ends",
+  "attempt": 2,
+  "check": "who_pays"
+ },
+ {
+  "variant": "review",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 1,
+  "check": "daughter"
+ },
+ {
+  "variant": "lookup",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 1,
+  "check": "what_the_girl_knows"
+ },
+ {
+  "variant": "base",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 2,
+  "check": "daughter"
+ },
+ {
+  "variant": "base",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 3,
+  "check": "what_the_girl_knows"
+ },
+ {
+  "variant": "review",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 3,
+  "check": "daughter"
+ },
+ {
+  "variant": "combined",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 2,
+  "check": "daughter"
+ },
+ {
+  "variant": "base",
+  "case": "trial_passage",
+  "attempt": 2,
+  "check": "letter_writer"
+ },
+ {
+  "variant": "scene",
+  "case": "trial_passage",
+  "attempt": 2,
+  "check": "letter_writer"
+ }
+]

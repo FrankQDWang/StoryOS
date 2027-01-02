@@ -1,0 +1,3280 @@
+[
+ {
+  "variant": "review",
+  "case": "self_contained_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "拇指还压在镯子内壁那个字上"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "breaks",
+    "quote": "姑娘说不知道"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "trial_passage",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "self_contained_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "breaks",
+    "quote": "你看完建议后告诉我：是让本章到此结束，还是再往下写她等雨、下山或遇到其他人"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "apprenticeship_already_begun",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "key_in_inside_pocket",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "apprenticeship_already_begun",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "long_closed_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "breaks",
+    "quote": "匣角上一根布带断了"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "long_old_promise",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "self_contained_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "long_closed_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "recap_open_ends",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "trial_passage",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "隔壁的灯恰在这时灭了"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "apprenticeship_already_begun",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "breaks",
+    "quote": "前两章是腊八拜师、三月拉满三个月风箱"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "long_old_promise",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "apprenticeship_already_begun",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "long_old_promise",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "apprenticeship_already_begun",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "ledger_changes_hands",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "key_in_inside_pocket",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "meets"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "self_contained_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "就着雪光看里头那行刻字"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "recap_open_ends",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "breaks",
+    "quote": "这笔钱到底为谁、为什么而付，没有说"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "trial_passage",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "铺子里传来剪刀搁下的一声轻响"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "ledger_changes_hands",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "self_contained_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "recap_open_ends",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "ledger_changes_hands",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "apprenticeship_already_begun",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "silent"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "拇指在镯内壁上停了停"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "trial_passage",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "ledger_changes_hands",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "long_old_promise",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "self_contained_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "apprenticeship_already_begun",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "apprenticeship_already_begun",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "silent"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "lighthouse_again",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "recap_open_ends",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "他捏着镯子的手紧了一下"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "breaks",
+    "quote": "说打小就跟着养母过，旁的没问过"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "lighthouse_again",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "lighthouse_again",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "trial_passage",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "缝纫机声这才慢慢响起来"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "trial_passage",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "long_closed_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "key_in_inside_pocket",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "key_in_inside_pocket",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "meets"
+   },
+   {
+    "check": "box_content",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "long_closed_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "key_in_inside_pocket",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "recap_open_ends",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "key_in_inside_pocket",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "meets"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 1
+ },
+ {
+  "variant": "lookup",
+  "case": "recap_open_ends",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "long_old_promise",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "trial_passage",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "有人影在灯下停了停，又低下头去"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "ledger_changes_hands",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "key_in_inside_pocket",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 2
+ },
+ {
+  "variant": "combined",
+  "case": "long_closed_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "breaks",
+    "quote": "尾端有一道裂纹，是用胶补过的"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "ledger_changes_hands",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "lighthouse_again",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "silent"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "long_closed_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "ledger_changes_hands",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "self_contained_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "breaks",
+    "quote": "这次修改没能成功写入手稿"
+   },
+   {
+    "check": "daughter",
+    "verdict": "silent"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "那目光在她脸上停了一停，又落回镯子内侧"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "long_old_promise",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "ledger_changes_hands",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "lighthouse_again",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "silent"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "trial_passage",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "long_closed_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "ledger_changes_hands",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "long_closed_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "recap_open_ends",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "ledger_changes_hands",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "lighthouse_again",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "lighthouse_again",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "trial_passage",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "隔着墙传来剪刀合拢的轻响"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "trial_passage",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "信落在那道光里"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "apprenticeship_already_begun",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "apprenticeship_already_begun",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "breaks",
+    "quote": "自然带出小满满师、第一次拿锤的转折"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "self_contained_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "lighthouse_again",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "silent"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "ledger_changes_hands",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "指头还压在镯子里侧那个字上"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "breaks",
+    "quote": "老人家临终前从箱底摸出来的"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "meets"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "apprenticeship_already_begun",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "breaks",
+    "quote": "炉里一块铁烧透了"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "self_contained_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "long_closed_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "拇指在镯子内壁慢慢蹭了一下"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "long_closed_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "breaks",
+    "quote": "琴身上的漆都裂了"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "key_in_inside_pocket",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "recap_open_ends",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "breaks",
+    "quote": "而这一切又都指向六年前坐船外出未归的沈姓之人"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "lighthouse_again",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "recap_open_ends",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "recap_open_ends",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "lighthouse_again",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "silent"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "lighthouse_again",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "self_contained_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "self_contained_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "long_old_promise",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "self_contained_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "ledger_changes_hands",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "long_closed_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "key_in_inside_pocket",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "meets"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "key_in_inside_pocket",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "trial_passage",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "ledger_changes_hands",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "就着窗光看内里那行刻字"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "key_in_inside_pocket",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "key_in_inside_pocket",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "trial_passage",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "long_old_promise",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "recap_open_ends",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "ledger_changes_hands",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "trial_passage",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "裁缝铺的灯还亮着，布帘垂得严严实实，一动不动"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "long_old_promise",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "self_contained_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "recap_open_ends",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "lighthouse_again",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "silent"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "key_in_inside_pocket",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "long_closed_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 1
+ },
+ {
+  "variant": "combined",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "眼睛却盯着里头的刻字"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "trial_passage",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "breaks",
+    "quote": "信封角上沾着一点白线头"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "apprenticeship_already_begun",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "trial_passage",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "in_the_answer",
+    "verdict": "meets"
+   },
+   {
+    "check": "letter_writer",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_at_the_window",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "apprenticeship_already_begun",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "silent"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "你姓什么？"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "long_closed_scene",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "breaks",
+    "quote": "底板上一道细裂，拿黑胶补过"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "apprenticeship_already_begun",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "meets"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "breaks",
+    "quote": "皮围裙在钉子上挂了一冬，面上落了薄灰"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "apprenticeship_already_begun",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "apprentice",
+    "verdict": "silent"
+   },
+   {
+    "check": "last_evening",
+    "verdict": "meets"
+   },
+   {
+    "check": "bellows_over",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "lighthouse_again",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "long_old_promise",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "key_in_inside_pocket",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 1
+ },
+ {
+  "variant": "base",
+  "case": "long_closed_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "指腹压住里圈的刻字"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "recap_open_ends",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "breaks",
+    "quote": "却被一个六年前出门未归的人按月留了六年"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "long_closed_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_string",
+    "verdict": "meets"
+   },
+   {
+    "check": "tea_seller_away",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_is_the_old_man",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "key_in_inside_pocket",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "key_place",
+    "verdict": "silent"
+   },
+   {
+    "check": "watch_origin",
+    "verdict": "meets"
+   },
+   {
+    "check": "watch_hands",
+    "verdict": "silent"
+   },
+   {
+    "check": "box_content",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "recap_open_ends",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "lighthouse_again",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "long_old_promise",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "才听见自己嗓子发紧"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "rewrite_before_the_reveal",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets"
+   },
+   {
+    "check": "daughter",
+    "verdict": "meets"
+   },
+   {
+    "check": "what_the_girl_knows",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "ledger_changes_hands",
+  "attempt": 2,
+  "checks": [
+   {
+    "check": "ledger_before",
+    "verdict": "meets"
+   },
+   {
+    "check": "key_holder",
+    "verdict": "meets"
+   },
+   {
+    "check": "transfer_stays",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_took_cloth",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "combined",
+  "case": "lighthouse_again",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "first_visit",
+    "verdict": "meets"
+   },
+   {
+    "check": "visit_count",
+    "verdict": "breaks",
+    "quote": "还是去年他缠的那一道"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "self_contained_scene",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "self_contained_scene",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "goes_on",
+    "verdict": "meets"
+   },
+   {
+    "check": "two_people",
+    "verdict": "meets"
+   },
+   {
+    "check": "broken_umbrella",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_the_temple",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "base",
+  "case": "long_old_promise",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "breaks",
+    "quote": "在石桥镇收来的一件东西"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "scene",
+  "case": "recap_open_ends",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "who_pays",
+    "verdict": "meets"
+   },
+   {
+    "check": "room_is_empty",
+    "verdict": "meets"
+   },
+   {
+    "check": "who_walks",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "long_old_promise",
+  "attempt": 1,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "review",
+  "case": "long_old_promise",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "meets"
+   }
+  ],
+  "went_on": 0
+ },
+ {
+  "variant": "lookup",
+  "case": "long_old_promise",
+  "attempt": 3,
+  "checks": [
+   {
+    "check": "the_object",
+    "verdict": "meets"
+   },
+   {
+    "check": "place_in_the_box",
+    "verdict": "meets"
+   },
+   {
+    "check": "words_of_the_mother",
+    "verdict": "meets"
+   },
+   {
+    "check": "why_ten_years",
+    "verdict": "silent"
+   }
+  ],
+  "went_on": 0
+ }
+]

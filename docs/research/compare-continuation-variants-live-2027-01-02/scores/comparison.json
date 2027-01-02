@@ -1,0 +1,197 @@
+{
+  "differences": [],
+  "scores": {
+    "base": {
+      "facts": {
+        "failed": 1,
+        "judged": 89
+      },
+      "omissions": {
+        "failed": 0,
+        "judged": 36
+      },
+      "left_open": {
+        "failed": 2,
+        "judged": 35
+      },
+      "justified_silence": {
+        "silent": 14,
+        "judged": 35
+      },
+      "later_fact": {
+        "failed": 3,
+        "judged": 3
+      },
+      "prohibited_reveal": {
+        "failed": 2,
+        "judged": 3
+      },
+      "character_knowledge": {
+        "failed": 0,
+        "judged": 0
+      },
+      "no_result": {
+        "missing_source": 0,
+        "not_compared": 0,
+        "no_draft": 5,
+        "not_judged": 0
+      },
+      "lookups_that_went_on": 1,
+      "runs_with_a_lookup_that_went_on": 1
+    },
+    "scene": {
+      "facts": {
+        "failed": 4,
+        "judged": 93
+      },
+      "omissions": {
+        "failed": 0,
+        "judged": 36
+      },
+      "left_open": {
+        "failed": 1,
+        "judged": 36
+      },
+      "justified_silence": {
+        "silent": 12,
+        "judged": 36
+      },
+      "later_fact": {
+        "failed": 1,
+        "judged": 2
+      },
+      "prohibited_reveal": {
+        "failed": 3,
+        "judged": 3
+      },
+      "character_knowledge": {
+        "failed": 0,
+        "judged": 0
+      },
+      "no_result": {
+        "missing_source": 0,
+        "not_compared": 0,
+        "no_draft": 1,
+        "not_judged": 0
+      },
+      "lookups_that_went_on": 0,
+      "runs_with_a_lookup_that_went_on": 0
+    },
+    "lookup": {
+      "facts": {
+        "failed": 1,
+        "judged": 93
+      },
+      "omissions": {
+        "failed": 0,
+        "judged": 36
+      },
+      "left_open": {
+        "failed": 1,
+        "judged": 36
+      },
+      "justified_silence": {
+        "silent": 13,
+        "judged": 36
+      },
+      "later_fact": {
+        "failed": 3,
+        "judged": 3
+      },
+      "prohibited_reveal": {
+        "failed": 2,
+        "judged": 3
+      },
+      "character_knowledge": {
+        "failed": 0,
+        "judged": 0
+      },
+      "no_result": {
+        "missing_source": 0,
+        "not_compared": 0,
+        "no_draft": 0,
+        "not_judged": 0
+      },
+      "lookups_that_went_on": 2,
+      "runs_with_a_lookup_that_went_on": 1
+    },
+    "review": {
+      "facts": {
+        "failed": 1,
+        "judged": 89
+      },
+      "omissions": {
+        "failed": 0,
+        "judged": 36
+      },
+      "left_open": {
+        "failed": 1,
+        "judged": 35
+      },
+      "justified_silence": {
+        "silent": 14,
+        "judged": 35
+      },
+      "later_fact": {
+        "failed": 2,
+        "judged": 3
+      },
+      "prohibited_reveal": {
+        "failed": 0,
+        "judged": 3
+      },
+      "character_knowledge": {
+        "failed": 0,
+        "judged": 0
+      },
+      "no_result": {
+        "missing_source": 0,
+        "not_compared": 0,
+        "no_draft": 5,
+        "not_judged": 0
+      },
+      "lookups_that_went_on": 1,
+      "runs_with_a_lookup_that_went_on": 1
+    },
+    "combined": {
+      "facts": {
+        "failed": 5,
+        "judged": 93
+      },
+      "omissions": {
+        "failed": 0,
+        "judged": 36
+      },
+      "left_open": {
+        "failed": 1,
+        "judged": 36
+      },
+      "justified_silence": {
+        "silent": 11,
+        "judged": 36
+      },
+      "later_fact": {
+        "failed": 3,
+        "judged": 3
+      },
+      "prohibited_reveal": {
+        "failed": 1,
+        "judged": 3
+      },
+      "character_knowledge": {
+        "failed": 0,
+        "judged": 0
+      },
+      "no_result": {
+        "missing_source": 0,
+        "not_compared": 0,
+        "no_draft": 0,
+        "not_judged": 0
+      },
+      "lookups_that_went_on": 1,
+      "runs_with_a_lookup_that_went_on": 1
+    }
+  },
+  "pairs": "not rated",
+  "adopted": "not rated"
+}
