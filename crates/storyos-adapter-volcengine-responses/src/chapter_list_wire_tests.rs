@@ -73,16 +73,6 @@ Block that has the text, and then you can read the Blocks near a match with read
 result of search_manuscript is the text of the manuscript at the time of the call, as the result \
 of read_chapter is.";
 
-/// The exact text of `SETTLED_FACT_INSTRUCTION` (`settled_fact_wire.rs`).
-const SETTLED_FACT: &str = "\
-When you look up one fact, for example where an object is or when an event was, stop when a result \
-settles it: the text of a search result, or a passage that you read. Then do not look for that \
-fact again with other words or in another Chapter, and do not read the Blocks near the match. Go \
-on only when the fact stays open, when two passages do not agree, or when a result that you have \
-shows one more passage about the same fact, after that passage and before the place of your new \
-text. This rule is for one fact: when the author asks for each place, for a check of the \
-manuscript, or for a replacement, look through all that the request needs.";
-
 /// A request of the current mapping with `context`.
 fn current(context: Vec<storyos_application::RequestContextItem>) -> CreateRequest {
     CreateRequest {
@@ -150,11 +140,11 @@ async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_
         ),
         (
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
                 instructions(body(without.clone()).await)
             ),
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
                 instructions(body(closing(without.clone())).await)
             ),
             instructions(body(summary(without)).await),
@@ -227,11 +217,9 @@ async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragrap
         ),
         (
             format!(
-                "{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
+                "{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
             ),
-            format!(
-                "{no_read}\n\n{READ_CHAPTER}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
-            ),
+            format!("{no_read}\n\n{READ_CHAPTER}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"),
             vec![
                 "read_chapter",
                 "search_manuscript",
