@@ -149,7 +149,9 @@ export function continuationReport(cases: readonly ContinuationCase[], records: 
   });
 }
 
-const NOT_JUDGED: readonly Outcome[] = ["missing_source", "not_compared", "no_draft", "not_judged"];
+/** The outcomes with no result, which no denominator has. */
+export const NO_RESULT = ["missing_source", "not_compared", "no_draft", "not_judged"] as const satisfies readonly Outcome[];
+export const hasResult = (outcome: Outcome) => !(NO_RESULT as readonly Outcome[]).includes(outcome);
 
 /** The three counts and the facts of the Runs, for each destination of the reports. */
 export function reportTotals(reports: readonly CaseReport[]): Totals[] {
@@ -158,7 +160,7 @@ export function reportTotals(reports: readonly CaseReport[]): Totals[] {
     const facts = attempts.flatMap((attempt) => attempt.facts === null ? [] : [attempt.facts]);
     const counts = COUNTS.map((count) => {
       const outcomes = attempts.map(({ checks }) => checks.filter((check) => check.count === count).map(({ outcome }) => outcome));
-      const judged = outcomes.map((each) => each.filter((outcome) => !NOT_JUDGED.includes(outcome)));
+      const judged = outcomes.map((each) => each.filter(hasResult));
       return { count, failed: judged.flat().filter((outcome) => outcome !== "meets" && outcome !== "silent").length, judged: judged.flat().length,
         judged_runs: judged.filter(({ length }) => length > 0).length, not_judged: outcomes.flat().length - judged.flat().length };
     });

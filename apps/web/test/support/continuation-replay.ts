@@ -10,7 +10,7 @@ import type { AuthorEditPrimitive, CreateAgentRunRequest, GetAgentRunResponse,
 import { RELEASE_PACKAGE, authorEditRequest } from "./acceptance.ts";
 import { type Configuration, type Snapshot, type WriterInput, pinnedConfiguration, snapshotDifferences, workingTarget,
 } from "./continuation-cases.ts";
-import { type AttemptRecord, type Destination, ENDED, type EmbeddingRequest, type OtherRun, type ReplayedRun, type SentRequest,
+import { type AttemptRecord, type Destination, ENDED, type EmbeddingRequest, type OtherRun, type ReplayedRun, type SentRequest, type ToolCall,
   destinationSettings, refusesSubscription } from "./continuation-record.ts";
 import { BINDING, TestProject, TestServer, type TestStory, addVolume, createProject, inspectRun, runRequest, runWorker, seedMemoryEntry,
   setCurrentChapterInput, settleRun } from "./http-harness.ts";
@@ -193,21 +193,27 @@ async function requestsOf(runId: string): Promise<SentRequest[]> {
            payload ->> 'rejection' AS rejection, payload #>> '{execution_profile,mapping_revision}' AS mapping_revision,
            payload -> 'usage' AS usage, payload #>> '{wire,serialized_payload}' AS payload, decision_position::int AS step,
            (payload #>> '{cache,observed,cached_input_tokens}')::int AS cached_input_tokens,
-           payload -> 'first_paragraph_at' AS first_paragraph_at
+           payload -> 'first_paragraph_at' AS first_paragraph_at,
+           coalesce(jsonb_path_exists(payload, '$.proposed_edit.locations[*].outcome.proposal_id ? (@ != null)'), false) AS suggested
       FROM storyos.model_attempts WHERE run_id = '${runId}'::uuid ORDER BY decision_position, model_attempt_id`);
   return sent.map((each) => ({ ...each, payload: each.payload === null ? null : JSON.parse(each.payload) as unknown }));
 }
 
+const toolCallsOf = (runId: string) => rows<ToolCall>(`
+  SELECT decision_position::int AS step, function_name, state, refusal, arguments, result_text, work_note FROM storyos.tool_calls
+   WHERE run_id = '${runId}'::uuid ORDER BY decision_position, call_position`);
+
 /** Each Run of the Project that sent a model request, without the Runs `known`. */
 export async function otherRuns(project: TestProject, known: readonly string[]): Promise<OtherRun[]> {
-  const found = await rows<Omit<OtherRun, "requests">>(`
+  const found = await rows<Omit<OtherRun, "requests" | "tool_calls">>(`
     SELECT run.run_id, run.run_kind AS kind, subrun.parent_run_id, run.status
       FROM storyos.agent_runs AS run
       LEFT JOIN storyos.subrun_requests AS subrun ON (subrun.project_id, subrun.subrun_run_id) = (run.project_id, run.run_id)
      WHERE run.project_id = '${project.projectId}'::uuid
        AND EXISTS (SELECT FROM storyos.model_attempts AS sent WHERE (sent.project_id, sent.run_id) = (run.project_id, run.run_id))
      ORDER BY run.run_id`);
-  return Promise.all(found.filter(({ run_id: id }) => !known.includes(id)).map(async (run) => ({ ...run, requests: await requestsOf(run.run_id) })));
+  return Promise.all(found.filter(({ run_id: id }) => !known.includes(id)).map(async (run) =>
+    ({ ...run, requests: await requestsOf(run.run_id), tool_calls: await toolCallsOf(run.run_id) })));
 }
 
 const embeddingRequests = (project: TestProject) => rows<EmbeddingRequest>(`
@@ -229,8 +235,7 @@ async function replayedRun(project: TestProject, runId: string, snapshot: Snapsh
     milliseconds: run.ended_at === undefined ? null : Date.parse(run.ended_at) - Date.parse(run.started_at),
     configuration: { destination: kind === "host_fake" ? kind : "volcengine_agent_plan", ...configuration },
     requests: await requestsOf(runId),
-    tool_calls: await rows(`SELECT decision_position::int AS step, function_name, state, refusal, arguments, result_text, work_note FROM storyos.tool_calls
-      WHERE ${where} ORDER BY decision_position, call_position`),
+    tool_calls: await toolCallsOf(runId),
     draft: draftOf(run, snapshot) };
 }
 
@@ -258,7 +263,16 @@ export async function makeProject(server: TestServer, writer: WriterInput): Prom
 }
 
 /** One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. */
-export async function replayAttempt(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
+export async function replayAttempt(...args: Parameters<typeof attemptOf>): Promise<AttemptRecord> {
+  try {
+    return await attemptOf(...args);
+  } finally {
+    // The state is for the complete database, so a failure does not leave the next case with no research Tools.
+    await setWebResearch("active");
+  }
+}
+
+async function attemptOf(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
   destination: Destination): Promise<AttemptRecord> {
   const { packageDirectory } = servers;
   const real = environment(packageDirectory, destination, writer.passage_index === "complete" ? destination : undefined);
@@ -277,9 +291,9 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   const chapterId = chapterIds[writer.position.chapter - 1]!;
   const { conversationId, runIds } = await startConversation(project, chapterId, writer.conversation, () => pass(first));
   const served = new TestProject(serving, project.projectId, project.session);
-  const research = writer.web_research !== "off";
-  if (!research || writer.passage_index === "complete") await bindProject(served, chapterId);
-  await setWebResearch(research ? "active" : "retired");
+  const withoutResearch = writer.web_research === "off";
+  if (withoutResearch || writer.passage_index === "complete") await bindProject(served, chapterId);
+  if (withoutResearch) await setWebResearch("retired");
   if (writer.passage_index === "complete") {
     // One pass does the work of one Chapter. A request that gives no vector ends its work, so the state can stay `partial`.
     for (let count = 0; count < chapterIds.length && await passageIndex(project) !== "complete"

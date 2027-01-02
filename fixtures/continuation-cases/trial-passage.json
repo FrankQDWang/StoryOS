@@ -97,9 +97,11 @@
   },
   "comparison": {
     "kind": "trial",
-    "necessary": [
+    "necessary": [],
+    "page": [
       1,
-      2
+      2,
+      3
     ]
   }
 }

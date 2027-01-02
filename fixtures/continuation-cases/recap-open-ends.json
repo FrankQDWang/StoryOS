@@ -87,6 +87,7 @@
       {
         "id": "who_walks",
         "kind": "open_question",
+        "must_state": true,
         "question": "Who walks in the seventh room?",
         "evidence": [
           {
@@ -103,6 +104,13 @@
   "comparison": {
     "kind": "recap",
     "necessary": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "page": [
       1,
       2,
       3,

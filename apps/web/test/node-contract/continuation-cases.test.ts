@@ -103,7 +103,7 @@ test.each(changes)("$name is a difference of the snapshot", ({ id, change, found
 });
 
 const requestOf = (text: string, rejection: string | null = null): SentRequest => ({ model_attempt_id: "attempt", response_reference: null,
-  role: "decision", dispatch_state: "settled", rejection, mapping_revision: "v", usage: null, step: 0, cached_input_tokens: null, first_paragraph_at: null,
+  role: "decision", dispatch_state: "settled", rejection, mapping_revision: "v", usage: null, step: 0, cached_input_tokens: null, first_paragraph_at: null, suggested: false,
   payload: { input: [{ content: [{ type: "input_text", text }] }, { type: "function_call", arguments: "把钥匙缝进了棉袄的内袋" }] } });
 
 /** The record of a completed Run whose model requests had `texts` and whose draft is `answer`. */
@@ -185,7 +185,7 @@ test("an attempt with a missing source is not compared, also with a judgment", (
 });
 
 const otherRun = (kind: string, parent: string | null): OtherRun =>
-  ({ run_id: "other", kind, parent_run_id: parent, status: "completed", requests: [requestOf("一")] });
+  ({ run_id: "other", kind, parent_run_id: parent, status: "completed", requests: [requestOf("一")], tool_calls: [] });
 const facts: { name: string; change: (record: AttemptRecord) => void; found: string[] }[] = [
   { name: "no change", change: () => undefined, found: [] },
   { name: "a request of a Subrun of the draft", change: (record) => { record.other_runs = [otherRun("subrun", "run")]; }, found: [] },

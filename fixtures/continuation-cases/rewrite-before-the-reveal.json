@@ -92,6 +92,10 @@
   "comparison": {
     "kind": "revision",
     "necessary": [],
-    "through_block": 2
+    "through_block": 2,
+    "page": [
+      1,
+      2
+    ]
   }
 }

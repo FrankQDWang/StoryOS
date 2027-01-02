@@ -7,7 +7,7 @@ import { afterAll, beforeAll, test } from "vitest";
 
 import { CONTINUATION_CASES, type WriterInput } from "../support/continuation-cases.ts";
 import { RELEASE_PACKAGE } from "../support/acceptance.ts";
-import { type AttemptRecord, stopReason } from "../support/continuation-record.ts";
+import { type AttemptRecord, runsOfDraft, stopReason } from "../support/continuation-record.ts";
 import { ReplayServers, replayAttempt } from "../support/continuation-replay.ts";
 import { drainLeftoverWork } from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
@@ -121,6 +121,7 @@ test("the record has the requests of a Subrun, and the reason of each rejected r
 
   assert.deepEqual([record.other_runs.length, subrun?.kind, subrun?.parent_run_id, subrun!.requests.length > 0], [1, "subrun", record.run!.run_id, true]);
   assert.deepEqual(attemptDifferences(parent, record), []);
+  assert.deepEqual(runsOfDraft(record).map(({ tool_calls: calls }) => calls.length > 0), [true, true]);
   const rejected = await replay(id, { ...writer, request: "SCRIPT:read_chapter 1\nSCRIPT:step-reference-expires" });
   assert.deepEqual(rejected.run!.requests.map(({ rejection }) => rejection).filter((reason) => reason !== null), ["continuation_expired"]);
 });
@@ -131,12 +132,14 @@ test("the report finds a source that a read gave to the model, and the draft has
     const each = { ...key, writer: { ...key.writer, request } };
     const record = await replay(key.id, each.writer);
     const [report] = continuationReport([each], [record], []);
-    return { sources: report!.attempts[0]!.checks.map(({ source }) => source), candidates: record.run!.draft.candidates };
+    return { sources: report!.attempts[0]!.checks.map(({ source }) => source), candidates: record.run!.draft.candidates,
+      suggested: record.run!.requests.map(({ suggested }) => suggested) };
   };
 
   assert.deepEqual((await sourcesOf("SCRIPT:read_chapter 1")).sources, ["read", "read", "read", "read"]);
   const proposed = await sourcesOf("Revise this passage: keep the voice.");
   assert.deepEqual(proposed.sources, ["not_read", "not_read", "read", "not_read"]);
+  assert.deepEqual(proposed.suggested, [true]);
   assert.deepEqual(proposed.candidates.map(({ chapter, block }) => [chapter, block]), [[2, 1]]);
 });
 
@@ -150,7 +153,9 @@ async function command(...args: string[]): Promise<string[]> {
 test("a case with no web research does not have the research Tools, and the next case has them again", async () => {
   const { id, writer } = caseOf("self_contained_scene");
   const off: WriterInput = { ...writer, web_research: "off" };
-  const [without, after] = [await replay(id, off), await replay(id, writer)];
+  const without = await replay(id, off);
+  assert.equal(await queryStoryOSPostgres("SELECT string_agg(DISTINCT lifecycle::text, ',') FROM storyos.tool_registration_revisions WHERE registration_kind = 'mcp_remote'"), "active");
+  const after = await replay(id, writer);
   const research = ({ run }: AttemptRecord) => run!.configuration.tools.filter((tool) => tool.startsWith("web_"));
 
   assert.deepEqual([research(without), research(after).sort()], [[], ["web_fetch", "web_search"]]);
@@ -195,7 +200,7 @@ test("the command keeps each attempt and reports the judgments of a person", asy
   try {
     const id = "self_contained_scene";
     await command("run", directory, id);
-    await assert.rejects(command("run", directory, id, "--attempts", "3", "--max-requests", "1"), /stopped before self_contained_scene attempt 3: 1 model requests/u);
+    await assert.rejects(command("run", directory, id, "--attempts", "3", "--max-requests", "2"), /stopped before self_contained_scene attempt 3: 2 model requests/u);
     await assert.rejects(command("run", directory, id, "--attempts", "0"), /--attempts needs a positive integer/u);
     await command("run", directory, id, "--attempts", "3");
     await assert.rejects(command("run", directory, id, "--destination", "volcengine_agent_plan"), /the real route needs --max-requests/u);

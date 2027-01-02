@@ -89,9 +89,10 @@ export type ContinuationCase = {
   evaluator: { subject: string; checks: Check[] };
   /**
    * What the comparison of the variants needs (issue 2826). `necessary`: the Chapters, without the Current Chapter, whose text a draft
-   * can need. Without it, no read counts as unnecessary. `through_block`: the page of the author shows the Current Chapter up to this Block.
+   * can need. Without it, no read counts as unnecessary. `page`: the Chapters that the page of the author shows, or only the Current
+   * Chapter. `through_block`: the page shows the Current Chapter up to this Block.
    */
-  comparison?: { kind: typeof SITUATION_KINDS[number]; necessary?: number[]; through_block?: number };
+  comparison?: { kind: typeof SITUATION_KINDS[number]; necessary?: number[]; page?: number[]; through_block?: number };
 };
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
