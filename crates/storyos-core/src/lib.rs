@@ -373,8 +373,8 @@ pub use read_chapter::{
     ShownChapter, admit_chapter_read, block_id_mark,
 };
 pub use read_memory_entry::{
-    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
-    READ_MEMORY_ENTRY_TOOL_SPEC, memory_read_not_found,
+    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryEntrySource, MemoryFlagSource,
+    MemoryReadFlag, READ_MEMORY_ENTRY_TOOL_SPEC, memory_read_not_found,
 };
 pub use read_skill_resource::{
     READ_SKILL_RESOURCE_TOOL_SPEC, SKILL_RESOURCE_READ_LIMIT, SkillResourceReadFacts,
