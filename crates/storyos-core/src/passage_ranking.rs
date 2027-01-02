@@ -292,7 +292,8 @@ fn greatest_common_divisor(mut left: u128, mut right: u128) -> u128 {
 
 /// The result of the first `PASSAGE_RESULT_LIMIT` passages of `ranked` for the native call
 /// `call_id`. A `notice` is the first line, and its cost is in the cost of the header. The next line is
-/// the canonical JSON object `{"passages", "passages_returned", "terms"}`. Each passage then has
+/// the canonical JSON object `{"passages", "passages_returned", "terms"}`, and the line after it says
+/// that the result is no complete list. Each passage then has
 /// the line of its Chapter, one line with the numbers of its Blocks, and its current text. The
 /// result has whole passages in rank order while its `tool_result` item, with its boundary and
 /// its escape, fits in the item limit. The first passage that does not fit ends the result with
@@ -312,10 +313,12 @@ pub fn admit_passage_ranking(
             "passages_returned": returned,
             "terms": terms.as_slice(),
         }));
-        match notice {
-            Some(notice) => format!("{notice}\n{header}"),
-            None => header,
-        }
+        let notice = notice.map_or_else(String::new, |notice| format!("{notice}\n"));
+        format!(
+            "{notice}{header}\n[A result has at most {PASSAGE_RESULT_LIMIT} passages. It is no \
+             complete list: it does not prove that a text is absent, and it gives no count. To \
+             find each place of an exact text, use search_manuscript.]"
+        )
     };
     if ranked.is_empty() {
         return crate::host_tool_result(&format!("{}\n{NO_PASSAGE}", header(0)));

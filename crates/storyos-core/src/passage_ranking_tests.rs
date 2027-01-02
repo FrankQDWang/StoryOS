@@ -255,7 +255,12 @@ fn two_exactly_equal_scores_go_in_manuscript_order() {
     assert_eq!(fuse_passage_lists([&exact, &vector])[..2], [first, second]);
 }
 
-/// One header line, then each passage with the line of its Chapter and its Revision, and each
+/// The line after the header of each result.
+const LIMIT: &str = "[A result has at most 8 passages. It is no complete list: it does not prove \
+                     that a text is absent, and it gives no count. To find each place of an exact \
+                     text, use search_manuscript.]";
+
+/// One header line, the line of the limit, then each passage with the line of its Chapter and its Revision, and each
 /// Block of the passage with its number, its Block ID, and its current text. A part of a long
 /// Block says that it is a part. No rank and no score is in the text.
 #[test]
@@ -274,7 +279,9 @@ fn the_result_has_one_header_and_the_chapter_line_and_blocks_of_each_passage() {
 
     assert_eq!(
         result.text,
-        "{\"passages\":3,\"passages_returned\":3,\"terms\":[\"林雪\"]}\n\
+        "{\"passages\":3,\"passages_returned\":3,\"terms\":[\"林雪\"]}\n[A result has at most 8 passages. It is no \
+         complete list: it does not prove that a text is absent, and it gives no count. To find \
+         each place of an exact text, use search_manuscript.]\n\
          {\"chapter\":2,\"chapter_id\":\"chapter-二\",\"revision_id\":\"revision-二\",\
          \"title\":\"二\"}\n[block 1] [block_id: b1]\n林雪。\n\
          {\"chapter\":1,\"chapter_id\":\"chapter-一\",\"revision_id\":\"revision-一\",\
@@ -284,7 +291,7 @@ fn the_result_has_one_header_and_the_chapter_line_and_blocks_of_each_passage() {
     );
     assert_eq!(
         empty.text,
-        format!("{{\"passages\":0,\"passages_returned\":0,\"terms\":[]}}\n{NO_PASSAGE}")
+        format!("{{\"passages\":0,\"passages_returned\":0,\"terms\":[]}}\n{LIMIT}\n{NO_PASSAGE}")
     );
 }
 
@@ -296,7 +303,7 @@ fn the_result_has_one_header_and_the_chapter_line_and_blocks_of_each_passage() {
 fn the_result_keeps_whole_passages_while_its_item_fits_the_limit() {
     let header = |returned: usize| {
         format!(
-            "{{\"passages\":2,\"passages_returned\":{returned},\"terms\":[]}}\n\
+            "{{\"passages\":2,\"passages_returned\":{returned},\"terms\":[]}}\n{LIMIT}\n\
              {{\"chapter\":1,\"chapter_id\":\"chapter-一\",\"revision_id\":\"revision-一\",\
              \"title\":\"一\"}}\n[block 1] [block_id: b1]\n"
         )

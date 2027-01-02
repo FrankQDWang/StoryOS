@@ -10,9 +10,11 @@ pub struct QuestionVector<'a> {
 }
 
 /// What the store reads in one transaction: the current passages of each live Chapter in
-/// manuscript order, and the nearest vector rows of the current passages in distance order.
+/// manuscript order, the nearest vector rows of the current passages in distance order, and, for a
+/// question, the identity of each Chapter with a current passage that has no vector.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PassageRankingFacts {
     pub chapters: Vec<ChapterPassages>,
     pub nearest: Vec<NearestPassage>,
+    pub without_vector: Vec<String>,
 }

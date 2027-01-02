@@ -24,6 +24,12 @@ pub(crate) async fn rank_passages(
         .unwrap();
     client.batch_execute("COMMIT").await.unwrap();
     facts.map(|facts| {
-        storyos_core::hybrid_search_result(&facts.chapters, Some(&facts.nearest), terms, call_id)
+        storyos_core::hybrid_search_result(
+            &facts.chapters,
+            Some(&facts.nearest),
+            &facts.without_vector,
+            terms,
+            call_id,
+        )
     })
 }

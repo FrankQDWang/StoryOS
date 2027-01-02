@@ -31,6 +31,18 @@ pub(crate) const NEAREST_PASSAGES_SQL: &str =
                vector.chapter_id, vector.passage_digest
       LIMIT $8";
 
+/// Each Chapter of the current passages `$3`/`$4` (Chapter, digest) of the Project that has a passage
+/// with no vector for the Registration `$5` and the cut revision `$6`.
+const CHAPTERS_WITHOUT_VECTOR_SQL: &str = "SELECT DISTINCT current.chapter_id
+       FROM unnest($3::text[], $4::text[]) AS current(chapter_id, passage_digest)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM storyos.passage_vectors AS vector
+         WHERE vector.owner_user_id = $1::text::uuid AND vector.project_id = $2::text::uuid
+           AND vector.chapter_id = current.chapter_id::uuid
+           AND vector.embedding_registration_revision = $5::text::uuid
+           AND vector.cut_revision = $6
+           AND vector.passage_digest = current.passage_digest)";
+
 /// Reads the facts of one ranking with `client`, in the transaction of the caller.
 pub(crate) async fn read_facts(
     client: &impl GenericClient,
@@ -62,7 +74,7 @@ pub(crate) async fn read_facts(
         .await
         .map_err(read_error)?
         .get(/*idx*/ 0);
-    let nearest = match (question, available) {
+    let (nearest, without_vector) = match (question, available) {
         (Some(question), true) => {
             let current: BTreeSet<(&str, &str)> = (chapters.iter())
                 .flat_map(|chapter| {
@@ -72,7 +84,21 @@ pub(crate) async fn read_facts(
                 .collect();
             let (chapter_ids, digests): (Vec<&str>, Vec<&str>) = current.into_iter().unzip();
             let limit = i64::try_from(PASSAGE_LIST_LIMIT).unwrap_or(i64::MAX);
-            client
+            let without_vector = client
+                .query(
+                    CHAPTERS_WITHOUT_VECTOR_SQL,
+                    &[
+                        &owner,
+                        &project,
+                        &chapter_ids,
+                        &digests,
+                        &question.registration_revision,
+                        &PASSAGE_CUT_REVISION,
+                    ],
+                )
+                .await
+                .map_err(read_error)?;
+            let nearest = client
                 .query(
                     NEAREST_PASSAGES_SQL,
                     &[
@@ -93,11 +119,17 @@ pub(crate) async fn read_facts(
                     chapter_id: row.get(/*idx*/ 0),
                     passage_digest: row.get(/*idx*/ 1),
                 })
-                .collect()
+                .collect();
+            let ids = without_vector.iter().map(|row| row.get(/*idx*/ 0));
+            (nearest, ids.collect())
         }
-        _ => Vec::new(),
+        _ => (Vec::new(), Vec::new()),
     };
-    Ok(Some(PassageRankingFacts { chapters, nearest }))
+    Ok(Some(PassageRankingFacts {
+        chapters,
+        nearest,
+        without_vector,
+    }))
 }
 
 #[cfg(test)]

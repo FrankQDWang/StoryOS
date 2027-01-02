@@ -142,8 +142,13 @@ pub(crate) async fn record(
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?
         .ok_or_else(|| damaged("The Project of the Run is not visible"))?;
     let nearest = values.map(|_| passages.nearest.as_slice());
-    let result =
-        storyos_core::hybrid_search_result(&passages.chapters, nearest, &terms, &row.call_id);
+    let result = storyos_core::hybrid_search_result(
+        &passages.chapters,
+        nearest,
+        &passages.without_vector,
+        &terms,
+        &row.call_id,
+    );
     resolve(client, claim, &row, Resolution::settled(&result)).await
 }
 
