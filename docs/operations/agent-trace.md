@@ -117,7 +117,7 @@ python3 scripts/agent-trace.py "$trace_dir" "$origin" manuscript "$project" "$ru
 One record covers the full Run. It gives identities, Block numbers and quantities, and no manuscript text. A Block number counts from 1 in the Revision that the same line names.
 
 - `scope` is the manuscript text that the Tools can read: the full Project. It also names the Current Chapter of the first request and its Revision.
-- `request` gives the Model Attempt of each decision position, and if the provider got the request. `text_items` gives the indexes of the output items that have a message text. `model_turns` counts the decision positions whose request the provider got, also when it refused the request. `opening` gives the Working text of a request when it differs from an earlier one.
+- `request` gives the Model Attempt of each decision position, and if the provider got the request. When a Steering Input opens the next RunStep before the request goes out, the earlier position has no Model Attempt, and no `request` line and no `opening` line. `text_items` gives the indexes of the output items that have a message text. `model_turns` counts the decision positions whose request the provider got, also when it refused the request. `opening` gives the Working text of a request when it differs from an earlier one.
 - `call` gives one manuscript ToolCall. `returned` gives its whole Blocks, and `cut` gives the part of a Block. `omitted` gives the Blocks that the call found and left out: `result_limit` or `rank_limit`. The record names the first 500 of them and counts the others in `unnamed_blocks`. `omission_record=unknown` means that the call is from before this record.
 - `delivery` names the first request that had the result of the call. `form=excerpt` means that the request cut the result. A returned result with no sent request did not reach the model. `later_requests` counts the later requests whose record lists the result. A request that continues a response does not send the result again, so this is no count of sends.
 - `expands` names the Blocks of which this call gives more than a call of an earlier response, which found them and cut them or left them out. A call that gives the same part or a whole Block again is a repeat.
@@ -144,7 +144,7 @@ Add `--claims "$claims"`. The command reads the draft and the source by the priv
 - `draft`: if the draft agrees, contradicts, does both, or is silent.
 - `claim`: `correct`, `incorrect`, `unclear` or `not_stated`. It is `not_checked` when the source is not confirmed or the draft is unavailable.
 
-The value `unavailable` of `source` or `draft` means that the command could not read the text. For `source`, it also means that the request cut the result (`form=excerpt`) of a call from before the record of the cut part. It is no statement about the text.
+The value `unavailable` of `source` or `draft` means that the command could not read the text. For `source`, it also means that the request cut the result (`form=excerpt`) of a call with `omission_record=unknown`, so no record says which part the request had. It is no statement about the text.
 
 The words of the file decide the result. Read the draft yourself when it can state the fact in other words.
 

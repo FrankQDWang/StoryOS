@@ -103,10 +103,12 @@ class ClaimTests(unittest.TestCase):
                 self.assertEqual(self.check(record, source), expected)
 
     def test_a_whole_block_of_a_cut_result_does_not_confirm_the_source(self):
-        cut, whole = call("cut", 0, "1", form="excerpt"), call("whole", 0, "1")
+        cut, whole = dict(call("cut", 0, "1", form="excerpt"), omission_record="unknown"), call("whole", 0, "1")
         unknown = ("delivered", "cut", "unavailable", "agrees", "not_checked")
         for name, record, source, expected in (
-            ("only the cut result", run([cut], [draft(1)]), "brass key", unknown),
+            ("only the cut result, with no record of its parts", run([cut], [draft(1)]), "brass key", unknown),
+            ("a record of the parts that has the whole Block", run([dict(cut, omission_record="recorded")], [draft(1)]), "brass key",
+             ("delivered", "cut", "confirmed", "agrees", "correct")),
             ("the part that the cut result keeps", run([call("cut", 0, parts=[(1, 0, 23)], form="excerpt")], [draft(1)]), "brass key",
              ("part_delivered", "cut", "confirmed", "agrees", "correct")),
             ("a complete result too", run([cut, whole], [draft(1)]), "brass key", ("delivered", "whole", "confirmed", "agrees", "correct")),

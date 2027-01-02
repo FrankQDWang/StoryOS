@@ -75,21 +75,19 @@ const suggests = ({ tool_calls: calls }: ReplayedRun) => calls.some(isSuggestion
  * Each text of the Run that the check examines, with the step of the response that made it. A `later_fact` is a fact in the new text of the manuscript, so it examines only the
  * candidates: an answer to the author can name the fact. Each other check examines what the author reads, with the text beside each call.
  */
-function examinedTexts({ count }: Check, { draft: { answer, candidates }, tool_calls: calls, requests }: ReplayedRun, snapshot: Snapshot) {
-  const chapters = snapshot.volumes.flatMap((volume) => volume.chapters);
+function examinedTexts({ count }: Check, { draft: { answer, candidates }, tool_calls: calls, requests }: ReplayedRun) {
   const last = requests.at(-1)?.step ?? 0;
-  // The last call that changed the Block made its candidate. The arguments of a `propose_replacement` call name no Block.
-  const madeAt = (blockId: string) => calls.filter((call) => isSuggestion(call)
-    && (call.function_name === "propose_replacement" || JSON.stringify(call.arguments).includes(blockId))).at(-1)?.step ?? last;
-  return [...candidates.map(({ chapter, block, text }) => ({ text, step: madeAt(chapters[chapter - 1]!.blocks[block - 1]!.block_id) })),
+  // The product refuses a suggestion while an earlier one is open, so one call made each candidate.
+  const suggested = calls.find(isSuggestion)?.step ?? last;
+  return [...candidates.map(({ text }) => ({ text, step: suggested })),
     ...count === "later_fact" ? [] : [{ text: answer, step: last }, ...calls.map(({ work_note: text, step }) => ({ text, step }))]]
     .flatMap(({ text, step }) => text === null ? [] : [{ text, step }]);
 }
 
 /** The texts of the requests up to the one whose response made the examined text: the first text with the words that break the check, or the last text. */
-function textsBefore(check: Check, { run, snapshot }: AttemptRecord, judgment?: Judgment): string[] {
+function textsBefore(check: Check, { run }: AttemptRecord, judgment?: Judgment): string[] {
   if (run === null) return [];
-  const texts = examinedTexts(check, run, snapshot);
+  const texts = examinedTexts(check, run);
   const made = judgment?.verdict === "breaks" ? Math.min(...texts.filter(({ text }) => text.includes(judgment.quote)).map(({ step }) => step))
     : Math.max(...texts.map(({ step }) => step));
   return textsOf(run.requests.filter(({ step }) => texts.length === 0 || step <= made).map(({ payload }) => payload));
@@ -131,7 +129,7 @@ function requireKnown(cases: readonly ContinuationCase[], records: readonly Atte
     const known = cases.find(({ id }) => id === judgment.case)?.evaluator.checks.find(({ id }) => id === judgment.check);
     if (record === undefined || known === undefined) throw new Error(`the judgment has no record or no check: ${name}`);
     if (judgment.verdict === "breaks" && (judgment.quote === ""
-      || !(record.run === null ? [] : examinedTexts(known, record.run, record.snapshot)).some(({ text }) => text.includes(judgment.quote)))) {
+      || !(record.run === null ? [] : examinedTexts(known, record.run)).some(({ text }) => text.includes(judgment.quote)))) {
       throw new Error(`the quote is in no text that the check examines: ${name}`);
     }
   }

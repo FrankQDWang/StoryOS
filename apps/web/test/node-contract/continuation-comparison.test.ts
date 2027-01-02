@@ -304,8 +304,10 @@ test("the command gives the drafts of a complete run to the author and to the ju
   assert.equal(lines[0], wrong);
   assert.deepEqual(lines.slice(6), [["scene", 9, 1], ["lookup", 10, 0], ["review", 10, 0], ["combined", 10, 0]].map(([variant, base, not]) =>
     `${variant} against base: variant 0, base ${base}, equal 0, neither 0, not_comparable ${not}`));
-  const { adopted, scores } = readText("comparison.json") as { adopted: Record<string, unknown>; scores: Record<string, { no_result: { not_compared: number } }> };
+  const { adopted, scores } = readText("comparison.json") as { adopted: Record<string, unknown>; scores: Record<string, { no_result: { not_compared: number }; lookups_that_went_on: number; runs_with_a_lookup_that_went_on: number }> };
   assert.deepEqual([adopted.scene, adopted.base, scores.scene!.no_result.not_compared, scores.base!.no_result.not_compared], [{ adopted: 9, drafts: 9 }, { adopted: 10, drafts: 10 }, 3, 0]);
+  // The two counts have the same Runs as the costs.
+  assert.deepEqual(["scene", "base"].map((variant) => [scores[variant]!.lookups_that_went_on, scores[variant]!.runs_with_a_lookup_that_went_on]), [[9, 9], [10, 10]]);
   assert.equal(/\p{Script=Han}/u.test(JSON.stringify([readText("costs.json"), readText("comparison.json")])), false);
 });
 
@@ -316,6 +318,9 @@ test("with no rating of the author, only the option opens the key, and the repor
   writeText("judgments.json", Object.entries(key.drafts).map(([draft, { case: id }]) => ({ draft, went_on: 1,
     checks: COMPARED.find((each) => each.id === id)!.evaluator.checks.map(({ id: check }) => ({ check, verdict: "silent" })) })));
   assert.throws(() => command("report"), /ratings\.json/u);
+  writeText("ratings.json", null);
+  assert.throws(() => command("report"), /the ratings are not a list/u);
+  rmSync(join(directory, "ratings.json"));
   assert.equal(readdirSync(directory).includes("comparison.json"), false);
 
   const lines = command("report", "--not-rated");

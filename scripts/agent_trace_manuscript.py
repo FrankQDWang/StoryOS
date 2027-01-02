@@ -208,13 +208,13 @@ SOURCES = ("not_delivered", "not_found", "unavailable", "confirmed")
 def deliveries(record, claim, written, read):
     """Each time that the Run got the Block of the claim: what it says of the source, the state, and the ToolCall. A
     delivery counts only when its request is not after the response `written`. `read` gives the text of the Block."""
-    def delivery(sent, kind, name=None, part=None):
+    def delivery(sent, kind, name=None, part=None, recorded=True):
         if not sent or sent["request"] != "sent":
             return "not_delivered", "returned_not_delivered", name
         if written is not None and sent["position"] > written:
             return "not_delivered", "delivered_after_draft", name
-        # A part has the characters that a cut result keeps. A whole Block in a cut result is from before the record of parts.
-        text = read() if part or sent.get("form") != "excerpt" else None
+        # A call from before the record of parts names a whole Block also when the request cut its result.
+        text = read() if part or recorded or sent.get("form") != "excerpt" else None
         if text is None:
             return "unavailable", kind, name
         if part:
@@ -230,7 +230,8 @@ def deliveries(record, claim, written, read):
     for call in record["calls"]:
         for item in filter(same, call["returned"]):
             if claim["block"] in numbers(item["blocks"]):
-                found.append(delivery(call["delivery"], "delivered", call["tool_call_id"]))
+                found.append(delivery(call["delivery"], "delivered", call["tool_call_id"],
+                                      recorded=call["omission_record"] != "unknown"))
             found += [delivery(call["delivery"], "part_delivered", call["tool_call_id"], part)
                       for part in item["parts"] if part["block"] == claim["block"]]
     return found
