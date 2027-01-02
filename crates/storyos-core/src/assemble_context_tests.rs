@@ -383,6 +383,27 @@ fn each_skill_source_class_roundtrips_with_its_persisted_name() {
     assert_eq!(decode_assembly_record(&payload), Some(record));
 }
 
+/// A later Run compares the shown Chapters by their Revision, so the record of them repeats no text of an
+/// open suggestion (ADR 0173).
+#[test]
+fn the_shown_chapters_of_a_request_have_no_text_of_an_open_suggestion() {
+    let mut record = assemble_current_passage_context(&complete_input());
+    record.operation_requirement.open_candidates = Some(vec![crate::OpenCandidate {
+        chapter_id: "ch-1".to_owned(),
+        manuscript_block_id: "block-1".to_owned(),
+        base_authoritative_revision_id: "rev-1".to_owned(),
+        proposal_id: "proposal-1".to_owned(),
+        operation_id: "operation-1".to_owned(),
+        revision_id: "proposal-rev-1".to_owned(),
+        candidate_text: "The bell rang.".to_owned(),
+    }]);
+
+    assert_eq!(
+        encode_assembly_record(&record)["operation_requirement"]["shown_chapters"],
+        serde_json::json!([{"chapter_id": "ch-1", "revision_id": "rev-1"}])
+    );
+}
+
 /// The Stage 7 source classes (ADR 0094, ADR 0095) and their persisted names.
 const STAGE_7_SOURCE_CLASSES: [(ContextSourceClass, &str); 10] = [
     (ContextSourceClass::ChapterList, "chapter_list"),

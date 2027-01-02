@@ -131,7 +131,8 @@ const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_
                  'chapter_id', location.value -> 'chapter_id',
                  'base_revision_id', location.value -> 'base_authoritative_revision_id',
                  'block_id', location.value -> 'manuscript_block_id') ORDER BY location.place)::text
-          FROM jsonb_array_elements(attempt.payload #> '{proposed_edit,locations}')
+          FROM jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
+                                    || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
                WITH ORDINALITY AS location(value, place)) AS locations,
        ARRAY(SELECT item.place - 1
                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(attempt.payload -> 'items') = 'array'
