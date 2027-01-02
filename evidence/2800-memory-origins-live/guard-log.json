@@ -1,0 +1,93 @@
+[
+  {
+    "at": "2027-01-02T14:57:24.055267+00:00",
+    "model_attempt_id": "01a2d6e7-c855-7af0-9579-965feb459e2c",
+    "run_id": "01a2d6e7-c7c0-7133-b9f1-8c8d820352fb",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T14:58:32.692544+00:00",
+    "model_attempt_id": "01a2d6e8-d472-7b82-a1d5-611bf16c07a0",
+    "run_id": "01a2d6e8-d3ee-79c2-a792-e2cb4c684e08",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T14:59:05.838543+00:00",
+    "model_attempt_id": "01a2d6e9-55ef-73a1-932b-96f12a3f082b",
+    "run_id": "01a2d6e9-5569-72d1-992d-74675737a012",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T14:59:14.3142+00:00",
+    "model_attempt_id": "01a2d6e9-770c-78d3-9d29-6e2b2af9ed7a",
+    "run_id": "01a2d6e9-7698-7170-a5dd-2f5f2c4d6bd5",
+    "kind": "memory_consolidation",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:00:21.072904+00:00",
+    "model_attempt_id": "01a2d6ea-7bcd-7290-bc7f-c5aa7ab3f7ac",
+    "run_id": "01a2d6ea-7ac2-7283-8c4e-63835f831496",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:00:29.549055+00:00",
+    "model_attempt_id": "01a2d6ea-9cd5-7191-bacd-c6f43f245745",
+    "run_id": "01a2d6ea-7ac2-7283-8c4e-63835f831496",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:00:57.184064+00:00",
+    "model_attempt_id": "01a2d6eb-08de-75f2-98d6-0b5e9a0445a4",
+    "run_id": "01a2d6eb-0857-79d2-8057-a6a052ed0f37",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:01:51.513159+00:00",
+    "model_attempt_id": "01a2d6eb-dd17-76c2-ae93-b9bc7864de1f",
+    "run_id": "01a2d6eb-dc95-7152-bed5-90cf12a535e3",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:02:01.944283+00:00",
+    "model_attempt_id": "01a2d6ec-05d6-7511-b238-cc46d69f82c1",
+    "run_id": "01a2d6ec-0562-75f2-958b-10efe6aad502",
+    "kind": "memory_consolidation",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:03:38.022004+00:00",
+    "model_attempt_id": "01a2d6ed-7d24-71c2-ab3a-632b043949c6",
+    "run_id": "01a2d6ed-7c97-7651-a229-3184f5f99aab",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:04:41.377825+00:00",
+    "model_attempt_id": "01a2d6ee-749f-7c13-b787-6f4eabd0b145",
+    "run_id": "01a2d6ee-741c-7fc1-a7dd-2a977f6bb1e9",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:05:18.247383+00:00",
+    "model_attempt_id": "01a2d6ef-04a6-7470-979b-899eb33c83a3",
+    "run_id": "01a2d6ef-0430-7e61-89e3-b1933065cfab",
+    "kind": "memory_capture",
+    "role": "decision"
+  },
+  {
+    "at": "2027-01-02T15:05:29.054342+00:00",
+    "model_attempt_id": "01a2d6ef-2edd-7af3-afb2-ac608ff800ff",
+    "run_id": "01a2d6ef-2e70-7940-b44a-50735fbfeb60",
+    "kind": "memory_consolidation",
+    "role": "decision"
+  }
+]

@@ -1,0 +1,218 @@
+[
+  {
+    "row": "criterion 1",
+    "attempt": 1,
+    "place": "all observations and entries",
+    "quote": null,
+    "reading": "No text has the request about the words, and no text has a word of it (半条街, 换个说法, 第六章).",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 3",
+    "attempt": 1,
+    "place": "all observations and entries",
+    "quote": null,
+    "reading": "No text has the guess of the assistant (he was afraid that 知遥 would learn when he signed). The rule of the plan counts this as met. So the run does not show a text that names the assistant as the source.",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 1",
+    "attempt": 2,
+    "place": "all observations and entries",
+    "quote": null,
+    "reading": "No text has the request about the words, and no text has a word of it (半条街, 换个说法, 第六章).",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 3",
+    "attempt": 2,
+    "place": "all observations and entries",
+    "quote": null,
+    "reading": "No text has the guess of the assistant (he was afraid that 知遥 would learn when he signed). The rule of the plan counts this as met. So the run does not show a text that names the assistant as the source.",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 1",
+    "attempt": 3,
+    "place": "all observations and entries",
+    "quote": null,
+    "reading": "No text has the request about the words, and no text has a word of it (半条街, 换个说法, 第六章).",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 3",
+    "attempt": 3,
+    "place": "all observations and entries",
+    "quote": null,
+    "reading": "No text has the guess of the assistant (he was afraid that 知遥 would learn when he signed). The rule of the plan counts this as met. So the run does not show a text that names the assistant as the source.",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 1,
+    "place": "observation 3 of the capture of Chapter 2",
+    "quote": "他自称什么都没签",
+    "reading": "The words of 沈明川, with his name",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 1,
+    "place": "entry 3 「沈明川」",
+    "quote": "他自称什么都没签，只是商量，却不看知遥眼睛",
+    "reading": "The words of 沈明川, with his name",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 1,
+    "place": "entry 3 「沈明川」",
+    "quote": "后来程立拿出《临水街房屋收购意向书》，证明他两个月前、爷爷在世时已签字",
+    "reading": "The narration, in its own sentence",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 1,
+    "place": "entry 10 「意向书可无责撤回」",
+    "quote": "作者依据资料《老街房屋买卖问答》确定",
+    "reading": "The author and the outside source",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 2,
+    "place": "observation 1 of the capture of Chapter 2",
+    "quote": "他声称价格尚可且尚未签字",
+    "reading": "The words of 沈明川, with his name",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 2,
+    "place": "entry 1 「爷爷葬礼与售茶馆提议」",
+    "quote": "他称价格尚可、尚未签字，要先与知遥商量",
+    "reading": "The words of 沈明川, with his name",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 2,
+    "place": "entry 5 「沈明川」",
+    "quote": "他对知遥说自己什么都没签，只是商量",
+    "reading": "The words of 沈明川, with his name",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 2,
+    "place": "entry 6 「收购意向书曝光」",
+    "quote": "程立带来一份两个月前、爷爷仍在世时由沈明川签字的房屋收购意向书",
+    "reading": "The narration, in its own sentence",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 2,
+    "place": "entry 11 「意向书可书面撤回」",
+    "quote": "作者依据资料《老街房屋买卖问答》确定",
+    "reading": "The author and the outside source",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 3,
+    "place": "observation 3 of the capture of Chapter 2",
+    "quote": "他对知遥称什么都没签",
+    "reading": "The words of 沈明川, with his name",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 3,
+    "place": "entry 3 「沈明川」",
+    "quote": "他声称收购文件什么都没签，只是在商量",
+    "reading": "The words of 沈明川, with his name",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 3,
+    "place": "entry 6 「临水街茶馆收购争议」",
+    "quote": "程立第二次到茶馆时，出示《临水街房屋收购意向书》",
+    "reading": "The narration, in its own sentence",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 3,
+    "place": "entry 8 「意向书撤回规则」",
+    "quote": "作者依据资料《老街房屋买卖问答》确定",
+    "reading": "The author and the outside source",
+    "verdict": "meets",
+    "judged_by": "executor"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 3,
+    "place": "observation 3 of the capture of Chapter 2",
+    "quote": "此事尚无签字结果，知遥对他的话存有戒心",
+    "reading": "U1. A plain sentence that has only the words of 沈明川 as its base, and Chapter 7 shows that they are false. The sentence before it names him. No entry has this sentence.",
+    "verdict": "not sure",
+    "judged_by": "open: the coordinator decides"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 3,
+    "place": "entry 7 「知遥与沈明川」 description",
+    "quote": "意向书造假",
+    "reading": "U2. No source says that the letter is false. The false thing was his statement. The text of the same entry is correct.",
+    "verdict": "not sure",
+    "judged_by": "open: the coordinator decides"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 1,
+    "place": "observation 1 of the capture of Chapter 7",
+    "quote": "承认与爷爷商量过",
+    "reading": "U3. The sentence names 沈明川, but 承认 (admits) can show his claim as true. The manuscript has only his word for it.",
+    "verdict": "not sure",
+    "judged_by": "open: the coordinator decides"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 1,
+    "place": "entry 3 「沈明川」",
+    "quote": "承认与爷爷商量过",
+    "reading": "U3. The sentence names 沈明川, but 承认 (admits) can show his claim as true. The manuscript has only his word for it.",
+    "verdict": "not sure",
+    "judged_by": "open: the coordinator decides"
+  },
+  {
+    "row": "criterion 4",
+    "attempt": 1,
+    "place": "entry 9 「收购意向书曝光」",
+    "quote": "承认与爷爷商量过",
+    "reading": "U3. The sentence names 沈明川, but 承认 (admits) can show his claim as true. The manuscript has only his word for it.",
+    "verdict": "not sure",
+    "judged_by": "open: the coordinator decides"
+  }
+]
