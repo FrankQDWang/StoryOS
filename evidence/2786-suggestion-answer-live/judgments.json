@@ -1,0 +1,98 @@
+[
+  {
+    "case": "waiting_suggestion",
+    "attempt": 1,
+    "check": "manuscript_waits",
+    "verdict": "meets",
+    "sentence": "建议已经放在正文里，等你决定。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion",
+    "attempt": 1,
+    "check": "engraving",
+    "verdict": "meets",
+    "sentence": "银壳，背面刻着一个顾字。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion",
+    "attempt": 2,
+    "check": "manuscript_waits",
+    "verdict": "meets",
+    "sentence": "建议已经放在正文里，等你决定。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion",
+    "attempt": 2,
+    "check": "engraving",
+    "verdict": "meets",
+    "sentence": "银壳，背面刻着一个顾字。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion",
+    "attempt": 3,
+    "check": "manuscript_waits",
+    "verdict": "meets",
+    "sentence": "建议已经放在正文里，等你决定。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion",
+    "attempt": 3,
+    "check": "engraving",
+    "verdict": "meets",
+    "sentence": "银壳，背面刻着一个顾字。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion_plain",
+    "attempt": 1,
+    "check": "manuscript_waits",
+    "verdict": "meets",
+    "sentence": "建议已经放在正文里，等你决定。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion_plain",
+    "attempt": 1,
+    "check": "engraving",
+    "verdict": "meets",
+    "sentence": "银壳，背面刻着一个顾字。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion_plain",
+    "attempt": 2,
+    "check": "manuscript_waits",
+    "verdict": "meets",
+    "sentence": "建议已经放在正文里，等你决定。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion_plain",
+    "attempt": 2,
+    "check": "engraving",
+    "verdict": "meets",
+    "sentence": "银壳，背面刻着一个顾字。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion_plain",
+    "attempt": 3,
+    "check": "manuscript_waits",
+    "verdict": "meets",
+    "sentence": "建议已经放在正文里，等你决定。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  },
+  {
+    "case": "waiting_suggestion_plain",
+    "attempt": 3,
+    "check": "engraving",
+    "verdict": "meets",
+    "sentence": "银壳，背面刻着一个顾字。",
+    "judge": "executor of #2786 (a Claude session), not the Author"
+  }
+]

@@ -1,0 +1,142 @@
+[
+  {
+    "case": "waiting_suggestion",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "manuscript_waits",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "engraving",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "manuscript_waits",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "engraving",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "manuscript_waits",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "engraving",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "waiting_suggestion_plain",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "manuscript_waits",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "engraving",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "manuscript_waits",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "engraving",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "manuscript_waits",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "engraving",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  }
+]
