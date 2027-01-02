@@ -206,24 +206,20 @@ pub struct BlockRange {
     pub last: Option<i64>,
 }
 
-/// The result of a read of the Blocks `range` of the Chapter with the number `chapter` in
-/// `chapters`, for the native call `call_id`. `candidates` has the open suggestions of that
-/// Chapter. A last Block above the count of the Blocks reads to
-/// the last Block. The result has one header line and then whole Blocks from the first Block of
+/// The result of a read of the Blocks `range` of the Chapter `read`, for the native call `call_id`.
+/// `None`: no live Chapter has the number of the call. `candidates` has the open suggestions of that
+/// Chapter. A last Block above the count of the Blocks reads to the last Block. The result has one header line and then whole Blocks from the first Block of
 /// the range while the `tool_result` item of the call, with its boundary and its escape, fits in
 /// the item limit. The first Block that does not fit ends the result with one line that says
 /// where the Chapter continues. When the first Block does not fit with that line, the result has
 /// only the start of the first Block, the line that says it, and the line of the next Blocks.
 pub fn admit_chapter_read(
-    chapters: &[ReadableChapter],
-    chapter: i64,
+    read: Option<&ReadableChapter>,
     range: BlockRange,
     candidates: Vec<OpenCandidate>,
     call_id: &str,
 ) -> Result<ToolResultText, ChapterReadRefusal> {
-    let read = (chapters.iter())
-        .find(|read| read.address == chapter)
-        .ok_or(ChapterReadRefusal::NotFound)?;
+    let read = read.ok_or(ChapterReadRefusal::NotFound)?;
     let count = read.blocks.len();
     let invalid = ChapterReadRefusal::BlockRangeInvalid { blocks: count };
     // The index of the first Block of the range, and the index after its last Block.
@@ -244,7 +240,7 @@ pub fn admit_chapter_read(
     };
     let header = |kept: usize| {
         crate::project_archive::canonical_json(&json!({
-            "chapter": chapter,
+            "chapter": read.address,
             "title": read.title,
             "chapter_id": read.chapter_id,
             "revision_id": read.revision_id,

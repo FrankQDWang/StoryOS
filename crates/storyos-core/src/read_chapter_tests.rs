@@ -161,8 +161,8 @@ fn a_read_gives_the_header_and_each_block_in_order() {
     let whole = range(None, None);
     assert_eq!(
         [
-            admit_chapter_read(&chapters, 1, whole, Vec::new(), "call-1"),
-            admit_chapter_read(&chapters, 2, whole, Vec::new(), "call-1"),
+            admit_chapter_read(Some(&chapters[0]), whole, Vec::new(), "call-1"),
+            admit_chapter_read(Some(&chapters[1]), whole, Vec::new(), "call-1"),
         ],
         [
             Ok(read_result(
@@ -195,8 +195,7 @@ fn a_block_with_an_open_suggestion_has_its_text_after_the_text_of_the_block() {
     };
     let candidates = vec![suggestion("b1", "Fog fell."), suggestion("b2", "")];
     let result = admit_chapter_read(
-        &[chapter(1, "Harbor", &["Rain fell.", "Wind.", "End."])],
-        1,
+        Some(&chapter(1, "Harbor", &["Rain fell.", "Wind.", "End."])),
         range(None, None),
         candidates.clone(),
         "call-1",
@@ -233,8 +232,8 @@ fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
     let long = "word ".repeat(5_000);
     let kept = |texts: &[&str], first, last| {
         let candidates = ["b1", "b2", "b3"].map(suggestion).to_vec();
-        let chapters = [chapter(1, "Harbor", texts)];
-        let read = admit_chapter_read(&chapters, 1, range(first, last), candidates, "call-1");
+        let chapter = chapter(1, "Harbor", texts);
+        let read = admit_chapter_read(Some(&chapter), range(first, last), candidates, "call-1");
         let shown = read.unwrap().shown_chapters.remove(0);
         let blocks = |candidates: Vec<crate::OpenCandidate>| -> Vec<String> {
             (candidates.into_iter())
@@ -269,9 +268,9 @@ fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
 /// `last_block` above the count reads to the last Block.
 #[test]
 fn a_range_gives_its_blocks_and_the_header_names_them() {
-    let chapters = [chapter(1, "Harbor", &["One.", "Two.", "Three.", "Four."])];
+    let chapter = chapter(1, "Harbor", &["One.", "Two.", "Three.", "Four."]);
     let read = |first, last| {
-        admit_chapter_read(&chapters, 1, range(first, last), Vec::new(), "call-1")
+        admit_chapter_read(Some(&chapter), range(first, last), Vec::new(), "call-1")
             .map(|result| result.text)
             .unwrap()
     };
@@ -307,31 +306,13 @@ fn a_range_gives_its_blocks_and_the_header_names_them() {
 }
 
 /// The first refusal is `chapter_not_found`, for a number that no live Chapter has.
-/// The store gives only the live Chapters, so after the author removes the last Chapter, its
-/// number is above the count, as in the third case.
+/// The Chapter decides before the range.
 #[test]
 fn a_number_of_no_live_chapter_is_refused() {
-    let chapters = [chapter(1, "Harbor", &["Rain."])];
     let refused = ChapterReadRefusal::NotFound;
-    let read = |chapters: &[ReadableChapter], number| {
-        admit_chapter_read(chapters, number, range(None, None), Vec::new(), "call-1")
-    };
     assert_eq!(
-        [
-            read(&chapters, 0),
-            read(&chapters, -3),
-            read(&chapters, 2),
-            read(&[], 1),
-            // The Chapter decides before the range.
-            admit_chapter_read(&chapters, 2, range(Some(0), None), Vec::new(), "call-1"),
-        ],
-        [
-            Err(refused),
-            Err(refused),
-            Err(refused),
-            Err(refused),
-            Err(refused)
-        ]
+        admit_chapter_read(None, range(Some(0), None), Vec::new(), "call-1"),
+        Err(refused)
     );
     assert_eq!(
         (refused.label(), refused.result()),
@@ -346,25 +327,6 @@ fn a_number_of_no_live_chapter_is_refused() {
     );
 }
 
-/// A call names a Chapter with no number in the book by its address below 0.
-#[test]
-fn a_chapter_with_no_number_has_its_own_address() {
-    let chapters = [
-        chapter(-1, "楔子", &["雪。"]),
-        chapter(1, "第1章", &["雨。"]),
-    ];
-    let read =
-        |address| admit_chapter_read(&chapters, address, range(None, None), vec![], "call-1");
-
-    for (address, text) in [(-1, "雪。"), (1, "雨。")] {
-        let result = read(address).unwrap().text;
-        assert!(result.contains(&format!("\"chapter\":{address}")) && result.contains(text));
-    }
-    for address in [0, 2, -2] {
-        assert_eq!(read(address), Err(ChapterReadRefusal::NotFound));
-    }
-}
-
 /// The second refusal is `block_range_invalid`: `first_block`
 /// is below 1 or above the count of the Blocks, or `last_block` is below `first_block`. The
 /// result gives the count of the Blocks.
@@ -374,8 +336,9 @@ fn a_range_outside_the_chapter_is_refused_with_the_count_of_its_blocks() {
         chapter(1, "Harbor", &["One.", "Two.", "Three."]),
         chapter(2, "Empty", &[]),
     ];
-    let read = |number, first, last| {
-        admit_chapter_read(&chapters, number, range(first, last), Vec::new(), "call-1")
+    let read = |number: usize, first, last| {
+        let chapter = Some(&chapters[number - 1]);
+        admit_chapter_read(chapter, range(first, last), Vec::new(), "call-1")
     };
     let three = ChapterReadRefusal::BlockRangeInvalid { blocks: 3 };
     assert_eq!(
@@ -427,8 +390,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
     let read = |blocks: &[&str], first| {
         admit_chapter_read(
-            &[chapter(1, "Long", blocks)],
-            1,
+            Some(&chapter(1, "Long", blocks)),
             range(first, None),
             Vec::new(),
             "call-1",
@@ -536,8 +498,8 @@ fn the_result_of_read_chapter_has_the_manuscript_read_class() {
 fn a_read_records_the_blocks_that_it_leaves_out_and_the_part_that_it_cuts() {
     let long = "word ".repeat(5_000);
     let unshown = |texts: &[&str], last| {
-        let chapters = [chapter(1, "Harbor", texts)];
-        admit_chapter_read(&chapters, 1, range(None, last), Vec::new(), "call-1")
+        let chapter = chapter(1, "Harbor", texts);
+        admit_chapter_read(Some(&chapter), range(None, last), Vec::new(), "call-1")
             .unwrap()
             .unshown_blocks
     };
