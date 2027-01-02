@@ -279,8 +279,18 @@ pub(crate) fn changed(position: u64, label: &str, named: &str) -> Value {
         label,
         format!(
             "The Host refused this call because {reason}, so no Proposal opened. Read these blocks \
-             again with read_chapter: {named}. Then make this call again, with your change on their \
-             current text."
+             again with read_chapter: {named}. Then make this call again with all its changes, \
+             and write the changes of these blocks on their current text."
         )
     ])
+}
+
+/// The author replaces the range of `block` with `text`.
+pub(crate) fn replace(block: &str, (from, to): (u32, u32), text: &str) -> AuthorEditPrimitive {
+    AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: block.to_owned(),
+        from,
+        to,
+        text: text.to_owned(),
+    }
 }

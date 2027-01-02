@@ -45,9 +45,9 @@
 //! `SCRIPT:remove_block <block identity> [<block identity>...]` does the same with the empty
 //! candidate text, the removal of each named Block (ADR 0116).
 //!
-//! `SCRIPT:reread_changed` before one of these three scripts puts no `finish` call beside the call. When
-//! the Host refuses that call and its result names Blocks to read again, the next request gets one
-//! `read_chapter` call for each of them, and the request after the reads gets the call again.
+//! `SCRIPT:reread_changed` before one of these three scripts puts no `finish` call beside the call, and it
+//! makes the call again after each refusal, until the refusal of the limit. When the result of the refusal
+//! names Blocks to read again, the next request first gets one `read_chapter` call for each of them.
 //!
 //! `SCRIPT:finish_later` in a message with no other script, or before the growth script, puts no
 //! `finish` call beside the call of the case with no script. The next request then gets only
@@ -136,19 +136,22 @@ pub(crate) fn calls(
             .collect();
         let proposed = call(name, format!("_{results}_0"), arguments(&changes, summary));
         if message.contains(REREAD_CHANGED) {
-            let last = request.tool_outputs.last();
-            let calls = match (results, last.filter(|output| output.name == name)) {
-                (0, _) | (1, None) => vec![proposed],
-                (1, Some(refused)) => (named_blocks(&refused.output).iter().enumerate())
-                    .map(|(index, token)| {
-                        call(
-                            ToolOperation::ReadChapter.function_name(),
-                            format!("_again_{index}"),
-                            crate::read_chapter_plan::arguments(token),
-                        )
-                    })
-                    .collect(),
-                _ => Vec::new(),
+            let last = (request.tool_outputs.last()).filter(|output| output.name == name);
+            let opened = last.is_some_and(|last| !last.output.contains("no Proposal opened"));
+            let reads: Vec<_> = (last.iter().flat_map(|last| named_blocks(&last.output)))
+                .enumerate()
+                .map(|(index, token)| {
+                    call(
+                        ToolOperation::ReadChapter.function_name(),
+                        format!("_again_{results}_{index}"),
+                        crate::read_chapter_plan::arguments(&token),
+                    )
+                })
+                .collect();
+            let calls = match opened {
+                true => Vec::new(),
+                false if reads.is_empty() => vec![proposed],
+                false => reads,
             };
             let finish = calls.is_empty();
             return exposed.then_some((calls, finish));

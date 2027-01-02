@@ -274,8 +274,8 @@ pub fn changed_paragraphs_result(refusal: ProposeEditRefusal, changed: &[(i64, u
         .map(|(chapter, block)| format!("Chapter {chapter}, block {block}"))
         .collect();
     format!(
-        "{reason} Read these blocks again with read_chapter: {}. Then make this call again, with \
-         your change on their current text.",
+        "{reason} Read these blocks again with read_chapter: {}. Then make this call again \
+         with all its changes, and write the changes of these blocks on their current text.",
         named.join("; ")
     )
 }

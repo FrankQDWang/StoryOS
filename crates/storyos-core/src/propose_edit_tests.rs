@@ -210,12 +210,13 @@ fn a_call_for_changed_paragraphs_tells_the_model_which_blocks_to_read_again() {
         [
             format!(
                 "{reason} Read these blocks again with read_chapter: Chapter 2, block 1; Chapter 2, \
-                 block 5; Chapter -1, block 3. Then make this call again, with your change on their \
-                 current text."
+                 block 5; Chapter -1, block 3. Then make this call again with all its changes, and \
+                 write the changes of these blocks on their current text."
             ),
             "The Host refused this call because the open suggestion changed after this request read \
              it, so no Proposal opened. Read these blocks again with read_chapter: Chapter 2, block \
-             1. Then make this call again, with your change on their current text."
+             1. Then make this call again with all its changes, and write the changes of these blocks on \
+             their current text."
                 .to_owned(),
             reason.to_owned(),
         ]

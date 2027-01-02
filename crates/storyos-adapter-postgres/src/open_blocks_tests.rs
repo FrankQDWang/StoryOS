@@ -13,7 +13,7 @@ use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, se
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::{replace_text, select};
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::open_blocks::{Fixture, changed, opened_operations, refused};
+use crate::shared_tests::open_blocks::{Fixture, changed, opened_operations, refused, replace};
 use crate::statement_cache::Client;
 
 const HELD: &str = "a block changed or another Proposal holds it";
@@ -203,13 +203,8 @@ async fn a_read_of_only_the_named_block_lets_the_next_call_of_the_run_open() {
     let run_id = fixture.run(&store, "36e", &change_again(2, &fog[0])).await;
     let (a, fog_id) = (&fixture.chapter_a, &fixture.fog);
     (fixture.open(&store, &admin, 0x36d6, (a, fog_id))).await;
-    let replace = AuthorEditPrimitive::ReplaceBlockSelection {
-        manuscript_block_id: fog[0].clone(),
-        from: 0,
-        to: 3,
-        text: "Mist".to_owned(),
-    };
-    let edit = (fixture.edit(&store, &admin, (3, 0x36d7), fog_id, vec![replace])).await;
+    let edited = replace(&fog[0], (0, 3), "Mist");
+    let edit = (fixture.edit(&store, &admin, (3, 0x36d7), fog_id, vec![edited])).await;
     (fixture.complete_during(&store, &admin, &run_id, 2, edit)).await;
 
     assert_eq!(
@@ -218,6 +213,157 @@ async fn a_read_of_only_the_named_block_lets_the_next_call_of_the_run_open() {
             vec!["2".to_owned(), "2 1 1".to_owned()],
             vec![changed(1, "changed_head", "Chapter 2, block 1"), opened(3)]
         )
+    );
+}
+
+/// The Author, 2027-01-02: one changed paragraph refuses the whole call one time. The Run reads only that
+/// paragraph, and its next call opens one Proposal with all changes. It is the same when the message makes
+/// the changes one group.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_changed_block_refuses_the_whole_call_and_the_next_call_opens_all_changes() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    for (lead, suffix, prefix, group) in [
+        ("3a6", 0x3a70, "3b5", ""),
+        ("3b6", 0x3c50, "3ea", "Change them as a bundle.\n"),
+    ] {
+        let fixture = Fixture::new(&store, &admin, lead, suffix).await;
+        let (chapter_a, scope) = (&fixture.chapter_a, &fixture.scope);
+        let a = fixture.blocks(&admin, chapter_a).await;
+        let message = format!(
+            "{group}SCRIPT:reread_changed\nSCRIPT:propose_block {} {}",
+            a[0], a[1]
+        );
+        let run_id = fixture.run(&store, prefix, &message).await;
+        let edited = replace(&a[0], (0, 4), "Hail");
+        let edit = (fixture.edit(&store, &admin, (3, suffix + 6), chapter_a, vec![edited])).await;
+        (fixture.complete_during(&store, &admin, &run_id, 1, edit)).await;
+        let proposals: i64 = admin
+            .query_one(
+                "SELECT count(*) FROM storyos.proposals WHERE project_id = $1::text::uuid",
+                &[&scope.project_id.as_ref()],
+            )
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+        let head = read_head(&admin, chapter_a).await.revision_id;
+        let all: Vec<Value> = (a.iter())
+            .map(|block| json!([chapter_a, head, block]))
+            .collect();
+        observed.push((
+            reads_and_calls(&admin, &run_id).await,
+            proposals,
+            opened_operations(&admin, &run_id).await == all,
+        ));
+    }
+    let refusal = changed(0, "changed_head", "Chapter 1, block 1");
+    let row = (
+        (vec!["1 1 1".to_owned()], vec![refusal, opened(2)]),
+        1,
+        true,
+    );
+    assert_eq!(observed, [row.clone(), row]);
+}
+
+/// A changed paragraph, one that a suggestion of another Run holds, and a free one: the refusal names only the
+/// changed one, because a read does not free the other. The next request gives the suggestion of the other Run,
+/// so the next call gives it a new version and opens the two other changes.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_refusal_of_a_whole_call_names_the_changed_block_and_not_the_held_one() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let sentences = ["Rain.", "Wind.", "Snow."];
+    let fixture = Fixture::with(&store, &admin, "451", 0x4540, &sentences).await;
+    let chapter_a = &fixture.chapter_a;
+    let a = fixture.blocks(&admin, chapter_a).await;
+    let other = (fixture.run(&store, "455", &format!("SCRIPT:propose_block {}", a[1]))).await;
+    let message = format!(
+        "SCRIPT:reread_changed\nSCRIPT:propose_block {}",
+        a.join(" ")
+    );
+    let run_id = fixture.run(&store, "456", &message).await;
+    let edited = replace(&a[0], (0, 4), "Hail");
+    let edit = (fixture.edit(&store, &admin, (3, 0x4546), chapter_a, vec![edited])).await;
+    // The suggestions of the first request are the ones of the admission.
+    complete(&store, &admin, &fixture.scope, &other).await;
+    (fixture.complete_during(&store, &admin, &run_id, 1, edit)).await;
+
+    let held: String = admin
+        .query_one(
+            "SELECT operation.candidate_text FROM storyos.proposals AS proposal
+               JOIN storyos.proposal_operations AS operation
+                 USING (owner_user_id, project_id, proposal_id)
+              WHERE proposal.source_run_id = $1::text::uuid",
+            &[&other],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let head = read_head(&admin, chapter_a).await.revision_id;
+    assert_eq!(
+        (
+            propose_edit_calls(&admin, &run_id).await,
+            opened_operations(&admin, &run_id).await,
+            held,
+        ),
+        (
+            vec![changed(0, "changed_head", "Chapter 1, block 1"), opened(2)],
+            vec![
+                json!([chapter_a, head, a[0]]),
+                json!([chapter_a, head, a[2]])
+            ],
+            format!(
+                "{} Keep the voice consistent.",
+                storyos_core::PROSE_CHANGE_TEXT
+            ),
+        )
+    );
+}
+
+/// The refusal of a whole call counts for the limit of the Run. The author joins two paragraphs, so each later
+/// call names one that is not in the Chapter, and the Host refuses it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_refusal_of_a_whole_call_counts_for_the_limit_of_the_run() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let sentences = ["Rain.", "Wind.", "Snow."];
+    let fixture = Fixture::with(&store, &admin, "457", 0x4650, &sentences).await;
+    let chapter_a = &fixture.chapter_a;
+    let a = fixture.blocks(&admin, chapter_a).await;
+    let message = format!(
+        "SCRIPT:reread_changed\nSCRIPT:propose_block {}",
+        a.join(" ")
+    );
+    let run_id = fixture.run(&store, "466", &message).await;
+    let join = AuthorEditPrimitive::JoinBlocks {
+        left_manuscript_block_id: a[0].clone(),
+        right_manuscript_block_id: a[1].clone(),
+    };
+    let edit = (fixture.edit(
+        &store,
+        &admin,
+        (3, 0x4656),
+        chapter_a,
+        vec![replace(&a[0], (0, 0), "Now "), join],
+    ))
+    .await;
+    (fixture.complete_during(&store, &admin, &run_id, 1, edit)).await;
+
+    let calls = propose_edit_calls(&admin, &run_id).await;
+    let labels: Vec<&Value> = calls.iter().map(|call| &call[2]).collect();
+    assert_eq!(calls[0], changed(0, "changed_head", "Chapter 1, block 1"));
+    assert_eq!(
+        labels,
+        [
+            "changed_head",
+            "unread_block",
+            "unread_block",
+            "refusal_limit"
+        ]
     );
 }
 
