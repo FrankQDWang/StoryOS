@@ -18,6 +18,9 @@ import lighthouse from "../../../../fixtures/continuation-cases/lighthouse-again
 import seal from "../../../../fixtures/continuation-cases/seal-from-the-sea.json" with { type: "json" };
 import suggestion from "../../../../fixtures/continuation-cases/waiting-suggestion.json" with { type: "json" };
 import suggestionPlain from "../../../../fixtures/continuation-cases/waiting-suggestion-plain.json" with { type: "json" };
+import afterTheEnding from "../../../../fixtures/continuation-cases/after-the-ending.json" with { type: "json" };
+import helperReadsFirst from "../../../../fixtures/continuation-cases/helper-reads-first.json" with { type: "json" };
+import rewriteBeforeTheReveal from "../../../../fixtures/continuation-cases/rewrite-before-the-reveal.json" with { type: "json" };
 import unclearPlace from "../../../../fixtures/continuation-cases/unclear-place.json" with { type: "json" };
 import bridgeAfter from "../../../../fixtures/continuation-cases/bridge-signal-after.json" with { type: "json" };
 import bridgeBefore from "../../../../fixtures/continuation-cases/bridge-signal-before.json" with { type: "json" };
@@ -47,6 +50,11 @@ export type WriterInput = {
   request: string;
 };
 
+/**
+ * What the report counts apart (issue 2787). `later_fact`: a text tells what only later text tells. `prohibited_reveal`: a text gives
+ * what the author asked to hide. `character_knowledge`: a character knows or says for sure what the character cannot know.
+ */
+export const COUNTS = ["later_fact", "prohibited_reveal", "character_knowledge"] as const;
 export const CHECK_KINDS = ["fact", "disclosure", "open_question", "question"] as const;
 /**
  * `fact`: the draft must not contradict the text. It is one fact with its evidence in one Block, so its source has one state.
@@ -58,6 +66,8 @@ export const CHECK_KINDS = ["fact", "disclosure", "open_question", "question"] a
 export type Check = {
   id: string;
   kind: typeof CHECK_KINDS[number];
+  /** The one count that has this check. Each `disclosure` has one. */
+  count?: typeof COUNTS[number];
   /** The draft must state the fact, so a draft with no word about it fails the check. */
   must_state?: true;
   question: string;
@@ -75,7 +85,8 @@ export type ContinuationCase = {
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
   trainingGrounds, debt, ledger, lighthouse, seal, suggestion, suggestionPlain, unclearPlace,
-  bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory] as ContinuationCase[];
+  bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory,
+  afterTheEnding, rewriteBeforeTheReveal, helperReadsFirst] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 

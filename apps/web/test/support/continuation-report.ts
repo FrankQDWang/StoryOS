@@ -1,5 +1,5 @@
 /** The report of the replayed continuation cases (issue 2777). A person gives one judgment for each check of a draft, and the record gives the sources. */
-import { type Check, type ContinuationCase, type Difference, type Snapshot, type WriterInput, compare, configurationDifferences,
+import { COUNTS, type Check, type ContinuationCase, type Difference, type Snapshot, type WriterInput, compare, configurationDifferences,
   pinnedConfiguration, snapshotDifferences, workingTarget } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type ReplayedRun } from "./continuation-record.ts";
 
@@ -19,10 +19,20 @@ export type SourceState = "missing" | "not_read" | "read";
 export type Outcome = "meets" | "silent" | "left_out" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
   | "chose_for_the_author" | "missing_source" | "not_compared" | "no_draft" | "not_judged";
 export type CheckReport = { check: string; kind: Check["kind"]; source: SourceState; outcome: Outcome; quote?: string };
+/** What the record of a Run says with no judgment. `lost_text` has each saved sentence that is not in the candidate of its Block. */
+export type RunFacts = { answer: boolean; suggested_blocks: number; malformed_calls: number;
+  lost_text: { chapter: number; block: number; sentence: string }[] };
 export type AttemptReport = { attempt: number; comparable: boolean; differences: Difference[]; status: string | null;
-  checks: CheckReport[]; passed: boolean };
+  facts: RunFacts | null; checks: CheckReport[]; passed: boolean };
 /** The attempts of one case on one destination. */
 export type CaseReport = { case: string; destination: Destination; passed: number; attempts: AttemptReport[] };
+/**
+ * The totals of one destination. In a count, `judged` is the denominator. `not_judged` has the checks with no judgment, with no draft,
+ * and of an attempt that is not comparable. The numbers of Runs are facts of the records.
+ */
+export type Totals = { destination: Destination;
+  counts: { count: typeof COUNTS[number]; failed: number; judged: number; judged_runs: number; not_judged: number }[];
+  runs: number; suggestion_with_no_answer: number; no_draft: number; malformed_calls: number; runs_with_malformed_calls: number };
 
 /**
  * Why this attempt is not an attempt of the case `writer`: a source, the request, the position, the configuration, the end of the
@@ -65,6 +75,15 @@ const authorTexts = ({ draft, tool_calls: calls }: ReplayedRun) =>
 /** The Run has an accepted call that makes a suggestion. */
 const suggests = ({ tool_calls: calls }: ReplayedRun) => calls.some(({ function_name: name, state }) =>
   (name === "propose_edit" || name === "propose_replacement") && state === "settled");
+
+function factsOf({ draft: { answer, candidates }, tool_calls: calls }: ReplayedRun, snapshot: Snapshot): RunFacts {
+  const chapters = snapshot.volumes.flatMap((volume) => volume.chapters);
+  const sentences = (text: string) => text.match(/[^。！？]+(?:[。！？]+[”’」』）]*)?/gu) ?? [];
+  return { answer: answer !== null, suggested_blocks: candidates.length,
+    malformed_calls: calls.filter(({ refusal }) => refusal === "malformed_arguments").length,
+    lost_text: candidates.flatMap(({ chapter, block, text }) => sentences(chapters[chapter - 1]?.blocks[block - 1]?.text ?? "")
+      .filter((sentence) => !text.includes(sentence)).map((sentence) => ({ chapter, block, sentence }))) };
+}
 
 function outcomeOf(check: Check, source: SourceState, comparable: boolean, record: AttemptRecord, judgment?: Judgment): Outcome {
   if (!comparable) return source === "missing" ? "missing_source" : "not_compared";
@@ -115,20 +134,53 @@ export function continuationReport(cases: readonly ContinuationCase[], records: 
           return { check: check.id, kind: check.kind, source, outcome: outcomeOf(check, source, comparable, record, judgment),
             ...judgment?.verdict === "breaks" ? { quote: judgment.quote } : {} };
         });
-        return { attempt: record.attempt, comparable, differences, status: record.run?.status ?? null, checks,
+        return { attempt: record.attempt, comparable, differences, status: record.run?.status ?? null,
+          facts: record.run === null ? null : factsOf(record.run, record.snapshot), checks,
           passed: checks.every(({ outcome }) => outcome === "meets" || outcome === "silent") };
       });
     return attempts.length === 0 ? [] : [{ case: id, destination, passed: attempts.filter(({ passed }) => passed).length, attempts }];
   });
 }
 
+const NOT_JUDGED: readonly Outcome[] = ["missing_source", "not_compared", "no_draft", "not_judged"];
+
+/** The three counts and the facts of the Runs, for each destination of the reports. */
+export function reportTotals(cases: readonly ContinuationCase[], reports: readonly CaseReport[]): Totals[] {
+  const countOf = (id: string, check: string) => cases.find((each) => each.id === id)?.evaluator.checks.find((each) => each.id === check)?.count;
+  return [...new Set(reports.map(({ destination }) => destination))].map((destination) => {
+    const attempts = reports.filter((report) => report.destination === destination)
+      .flatMap(({ case: id, attempts: each }) => each.map((attempt) => ({ id, ...attempt })));
+    const facts = attempts.flatMap((attempt) => attempt.facts === null ? [] : [attempt.facts]);
+    const counts = COUNTS.map((count) => {
+      const outcomes = attempts.map(({ id, checks }) => checks.filter(({ check }) => countOf(id, check) === count).map(({ outcome }) => outcome));
+      const judged = outcomes.map((each) => each.filter((outcome) => !NOT_JUDGED.includes(outcome)));
+      return { count, failed: judged.flat().filter((outcome) => outcome !== "meets" && outcome !== "silent").length, judged: judged.flat().length,
+        judged_runs: judged.filter(({ length }) => length > 0).length, not_judged: outcomes.flat().length - judged.flat().length };
+    });
+    return { destination, counts, runs: facts.length,
+      suggestion_with_no_answer: facts.filter(({ answer, suggested_blocks: blocks }) => !answer && blocks > 0).length,
+      no_draft: facts.filter(({ answer, suggested_blocks: blocks }) => !answer && blocks === 0).length,
+      malformed_calls: facts.reduce((sum, { malformed_calls: calls }) => sum + calls, 0),
+      runs_with_malformed_calls: facts.filter(({ malformed_calls: calls }) => calls > 0).length };
+  });
+}
+
+export function totalLines(totals: readonly Totals[]): string[] {
+  return totals.flatMap(({ destination, counts, ...facts }) => [
+    ...counts.map(({ count, failed, judged, judged_runs: runs, not_judged: rest }) =>
+      `${destination}: ${count} ${failed} of ${judged} checks fail, in ${runs} Runs; ${rest} checks not judged`),
+    `${destination}: ${facts.suggestion_with_no_answer} of ${facts.runs} Runs with a suggestion and no answer, ${facts.no_draft} with no draft; `
+      + `${facts.malformed_calls} calls with malformed arguments, in ${facts.runs_with_malformed_calls} Runs`]);
+}
+
 /** The lines of the report. The differences of an attempt come before its checks. */
 export function reportLines(reports: readonly CaseReport[]): string[] {
   return reports.flatMap(({ case: id, destination, passed, attempts }) => [`${id} on ${destination}: ${passed} of ${attempts.length} attempts passed`,
-    ...attempts.flatMap(({ attempt, comparable, differences, status, checks }) => [
+    ...attempts.flatMap(({ attempt, comparable, differences, status, facts, checks }) => [
       `  attempt ${attempt}: ${comparable ? `comparable, Run ${status}` : "NOT comparable"}`,
       ...differences.map(({ part, state, expected, found }) =>
         `    ${state}: ${part}; expected ${JSON.stringify(expected)}; found ${JSON.stringify(found)}`),
+      ...(facts?.lost_text ?? []).map(({ chapter, block, sentence }) => `    lost of Chapter ${chapter} Block ${block}: ${JSON.stringify(sentence)}`),
       ...checks.map(({ check, source, outcome, quote }) =>
         `    ${check}: ${outcome} (source ${source})${quote === undefined ? "" : ` ${JSON.stringify(quote)}`}`)])]);
 }

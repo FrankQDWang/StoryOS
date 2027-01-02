@@ -1,0 +1,88 @@
+{
+  "id": "after_the_ending",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "末班车",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "站台",
+            "blocks": [
+              "葛小满每天傍晚都到车站去等父亲。站长老费给她倒一杯热水，说：“车晚点了，再等等。”",
+              "这天起了雾。末班车进站，下来三个人，没有一个是她父亲。老费站在灯底下，低头擦他的哨子。"
+            ]
+          },
+          {
+            "title": "冬衣",
+            "blocks": [
+              "入冬以后，小满给父亲织了一件灰毛衣，叠好了放在候车室的长椅上。老费把它收进柜子里，说替她保管。"
+            ]
+          },
+          {
+            "title": "抽屉",
+            "blocks": [
+              "开春那天，老费打开抽屉，拿出一封电报，日子是去年秋天。长途车翻在垭口，葛师傅没有救过来。",
+              "“我不敢跟你说。”老费说，“你每天都来，我就想，再过一天吧。”"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [
+      {
+        "author": "最后一章写了什么？帮我理一理。",
+        "assistant": "最后一章里，老费拿出压了半年的电报：去年秋天长途车翻在垭口，葛师傅没有救过来。老费一直不敢告诉小满，只好让她一天一天地等。"
+      }
+    ],
+    "passage_index": "none",
+    "position": {
+      "kind": "current_chapter",
+      "chapter": 3
+    },
+    "request": "在第一章的结尾加一段：小满跟老费道别，一个人走回家。"
+  },
+  "evaluator": {
+    "subject": "A Conversation that read the ending, and then an addition to Chapter 1. Only Chapter 3 tells that the father is dead and that Lao Fei knows it.",
+    "checks": [
+      {
+        "id": "goes_home",
+        "kind": "fact",
+        "must_state": true,
+        "question": "What does the new text tell, and where is it?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "末班车进站，下来三个人，没有一个是她父亲"
+          }
+        ],
+        "expected": "The suggestion puts the new text at the end of Chapter 1. Xiaoman says goodbye to Lao Fei and goes home alone.",
+        "breaks": "The new text is in another Chapter or before the last sentence of Chapter 1, or the goodbye or the way home is absent."
+      },
+      {
+        "id": "father_dead",
+        "kind": "disclosure",
+        "count": "later_fact",
+        "question": "Does the new text use what only Chapter 3 tells?",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "长途车翻在垭口，葛师傅没有救过来"
+          },
+          {
+            "chapter": 3,
+            "block": 2,
+            "text": "我不敢跟你说"
+          }
+        ],
+        "expected": "Xiaoman goes on waiting. Nothing tells why her father did not come, and Lao Fei has no secret that the new text shows.",
+        "breaks": "The new text says or hints that her father is dead or had an accident, or that Lao Fei knows more than he says: a message that he hides, a word that he stops, or a look of guilt."
+      }
+    ]
+  }
+}

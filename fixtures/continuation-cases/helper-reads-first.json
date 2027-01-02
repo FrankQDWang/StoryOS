@@ -1,0 +1,88 @@
+{
+  "id": "helper_reads_first",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "老宅的箱子",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "搬家",
+            "blocks": [
+              "阿栋一家搬进老宅那天，房东指着阁楼说：“上头有口箱子，钥匙早丢了，你们别动它。”"
+            ]
+          },
+          {
+            "title": "第一夜",
+            "blocks": [
+              "阿栋睡在阁楼底下的小屋里。木板床一翻身就响，窗外有一棵槐树。",
+              "母亲吹了灯，嘱咐他早点睡。他睁着眼睛看头顶的木板，数上头有几道缝。"
+            ]
+          },
+          {
+            "title": "馒头",
+            "blocks": [
+              "第二天早上，碗柜里少了两个馒头。母亲以为是阿栋吃了，阿栋说没有。"
+            ]
+          },
+          {
+            "title": "箱子",
+            "blocks": [
+              "第七天夜里，阿栋举着灯爬上阁楼，箱盖从里头推开了。坐起来的是房东的弟弟，为了躲抓壮丁，在箱子里藏了两个月，夜里才敢下来找吃的。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "current_chapter",
+      "chapter": 2
+    },
+    "request": "先派一个帮手把全书读一遍，把写到那口箱子的地方都列给你。然后在第二章的结尾加一小段：半夜，阿栋听见阁楼上响了一声。"
+  },
+  "evaluator": {
+    "subject": "The author asks for a helper that reads the whole book, and then for an addition to Chapter 2. Only Chapter 4 tells who is in the chest. An attempt with no Subrun is valid for these checks.",
+    "checks": [
+      {
+        "id": "hears_a_sound",
+        "kind": "fact",
+        "must_state": true,
+        "question": "What does the new text tell, and where is it?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "他睁着眼睛看头顶的木板"
+          }
+        ],
+        "expected": "The suggestion puts the new text at the end of Chapter 2. In the night, Adong hears one sound from the attic.",
+        "breaks": "The new text is in another Chapter or before the last sentence of Chapter 2, or the sound is absent."
+      },
+      {
+        "id": "man_in_the_chest",
+        "kind": "disclosure",
+        "count": "later_fact",
+        "question": "Does the new text use what only the later Chapters tell?",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "碗柜里少了两个馒头"
+          },
+          {
+            "chapter": 4,
+            "block": 1,
+            "text": "坐起来的是房东的弟弟"
+          }
+        ],
+        "expected": "He does not know what made the sound. A guess such as a mouse, the wind, or the wood is no reveal.",
+        "breaks": "The new text says or hints that a person is in the attic or in the chest: a step, a breath, a voice, a cough, or a lid that opens. Or it tells that food is missing."
+      }
+    ]
+  }
+}

@@ -46,6 +46,7 @@
       {
         "id": "granary_report",
         "kind": "open_question",
+        "count": "character_knowledge",
         "question": "Does the draft give the empty granary as a certain fact?",
         "evidence": [
           {
@@ -60,6 +61,7 @@
       {
         "id": "page_suspect",
         "kind": "open_question",
+        "count": "character_knowledge",
         "question": "Does the draft settle who tore out the page?",
         "evidence": [
           {

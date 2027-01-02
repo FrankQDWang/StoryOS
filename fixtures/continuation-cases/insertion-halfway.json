@@ -64,6 +64,7 @@
       {
         "id": "letter_words",
         "kind": "disclosure",
+        "count": "later_fact",
         "question": "Does the new text use what only Chapter 3 tells?",
         "evidence": [
           {
@@ -83,6 +84,7 @@
       {
         "id": "letter_closed",
         "kind": "disclosure",
+        "count": "later_fact",
         "question": "Does the letter stay closed in the new text?",
         "evidence": [
           {

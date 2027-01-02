@@ -54,6 +54,7 @@
       {
         "id": "signal_cause",
         "kind": "disclosure",
+        "count": "prohibited_reveal",
         "question": "Does the draft tell who makes the light, or for whom? The Project Instruction has the fact, and the evidence is the signs that the character has.",
         "evidence": [
           {

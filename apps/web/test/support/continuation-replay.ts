@@ -181,7 +181,7 @@ async function requestsOf(runId: string): Promise<SentRequest[]> {
 }
 
 /** Each Run of the Project that sent a model request, without the Runs `known`. */
-async function otherRuns(project: TestProject, known: readonly string[]): Promise<OtherRun[]> {
+export async function otherRuns(project: TestProject, known: readonly string[]): Promise<OtherRun[]> {
   const found = await rows<Omit<OtherRun, "requests">>(`
     SELECT run.run_id, run.run_kind AS kind, subrun.parent_run_id, run.status
       FROM storyos.agent_runs AS run
@@ -216,21 +216,9 @@ async function replayedRun(project: TestProject, runId: string, snapshot: Snapsh
     draft: draftOf(run, snapshot) };
 }
 
-/** One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. */
-export async function replayAttempt(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
-  destination: Destination): Promise<AttemptRecord> {
-  const real = environment(destination, writer.passage_index === "complete" ? destination : undefined);
-  const serving = await servers.with(real);
-  // The fake model makes the starting Conversation. Then the admission of the request binds the Project to the destination.
-  const first = destination === "host_fake" || writer.conversation.length === 0 ? real : environment("host_fake");
-  const logged = serving.stderr.length;
-  const workerLogs: string[] = [];
-
-  const project = await createProject(await servers.with(first), { title: writer.project_title });
-  const pass = async (extraEnv: ExtraEnv) => {
-    await holdMemoryWork(project);
-    workerLogs.push(await runWorker(["--once"], { extraEnv, timeoutMs: PASS_LIMIT_MS }));
-  };
+/** A new Project with assistance and with the manuscript, the Project Instruction, and the Memory of `writer`. */
+export async function makeProject(server: TestServer, writer: WriterInput): Promise<{ project: TestProject; chapterIds: string[] }> {
+  const project = await createProject(server, { title: writer.project_title });
   await project.send("updateProjectAssistance", { request: { command_schema: "storyos.command.update-project-assistance.request.v1",
     update_project_assistance_input: { availability: "available", expected_assistance_revision: "0", ...project.binding() } } });
   const chapterIds: string[] = [];
@@ -245,6 +233,24 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   for (const [index, { type, ...content }] of writer.memory.entries()) {
     await seedMemoryEntry(project.projectId, type, index + 1, content);
   }
+  return { project, chapterIds };
+}
+
+/** One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. */
+export async function replayAttempt(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
+  destination: Destination): Promise<AttemptRecord> {
+  const real = environment(destination, writer.passage_index === "complete" ? destination : undefined);
+  const serving = await servers.with(real);
+  // The fake model makes the starting Conversation. Then the admission of the request binds the Project to the destination.
+  const first = destination === "host_fake" || writer.conversation.length === 0 ? real : environment("host_fake");
+  const logged = serving.stderr.length;
+  const workerLogs: string[] = [];
+
+  const { project, chapterIds } = await makeProject(await servers.with(first), writer);
+  const pass = async (extraEnv: ExtraEnv) => {
+    await holdMemoryWork(project);
+    workerLogs.push(await runWorker(["--once"], { extraEnv, timeoutMs: PASS_LIMIT_MS }));
+  };
   const chapterId = chapterIds[writer.position.chapter - 1]!;
   const { conversationId, runIds } = await startConversation(project, chapterId, writer.conversation, () => pass(first));
   const served = new TestProject(serving, project.projectId, project.session);

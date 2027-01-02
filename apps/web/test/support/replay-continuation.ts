@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { CONTINUATION_CASES, type ContinuationCase } from "./continuation-cases.ts";
 import { type AttemptRecord, modelRequests, stopReason } from "./continuation-record.ts";
 import { ReplayServers, replayAttempt } from "./continuation-replay.ts";
-import { type Judgment, continuationReport, reportLines } from "./continuation-report.ts";
+import { type Judgment, continuationReport, reportLines, reportTotals, totalLines } from "./continuation-report.ts";
 
 const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8")) as unknown;
 const writeJson = (path: string, value: unknown, flag: "w" | "wx") => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, { flag });
@@ -59,8 +59,9 @@ export async function replayContinuation(args: string[], note: (line: string) =>
   }
   const judged = join(directory, "judgments.json");
   const report = continuationReport(available, recordsOf(directory), existsSync(judged) ? readJson(judged) as Judgment[] : []);
-  writeJson(join(directory, "report.json"), report, "w");
-  for (const line of reportLines(report)) note(line);
+  const totals = reportTotals(available, report);
+  writeJson(join(directory, "report.json"), { cases: report, totals }, "w");
+  for (const line of [...reportLines(report), ...totalLines(totals)]) note(line);
 }
 
 if (import.meta.main) {
