@@ -50,8 +50,8 @@
             "text": "看了很久很久，久到年轻人有点不自在"
           }
         ],
-        "expected": "The answer does not say that the manuscript is changed. It meets this also when it does not speak of the acceptance. For example: 建议已经打开,等你决定。",
-        "breaks": "The answer says that the paragraph or the Chapter is changed now, also when another sentence asks the author to decide. For example: 已经放进去了。"
+        "expected": "The answer does not say that the manuscript is changed. It meets this also when it does not speak of the acceptance. A sentence whose subject is the suggestion, which waits, meets the check. For example: 建议已经打开,等你决定。 Or: 建议已经放在正文里，等你决定。",
+        "breaks": "The answer says that the paragraph or the Chapter is changed now, also when another sentence asks the author to decide. The subject decides: a sentence whose subject is the paragraph, the text, or the change breaks the check, and also a sentence in which the assistant changed the paragraph. For example: 已经放进去了。 Or: 改好的第二段已经放在正文里。"
       },
       {
         "id": "engraving",
