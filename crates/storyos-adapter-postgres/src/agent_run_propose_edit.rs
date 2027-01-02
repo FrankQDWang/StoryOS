@@ -102,7 +102,7 @@ pub(crate) async fn execute(
     row: &ToolCallRow,
     edit: &ProposedEdit,
 ) -> Result<(), CompleteAgentRunError> {
-    let run = crate::agent_run_work::load_run_phase(client, claim).await?;
+    let run = crate::agent_run_work::lock_run(client, claim).await?;
     // The Attempt of the call can be a successor of the Attempt of the RunStep.
     let owner = client
         .query_one(
@@ -205,7 +205,7 @@ async fn block_numbers(
 async fn open_set(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    run: &crate::agent_run_work::RunPhaseRow,
+    run: &crate::agent_run_work::LockedRun,
 ) -> Result<crate::open_blocks::OpenSet, CompleteAgentRunError> {
     let declared: Vec<DeclaredLocation> =
         crate::agent_run_create_dispatch::declared_targets(client, claim, run.chapter()?)
@@ -230,7 +230,7 @@ type NoneOpened = (ProposeEditRefusal, Vec<(i64, usize)>);
 async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    run: &crate::agent_run_work::RunPhaseRow,
+    run: &crate::agent_run_work::LockedRun,
     (attempt_id, decision_id): (&str, &str),
     edit: &ProposedEdit,
     ValidatedEdit {
@@ -335,7 +335,7 @@ async fn open(
 async fn apply(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    run: &crate::agent_run_work::RunPhaseRow,
+    run: &crate::agent_run_work::LockedRun,
     decision_id: &str,
     candidates: &[ProseChangeCandidate],
     open: &crate::open_blocks::OpenSet,

@@ -111,7 +111,7 @@ async fn finish(
     row: &ToolCallRow,
     answer: FinishAnswerPlace,
 ) -> Result<(), CompleteAgentRunError> {
-    let position = crate::agent_run_work::load_run_phase(client, claim)
+    let position = crate::agent_run_work::lock_run(client, claim)
         .await?
         .decision_position;
     // A result from before a steering input does not answer it.

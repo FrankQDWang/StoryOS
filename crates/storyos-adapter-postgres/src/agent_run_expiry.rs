@@ -45,7 +45,6 @@ pub(crate) async fn plan_expiry_rebuild(
     tool_exposure_digest: &str,
 ) -> Result<ExpiryAdmission, CompleteAgentRunError> {
     let RunPhaseRow {
-        author_message,
         sufficiency,
         assembly_manifest_id,
         ..
@@ -77,7 +76,7 @@ pub(crate) async fn plan_expiry_rebuild(
             Some(AssistanceAvailability::Available)
         ),
         budget_covers_submission: !prior.budget_exhausted,
-        required_input_present: sufficiency == "complete" && !author_message.is_empty(),
+        required_input_present: sufficiency == "complete" && !run.author_message.is_empty(),
         covered_copy_restricted: prior.identity.covered_copy_restricted,
         ordinary_correction: true,
         effective_model_context_changed: true,

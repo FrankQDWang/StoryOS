@@ -15,7 +15,7 @@ use crate::update_project_assistance::read_assistance_record;
 
 #[path = "agent_run_phase_lock.rs"]
 mod phase_lock;
-pub(crate) use phase_lock::{load_run_phase, lock_stream_run};
+pub(crate) use phase_lock::{load_run_phase, lock_run};
 
 pub(crate) enum WorkPhase {
     Done(CompleteAgentRun),
@@ -29,14 +29,21 @@ pub(crate) enum WorkPhase {
     BetweenSteps(u64),
 }
 
-pub(crate) struct RunPhaseRow {
+/// A locked Run without its stored records.
+pub(crate) struct LockedRun {
     pub status: String,
     pub kind: AgentRunKind,
     /// The current author message. A background Run has none, so it is empty.
     pub author_message: String,
-    /// The Chapter and the Project Conversation of a Run of the author. A background Run has
-    /// neither (ADR 0094).
+    /// The Chapter of a Run of the author. A background Run has none (ADR 0094).
     pub chapter_id: Option<String>,
+    pub decision_position: String,
+}
+
+/// A locked Run with its active request record and its Attempt payload.
+pub(crate) struct RunPhaseRow {
+    pub locked: LockedRun,
+    /// The Project Conversation of a Run of the author. A background Run has none (ADR 0094).
     pub conversation_id: Option<String>,
     pub sufficiency: String,
     pub assembly_manifest_id: String,
@@ -45,7 +52,6 @@ pub(crate) struct RunPhaseRow {
     pub decision_id: Option<String>,
     pub continuation_id: Option<String>,
     pub attempt_payload: Option<String>,
-    pub decision_position: String,
     pub assembly_payload: String,
     pub model_registration_revision: String,
     pub binding_revision: String,
@@ -63,19 +69,29 @@ pub(crate) struct RunPhaseRow {
     pub disclosure_request: Option<storyos_core::CurrentPassageAssemblyRecord>,
 }
 
-impl RunPhaseRow {
-    /// The Chapter of a Run of the author. No step of background work reads it.
-    pub(crate) fn chapter(&self) -> Result<&str, CompleteAgentRunError> {
-        self.chapter_id
-            .as_deref()
-            .ok_or_else(|| author_only("The Chapter"))
-    }
+impl std::ops::Deref for RunPhaseRow {
+    type Target = LockedRun;
 
+    fn deref(&self) -> &LockedRun {
+        &self.locked
+    }
+}
+
+impl RunPhaseRow {
     /// The Project Conversation of a Run of the author. No step of background work reads it.
     pub(crate) fn conversation(&self) -> Result<&str, CompleteAgentRunError> {
         self.conversation_id
             .as_deref()
             .ok_or_else(|| author_only("The Project Conversation"))
+    }
+}
+
+impl LockedRun {
+    /// The Chapter of a Run of the author. No step of background work reads it.
+    pub(crate) fn chapter(&self) -> Result<&str, CompleteAgentRunError> {
+        self.chapter_id
+            .as_deref()
+            .ok_or_else(|| author_only("The Chapter"))
     }
 
     /// A requeued Run has given back this claim, like a settled Run.
