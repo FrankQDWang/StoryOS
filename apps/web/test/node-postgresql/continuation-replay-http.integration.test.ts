@@ -62,6 +62,19 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     assert.deepEqual([writer.request, ...turns].filter((words) => !sent.includes(words)), []);
   });
 
+test("a request from a Chapter with later text gets the whole Chapter, the Memory index, and the Tools of the Memory", async () => {
+  const { id, writer: pinned } = caseOf("delayed_bridge_reveal");
+  const writer = { ...pinned, memory: caseOf("changed_price").writer.memory };
+  const record = await replay(id, writer);
+  const sent = JSON.stringify(record.run!.requests[0]!.payload);
+  const current = writer.volumes.flatMap(({ chapters }) => chapters)[writer.position.chapter - 1]!.blocks;
+
+  assert.deepEqual([...current, ...writer.memory.map(({ title }) => title)].filter((text) => !sent.includes(text)), []);
+  assert.deepEqual(attemptDifferences(writer, record), []);
+  const { tools } = record.run!.configuration;
+  assert.deepEqual(["read_memory_entry", "search_memory"].filter((tool) => !tools.includes(tool)), []);
+});
+
 test("a replay with a missing source reports it and sends no model request", async () => {
   const { writer } = caseOf("old_promise_with_no_cue");
   const volumes = structuredClone(writer.volumes);
