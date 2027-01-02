@@ -2694,12 +2694,35 @@
         }
       ]
     },
+    "StopReasonInspect": {
+      "description": "Why a Run ended with no final answer. `not_sent`: the last request did not leave StoryOS.\n`no_complete_answer`: it left, and no complete answer came. `destination_refused`: the model\nservice refused it. `output_limit`: the response used all its output tokens. `step_limit`: the\nlast RunStep gave no text. `no_text`: the `finish` call has a blank answer. `too_long`: the\nrequest of a Subrun was too long.",
+      "enum": [
+        "not_sent",
+        "no_complete_answer",
+        "destination_refused",
+        "output_limit",
+        "step_limit",
+        "no_text",
+        "too_long"
+      ],
+      "type": "string"
+    },
     "SubrunEntryInspect": {
       "additionalProperties": false,
       "description": "One Subrun Request of a Run, in the order of the `start_subrun` calls of the Run.",
       "properties": {
         "state": {
           "$ref": "#/$defs/SubrunStateInspect"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StopReasonInspect"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "subrun_id": {
           "format": "uuid",
@@ -2901,6 +2924,12 @@
           "additionalProperties": false,
           "description": "A `hybrid_search_manuscript` call and the count of the passages of its result.",
           "properties": {
+            "exact_terms_only": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "kind": {
               "const": "hybrid_search",
               "type": "string"
@@ -3301,6 +3330,16 @@
     },
     "status": {
       "$ref": "#/$defs/AgentRunStatus"
+    },
+    "stop_reason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StopReasonInspect"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "timeline": {
       "items": {

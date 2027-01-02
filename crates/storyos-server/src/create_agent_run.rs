@@ -194,6 +194,7 @@ pub(super) fn agent_run_response(
         status: storyos_application::wire_agent_run_status(record.status),
         started_at: record.started_at,
         ended_at: record.ended_at,
+        stop_reason: record.stop_reason.map(super::subrun::stop_reason),
         timeline: super::agent_run_shown::timeline(
             record.timeline,
             super::agent_run_shown::TimelineRead::Run,

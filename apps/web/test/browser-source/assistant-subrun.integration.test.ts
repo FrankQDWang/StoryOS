@@ -416,16 +416,17 @@ it("shows the text of the drawer to the edge of the window, with nothing over it
 });
 
 // The state text of each state. A working Subrun names its RunStep in work, `step_count` + 1, at most 12. A Subrun
-// that is not `completed` has no section `结论`.
+// that is not `completed` has no section `结论`. The line and the drawer of a Subrun with no conclusion have its cause.
 it("gives the state text of each state, with the RunStep in work of a working Subrun", async () => {
   const cases = [["working", 0, "进行中 · 第 1 步"], ["working", 4, "进行中 · 第 5 步"], ["working", 12, "进行中 · 第 12 步"],
-    ["no_result", 3, "没有结论"], ["stopped", 2, "已停止"]] as const;
+    ["no_result", 3, "没有结论"], ["no_result", 12, "没有结论：步数已用完", "step_limit"],
+    ["no_result", 1, "没有结论：读的内容太多", "too_long"], ["stopped", 2, "已停止"]] as const;
   const shownStates: unknown[] = [];
-  for (const [index, [state, stepCount]] of cases.entries()) {
+  for (const [index, [state, stepCount, , reason]] of cases.entries()) {
     const subrun = id(0x40 + index);
     const shown = await renderPanel(id(0x50 + index),
-      [read("claimed", { subruns: [{ subrun_id: subrun, title: "通读前五章", state }] })],
-      { records: { [subrun]: [record(subrun, state, stepCount, [])] } });
+      [read("claimed", { subruns: [{ subrun_id: subrun, title: "通读前五章", state, stop_reason: reason }] })],
+      { records: { [subrun]: [{ ...record(subrun, state, stepCount, []), stop_reason: reason }] } });
     try {
       await shown.openSubrun();
       shownStates.push([shownDrawer(shown.drawer())[1], shown.drawer()?.querySelectorAll("section").length]);

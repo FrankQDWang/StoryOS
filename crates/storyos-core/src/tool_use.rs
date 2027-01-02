@@ -53,6 +53,8 @@ pub enum ToolUse {
         state: ToolUseState,
         question: String,
         passages: Option<u32>,
+        /// The result has no search by meaning: only the passages with the exact terms.
+        exact_terms_only: bool,
     },
     /// `title` is the title of the entry at the time of the read, and `memory_entry_id` the entry
     /// that the read gave.
@@ -198,6 +200,8 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
             state,
             question,
             passages: done(result, |text| header_number(text, "passages"))?,
+            exact_terms_only: call.result_text.and_then(|text| text.lines().next())
+                == Some(crate::NO_SEARCH_BY_MEANING),
         },
         ToolIntake::ReadMemoryEntry { .. } => ToolUse::MemoryRead {
             state,

@@ -268,6 +268,7 @@ mod skill_package_snapshot;
 mod snapshot;
 mod statement_cache;
 mod steer_agent_run;
+mod stop_reason;
 mod storage_activation;
 mod storage_activation_proof;
 mod storage_empty_check;

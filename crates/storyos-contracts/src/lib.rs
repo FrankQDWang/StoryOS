@@ -343,7 +343,7 @@ pub use release1_snapshot::{
 };
 pub use release1_subrun::{
     GET_SUBRUN_METHOD, GET_SUBRUN_PATH, GET_SUBRUN_RESPONSE_SCHEMA_ID, GetSubrunResponse,
-    SubrunEntryInspect, SubrunStateInspect, SubrunStepInspect,
+    StopReasonInspect, SubrunEntryInspect, SubrunStateInspect, SubrunStepInspect,
 };
 pub use release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 pub use release1_undo_latest_author_action::{

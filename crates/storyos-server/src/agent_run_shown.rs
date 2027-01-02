@@ -98,10 +98,12 @@ fn tool_use(tool_use: ToolUse) -> contracts::ToolUseInspect {
             state: of,
             question,
             passages,
+            exact_terms_only,
         } => contracts::ToolUseInspect::HybridSearch {
             state: state(of),
             question,
             passages,
+            exact_terms_only: exact_terms_only.then_some(true),
         },
         ToolUse::MemoryRead {
             state: of,
@@ -189,5 +191,6 @@ fn subrun(entry: SubrunEntry) -> contracts::SubrunEntryInspect {
         subrun_id: entry.subrun_id,
         title: entry.title,
         state: super::subrun::subrun_state(entry.state),
+        stop_reason: entry.stop_reason.map(super::subrun::stop_reason),
     }
 }

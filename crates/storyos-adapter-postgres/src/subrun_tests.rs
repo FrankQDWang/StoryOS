@@ -8,7 +8,7 @@ use storyos_application::{
     CancelAgentRunInput, ClaimedAgentRun, CompleteAgentRunError, ContractFaultObserver,
     ContractFaultPoint, NoContractFaults, ProjectScope, complete_agent_run,
 };
-use storyos_core::{DeploymentDestination, ToolCallState, ToolResultProjection};
+use storyos_core::{DeploymentDestination, StopReason, ToolCallState, ToolResultProjection};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
@@ -704,14 +704,14 @@ async fn a_subrun_too_long_for_the_window_of_agent_plan_is_refused_before_its_di
                 .read_subrun(&scope, &subrun)
                 .await
                 .unwrap()
-                .map(|record| record.step_count),
+                .map(|record| (record.step_count, record.stop_reason)),
         ),
         (
             json!([["settled", null, sentence]]),
             json!("completed"),
             json!(["refused", "conversation_too_long"]),
             3,
-            Some(1),
+            Some((1, Some(StopReason::TooLong))),
         )
     );
 }
@@ -771,6 +771,8 @@ async fn a_subrun_that_the_recovery_stops_settles_the_call_with_no_result() {
             records(&admin, &run_id).await[1],
             served.await.unwrap().len(),
         ]));
+        let record = store.read_subrun(&scope, &subrun).await.unwrap().unwrap();
+        assert_eq!(record.stop_reason, Some(StopReason::NoCompleteAnswer));
     }
     let no_result = json!([["settled", null, "The Subrun ended with no result."]]);
 

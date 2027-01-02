@@ -1,8 +1,8 @@
 import type {
-  AgentRunResultInspect, AgentRunSteeringInspect, RunTimelineItemInspect, SubrunEntryInspect, SubrunStateInspect, ToolUseInspect,
+  AgentRunResultInspect, AgentRunSteeringInspect, RunTimelineItemInspect, SubrunEntryInspect, ToolUseInspect,
   WebSourceInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { answerTexts, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { answerTexts, noConclusion, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { shownPreview } from "./assistant-run-preview.ts";
 import { memoryResult, usedEntries } from "./memory-writes.ts";
 
@@ -33,12 +33,14 @@ export type TurnPart = { kind: "group"; group: WorkGroup } | { kind: "input"; in
   | RunText | { kind: "card"; key: string; result: CardResult } | { kind: "change"; texts: readonly string[] };
 
 /** The state words of a Subrun entry. */
-const SUBRUN_STATE_WORDS: Record<SubrunStateInspect, string> = {
-  working: "进行中",
-  completed: "已完成",
-  no_result: "没有结论",
-  stopped: "已停止",
-};
+function subrunStateWords({ state, stop_reason: reason }: SubrunEntryInspect): string {
+  switch (state) {
+    case "working": return "进行中";
+    case "completed": return "已完成";
+    case "no_result": return noConclusion(reason);
+    case "stopped": return "已停止";
+  }
+}
 
 /** The parsed address `url`, or `undefined` when it is not valid. */
 function parsed(url: string): URL | undefined {
@@ -63,7 +65,8 @@ function toolUseWords(use: ToolUseInspect): string {
     case "keyword_search":
       return working ? `正在全书搜索「${use.query}」` : `在全书中搜索了「${use.query}」（${use.matches ?? 0} 处）`;
     case "hybrid_search":
-      return working ? `正在按意思搜索「${use.question}」` : `按意思搜索了「${use.question}」（${use.passages ?? 0} 处）`;
+      return working ? `正在按意思搜索「${use.question}」`
+        : `${use.exact_terms_only === true ? "没能按意思搜索，只按词搜索了" : "按意思搜索了"}「${use.question}」（${use.passages ?? 0} 处）`;
     case "memory_read":
       return working ? "正在查看记忆" : `查看了记忆「${use.title ?? ""}」`;
     case "memory_search":
@@ -102,7 +105,7 @@ export function stepSources(step: WorkStep): readonly WebSourceInspect[] {
 /** The line of a step in an open group, and the state words of a Subrun entry. */
 export function stepLine(step: WorkStep): { text: string; state?: string } {
   return step.kind === "tool_use" ? { text: toolUseWords(step.use) }
-    : { text: `子任务：${step.subrun.title}`, state: SUBRUN_STATE_WORDS[step.subrun.state] };
+    : { text: `子任务：${step.subrun.title}`, state: subrunStateWords(step.subrun) };
 }
 
 /** The words of the live line for a step that works. */

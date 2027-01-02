@@ -77,6 +77,7 @@ mod run_result;
 mod run_work_phase;
 mod search_manuscript;
 mod search_memory;
+mod stop_reason;
 mod submit_research;
 mod subrun;
 mod subrun_read;
@@ -490,6 +491,7 @@ pub use start_subrun::{
 pub use statistics_profile::{
     STATISTICS_COUNTING_PROFILE, TextStatistics, count_stored_text, count_stored_texts,
 };
+pub use stop_reason::{StopFacts, StopReason, stop_reason};
 pub use submit_research::{
     RESEARCH_RECORDED_RESULT, SUBMIT_RESEARCH_TOOL_SPEC, SubmitResearchRefusal,
 };

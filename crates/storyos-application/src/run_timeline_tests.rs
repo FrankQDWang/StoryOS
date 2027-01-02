@@ -28,6 +28,7 @@ fn subrun(id: &str, decision_position: u64, call_position: u64) -> PlacedSubrun 
             subrun_id: id.to_owned(),
             title: "Subrun".to_owned(),
             state: SubrunState::Completed,
+            stop_reason: None,
         },
     }
 }

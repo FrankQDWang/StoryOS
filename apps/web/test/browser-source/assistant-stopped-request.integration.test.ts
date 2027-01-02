@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import { MODEL_SETTINGS_CHANGED_SENTENCE, NO_CREDENTIAL_SENTENCE, STOP_SENTENCES } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
@@ -26,17 +27,33 @@ const successor = (disposition: string) => ({
 });
 
 it.each([
-  ["an unknown outcome that waits", { status: "waiting", original_result_retrieval: retrieval }, NO_RESULT, true],
-  ["a paused successor", { status: "paused", original_result_retrieval: retrieval,
-    unknown_create_successor: { ...successor("paused"), pause_reason: "budget_insufficient" } }, NO_RESULT, true],
+  ["an unknown outcome that waits", { status: "waiting", stop_reason: "no_complete_answer", original_result_retrieval: retrieval },
+    STOP_SENTENCES.no_complete_answer, true],
+  ["a paused successor", { status: "paused", stop_reason: "no_complete_answer", original_result_retrieval: retrieval,
+    unknown_create_successor: { ...successor("paused"), pause_reason: "budget_insufficient" } },
+  STOP_SENTENCES.no_complete_answer, true],
   // A continuation whose ToolCall effect is unknown pauses before its fence (ADR 0088).
-  ["a paused continuation successor", { status: "paused", original_result_retrieval: retrieval,
+  ["a paused continuation successor", { status: "paused", stop_reason: "no_complete_answer", original_result_retrieval: retrieval,
     unknown_create_successor: { ...successor("paused"), pause_reason: "unresolved_effect",
-      predecessor_fenced: false, allowance_consumed: false } }, NO_RESULT, true],
+      predecessor_fenced: false, allowance_consumed: false } }, STOP_SENTENCES.no_complete_answer, true],
+  // No record proves the cause of a cut response below its output limit.
   ["a successor with no result", { status: "completed", original_result_retrieval: retrieval,
     unknown_create_successor: successor("dispatched") }, NO_RESULT, true],
   // A `finish` call with an empty answer gives the Run no result (ADR 0111).
-  ["a completed Run with no result", { status: "completed" }, NO_RESULT, true],
+  ["a completed Run with no result", { status: "completed", stop_reason: "no_text" }, STOP_SENTENCES.no_text, true],
+  ["a request that did not leave StoryOS", { status: "completed", stop_reason: "not_sent" }, STOP_SENTENCES.not_sent, true],
+  ["a successor that the model destination refused", { status: "completed", stop_reason: "destination_refused",
+    original_result_retrieval: retrieval, unknown_create_successor: successor("dispatched") },
+  STOP_SENTENCES.destination_refused, true],
+  ["a response that used all its output tokens", { status: "completed", stop_reason: "output_limit" },
+    STOP_SENTENCES.output_limit, true],
+  ["a last step with no text", { status: "completed", stop_reason: "step_limit" }, STOP_SENTENCES.step_limit, true],
+  ["a request with no model service key", { status: "refused",
+    decision: { kind: "execution_refused", capability: "destination_credential_unavailable" } }, NO_CREDENTIAL_SENTENCE, true],
+  ["a request that waited during a change of the model binding", { status: "refused",
+    decision: { kind: "execution_refused", capability: "model_use_binding_stale" } }, MODEL_SETTINGS_CHANGED_SENTENCE, true],
+  ["a request that waited during a change of the Model Registration", { status: "refused",
+    decision: { kind: "execution_refused", capability: "model_registration_drift" } }, MODEL_SETTINGS_CHANGED_SENTENCE, true],
   // The Server gave this refusal before #2656. An old record keeps its sentence.
   ["a request after one with no result", { status: "refused",
     decision: { kind: "execution_refused", capability: "expiry_rebuild_unknown_create" } },

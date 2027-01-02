@@ -195,6 +195,25 @@ it("lets the text grow again when the Server refuses 停止", async () => {
   await grown(FIRST, 30);
 });
 
+// The author writes the manuscript while the text of the assistant grows (#2825).
+it("keeps and saves the letters that the author types while a Run works, and the Run goes on", async () => {
+  const { workspace, give } = await sendMessage();
+  const { server } = workspace;
+  give(writes(FIRST.slice(0, 20)));
+  await grown(FIRST, 5);
+  await workspace.typeAtEnd("江雾");
+  give(writes(FIRST));
+  await workspace.typeAtEnd("散了");
+  await expect.poll(() => server.texts[CHAPTER]!.body).toBe("Base江雾散了");
+  await grown(FIRST, 30);
+
+  expect({ shown: workspace.editor().textContent, status: server.run!.status, open: server.watch.open,
+    cancels: server.requests.filter((name) => name.endsWith("/cancel")), unexpected: server.unexpected })
+    .toEqual({ shown: "Base江雾散了", status: "claimed", open: 1, cancels: [], unexpected: [] });
+  give(ended(FIRST));
+  await expect.poll(() => parts()).toEqual([FIRST]);
+});
+
 // The states of a Run that ends with a sentence of StoryOS.
 it.each([
   ["a completed Run with no answer", [], { status: "completed", decision: { kind: "absent" } }, NO_RESULT_SENTENCE],

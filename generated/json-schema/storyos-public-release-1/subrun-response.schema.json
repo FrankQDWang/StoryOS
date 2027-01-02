@@ -18,6 +18,19 @@
       ],
       "type": "object"
     },
+    "StopReasonInspect": {
+      "description": "Why a Run ended with no final answer. `not_sent`: the last request did not leave StoryOS.\n`no_complete_answer`: it left, and no complete answer came. `destination_refused`: the model\nservice refused it. `output_limit`: the response used all its output tokens. `step_limit`: the\nlast RunStep gave no text. `no_text`: the `finish` call has a blank answer. `too_long`: the\nrequest of a Subrun was too long.",
+      "enum": [
+        "not_sent",
+        "no_complete_answer",
+        "destination_refused",
+        "output_limit",
+        "step_limit",
+        "no_text",
+        "too_long"
+      ],
+      "type": "string"
+    },
     "SubrunStateInspect": {
       "description": "The state of a Subrun. `working`: the Subrun did not end, also while its parent Run is\npaused. `completed`: the Subrun ended `completed` with a final answer. `no_result`: each other\nend that is not a cancellation. `stopped`: the Subrun is `cancelled`.",
       "enum": [
@@ -205,6 +218,16 @@
         "$ref": "#/$defs/SubrunStepInspect"
       },
       "type": "array"
+    },
+    "stop_reason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StopReasonInspect"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "subrun_id": {
       "format": "uuid",

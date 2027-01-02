@@ -1028,6 +1028,12 @@ pub struct GetAgentRunResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ended_at: Option<String>,
+    // The cause that the stored records prove, for a Run that ended with no final answer. No field
+    // for a Run that works, for one that the author cancelled, and with no proved cause. A
+    // refused Run has its cause in `decision`. Only the Run read has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stop_reason: Option<crate::StopReasonInspect>,
     // Only the Run read has it: the Run Timeline. Each Tool Use and each Subrun Request of the Run
     // in the order of the RunStep and of the call, each Work Note before the item of its call,
     // each Steering Input before the items of the RunStep that read it, and each Steering Input

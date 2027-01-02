@@ -44,6 +44,7 @@ fn with_subrun(
             subrun_id: SUBRUN_ID.to_owned(),
             title: "A Subrun".to_owned(),
             state,
+            stop_reason: None,
         },
     }]);
     run

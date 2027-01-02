@@ -34,7 +34,7 @@ use crate::release1_selection_reference::{
     SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
 };
 use crate::release1_skill_use::SkillUseInspect;
-use crate::release1_subrun::{SubrunEntryInspect, SubrunStateInspect};
+use crate::release1_subrun::{StopReasonInspect, SubrunEntryInspect, SubrunStateInspect};
 use crate::release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 
 pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
@@ -155,6 +155,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         PlanStepStatusInspect::decl,
         SubrunEntryInspect::decl,
         SubrunStateInspect::decl,
+        StopReasonInspect::decl,
         RunTimelineItemInspect::decl,
         ContinuationInputMappingInspect::decl,
         ContinuationAdmissionInspect::decl,

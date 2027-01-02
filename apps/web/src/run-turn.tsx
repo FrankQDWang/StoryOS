@@ -6,7 +6,7 @@ import type {
 
 import { type AnswerPace, InkedText, useTextBlocks } from "./answer-text.tsx";
 import {
-  answered, decisionProposal, failedCallLines, runResults, settledRun, type ShownRun,
+  answered, decisionProposal, failedCallLines, runResults, settledRun, type ShownRun, unfinishedLine,
 } from "./assistant-run-outcome.ts";
 import { MemoryLine } from "./memory-line.tsx";
 import { usePacedText } from "./paced-text.ts";
@@ -397,9 +397,11 @@ function TurnEnd({ run, withResult, current, sentence, catalog, context, tree, s
     <UnknownCallList run={run} /></>;
   if (runResults(run) !== undefined) {
     const failed = run.decision.kind === "tool_request" ? failedCallLines(run.decision.calls) : undefined;
+    const unfinished = unfinishedLine(run);
     // A Run with only Memory writes and uses shows its Skills and its call lines below the memory line.
     return <>
       {failed === undefined ? null : <p className="assistant-result" data-assistant-result={mark}>{failed}</p>}
+      {unfinished === undefined ? null : <p className="assistant-result" data-assistant-result={mark}>{unfinished}</p>}
       {memory}{lines}</>;
   }
   return <>

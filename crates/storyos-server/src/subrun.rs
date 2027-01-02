@@ -1,6 +1,6 @@
 //! The query `getSubrun` and the wire shapes of the reads of the Subruns of a Run (ADR 0103).
 
-use storyos_core::{SubrunState, SubrunStep};
+use storyos_core::{StopReason, SubrunState, SubrunStep};
 
 use super::create_agent_run::agent_run_read_error;
 use super::*;
@@ -48,6 +48,7 @@ pub(super) async fn read_subrun(
         title: record.title,
         brief: record.brief,
         state: subrun_state(record.state),
+        stop_reason: record.stop_reason.map(stop_reason),
         step_count: record.step_count,
         steps: record.steps.into_iter().map(subrun_step).collect(),
         answer: record.answer,
@@ -60,6 +61,19 @@ pub(super) fn subrun_state(state: SubrunState) -> contracts::SubrunStateInspect 
         SubrunState::Completed => contracts::SubrunStateInspect::Completed,
         SubrunState::NoResult => contracts::SubrunStateInspect::NoResult,
         SubrunState::Stopped => contracts::SubrunStateInspect::Stopped,
+    }
+}
+
+/// The wire form of the cause of a Run of the author or of a Subrun.
+pub(super) fn stop_reason(reason: StopReason) -> contracts::StopReasonInspect {
+    match reason {
+        StopReason::NotSent => contracts::StopReasonInspect::NotSent,
+        StopReason::NoCompleteAnswer => contracts::StopReasonInspect::NoCompleteAnswer,
+        StopReason::DestinationRefused => contracts::StopReasonInspect::DestinationRefused,
+        StopReason::OutputLimit => contracts::StopReasonInspect::OutputLimit,
+        StopReason::StepLimit => contracts::StopReasonInspect::StepLimit,
+        StopReason::NoText => contracts::StopReasonInspect::NoText,
+        StopReason::TooLong => contracts::StopReasonInspect::TooLong,
     }
 }
 

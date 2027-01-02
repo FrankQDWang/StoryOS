@@ -24,6 +24,7 @@ struct Head {
     status: AgentRunStatus,
     created_at: String,
     ended_at: Option<String>,
+    stop_reason: Option<storyos_core::StopReason>,
     settlement: Option<serde_json::Value>,
     decision_position: String,
     /// The `decision` of the payload of the active decision Model Attempt, when the Run has one.
@@ -124,7 +125,9 @@ pub(super) async fn read(
                                  COALESCE(run.version_of_run_id, run.run_id))
                        ORDER BY version.run_id) ELSE ARRAY[]::text[] END,
                     (SELECT count(*) FROM path_rows),
-                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
+                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), ",
+                crate::stop_reason::stop_facts!("run"),
+                "
                FROM path_rows AS path
                JOIN storyos.agent_runs AS run
                  ON (run.owner_user_id, run.project_id, run.run_id) =
@@ -271,6 +274,7 @@ async fn shown_runs(
                     plan: shown.plan,
                     unknown_create_successor,
                     ended_at: head.ended_at,
+                    stop_reason: head.stop_reason,
                     timeline,
                     unknown_calls: shown.unknown_calls,
                 },
@@ -286,20 +290,25 @@ fn head(row: &tokio_postgres::Row) -> Result<Head, CreateAgentRunError> {
             .transpose()
             .map_err(agent_run_parse_error)
     };
-    let status = row.get::<_, String>(/*idx*/ 3);
+    let status = AgentRunStatus::parse(row.get(/*idx*/ 3)).ok_or_else(|| {
+        CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
+            "The AgentRun status is unknown",
+        )))
+    })?;
     Ok(Head {
         run_id: row.get(/*idx*/ 0),
         conversation_id: row.get(/*idx*/ 10),
         versions: row.get(/*idx*/ 11),
         author_message: row.get(/*idx*/ 1),
         chapter_id: row.get(/*idx*/ 2),
-        status: AgentRunStatus::parse(&status).ok_or_else(|| {
-            CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
-                "The AgentRun status is unknown",
-            )))
-        })?,
+        status,
         created_at: row.get(/*idx*/ 4),
         ended_at: row.get(/*idx*/ 13),
+        stop_reason: crate::stop_reason::stop_reason(
+            storyos_core::AgentRunKind::Author,
+            status,
+            row.get(/*idx*/ 14),
+        )?,
         settlement: json(5).ok().flatten(),
         decision_position: row.get(/*idx*/ 6),
         attempt: match row.get::<_, bool>(/*idx*/ 7) {

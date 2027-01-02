@@ -40,6 +40,7 @@ fn hybrid_search(question: &str, passages: u32) -> ToolUse {
         state: ToolUseState::Done,
         question: question.to_owned(),
         passages: Some(passages),
+        exact_terms_only: false,
     }
 }
 

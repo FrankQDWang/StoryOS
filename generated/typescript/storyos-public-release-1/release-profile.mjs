@@ -37,9 +37,9 @@ export const RELEASE_1_PROTOCOL_PROFILE = Object.freeze({
     "worker_contract_revision": "storyos.worker.release-1.v6",
     "generated_client_revision": "storyos.typescript-client.release-1.v36",
     "openapi_digest": "sha256:52b1bd55cea19b509c60a92adddd317f41ec58ebd82e8b2f6af551eaabb0fef3",
-    "json_schema_catalog_digest": "sha256:d86477b7da00057b8e91ca7d09b29e81bcfaa7a029de705303b5b1d8647e518b",
-    "typescript_artifact_digest": "sha256:6e9bcf03cb2a053bb168d26ad188989dd2e54fd2cd129a07ff07f83a4085a04a",
-    "fixture_corpus_digest": "sha256:0dcaa586c655938c6ab8e222c06ad6ea368959b9710cc0e44388f3e704c2640a",
+    "json_schema_catalog_digest": "sha256:4fb43fe427158bb1067a903ce3913955a56483e1884648e214fdcf1d9368d513",
+    "typescript_artifact_digest": "sha256:6c37033cbd067d52bbee36973239798790fcdad05430e7f89c69706ced2a25f8",
+    "fixture_corpus_digest": "sha256:52f7382b90b85d1f8464e517c558e033c2e82ed2e2d1a631f8e8d9f31d6328ed",
     "activity_profile": "storyos.project-activity.v1",
     "limit_profile_revision": "storyos.foundation.absolute.v1"
   }
