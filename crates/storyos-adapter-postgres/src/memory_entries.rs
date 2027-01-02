@@ -284,18 +284,15 @@ pub(crate) async fn read_current_entry(
     let Some(row) = row else {
         return Ok(None);
     };
-    let flag = match (
-        row.get::<_, Option<String>>(8),
-        row.get::<_, Option<String>>(9),
-    ) {
-        (Some(reason), Some(source)) => Some(MemoryReadFlag {
-            reason,
-            source: crate::memory_entry_sources::flag_source(client, scope, &source).await?,
-        }),
-        _ => None,
-    };
-    let sources =
-        crate::memory_entry_sources::read_sources(client, scope, row.get::<_, &str>(0)).await?;
+    let (sources, flag_source) = crate::memory_entry_sources::read_sources(
+        client,
+        scope,
+        row.get(0),
+        row.get::<_, Option<&str>>(9),
+    )
+    .await?;
+    let flag = (row.get::<_, Option<String>>(8).zip(flag_source))
+        .map(|(reason, source)| MemoryReadFlag { reason, source });
     let revision = memory_head(client, scope).await?;
     let intent = intents(client, scope, revision, reader)
         .await?

@@ -1,16 +1,14 @@
 //! The sources of a Memory Entry at the time of a read (issue 2801): the Revision that the capture
-//! of a Chapter read after a move and an edit, the Runs of a Conversation, one source for repeated
-//! captures and a merge, and the words of a source that the Project does not have.
+//! of a Chapter read after a move and an edit, one source for repeated captures and a merge, and the
+//! words of a source that the Project does not have.
 
 use serde_json::{Value, json};
 use storyos_application::{
-    ChapterId, ConversationSelection, DeleteChapterInput, MemoryCaptureSource, ProjectScope,
-    UpdateChapterInput,
+    ChapterId, ConversationSelection, DeleteChapterInput, MemoryCaptureSource, UpdateChapterInput,
 };
-use storyos_core::{MemoryEntrySource, MemorySourceText};
+use storyos_core::MemoryEntrySource;
 
-use super::{StoredSource, read_sources, stored_sources};
-use crate::PostgresProjectReader;
+use super::read_sources;
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_load_skill::calls;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -19,35 +17,28 @@ use crate::shared_tests::chapter_list_context::{admitted, head};
 use crate::shared_tests::command_sequence_structure::{
     DELETE_CHAPTER, UPDATE_CHAPTER, delete_chapter, update_chapter,
 };
-use crate::shared_tests::command_sequence_support::{issued, stores};
+use crate::shared_tests::command_sequence_support::issued;
 use crate::shared_tests::memory_capture::project;
 use crate::shared_tests::memory_capture_tools::conversation_source;
-use crate::shared_tests::memory_consolidation::{create, update};
+use crate::shared_tests::memory_consolidation::create;
 use crate::shared_tests::memory_consolidation_merge::{merge, pass_on, seed};
-use crate::statement_cache::Client;
 
-/// The stored sources and the shown sources of the current entry `number`, as the runtime role
-/// reads them.
-async fn sources(
-    store: &PostgresProjectReader,
-    admin: &Client,
-    scope: &ProjectScope,
-    number: i64,
-) -> (Vec<StoredSource>, Vec<MemoryEntrySource>) {
+/// The sources of the current entry `number`, as the runtime role reads them.
+async fn sources(f: &Fixture, number: i64) -> Vec<MemoryEntrySource> {
     let id = "SELECT memory_entry_id::text FROM storyos.memory_entry_versions
                WHERE project_id = $1::text::uuid AND entry_number = $2::text::numeric";
-    let project = scope.project_id.as_ref();
-    let row = admin.query(id, &[&project, &number.to_string()]).await;
+    let project = f.scope.project_id.as_ref();
+    let row = f.admin.query(id, &[&project, &number.to_string()]).await;
     let id: String = row.unwrap()[0].get(/*idx*/ 0);
-    let transaction = store
-        .begin_serializable_project_command_transaction(scope)
+    let transaction = f
+        .store
+        .begin_serializable_project_command_transaction(&f.scope)
         .await
         .unwrap();
     let client = &transaction.client;
-    let stored = stored_sources(client, scope, &id).await.unwrap();
-    let shown = read_sources(client, scope, &id).await.unwrap();
+    let (sources, _) = read_sources(client, &f.scope, &id, None).await.unwrap();
     transaction.rollback().await.unwrap();
-    (stored, shown)
+    sources
 }
 
 /// The Chapter at its Authoritative Revision now, as the source of a capture.
@@ -58,18 +49,8 @@ async fn chapter_source(f: &Fixture, chapter_id: &str) -> MemoryCaptureSource {
     }
 }
 
-/// The stored source of a Chapter whose last capture read `read`, with the head `head`.
-fn chapter(chapter_id: &str, read: &str, head: &str) -> StoredSource {
-    StoredSource::Chapter {
-        chapter_id: chapter_id.to_owned(),
-        revision_id: Some(read.to_owned()),
-        head_revision_id: Some(head.to_owned()),
-    }
-}
-
-/// An entry from a Chapter gives the Revision that its capture read. A move of the Chapter gives
-/// its new number, and its text is the same. An edit makes the text changed, and the entry still
-/// gives the Revision of the capture.
+/// An entry from a Chapter gives the Revision that its capture read, after a move of the Chapter,
+/// which gives its new number, and after an edit, which makes another Revision the current one.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_entry_gives_the_revision_that_its_capture_read_after_a_move_and_an_edit() {
@@ -79,8 +60,7 @@ async fn an_entry_gives_the_revision_that_its_capture_read_after_a_move_and_an_e
     let operations = [create("other", "渡口", json!([1]))];
     pass_on((&f.store, &f.admin), &f.scope, &source, &operations).await;
     let read = head(&f.admin, &chapter_a).await.0;
-    let now = async || sources(&f.store, &f.admin, &f.scope, 1).await;
-    let before = now().await;
+    let before = sources(&f, 1).await;
     let input = UpdateChapterInput {
         volume_id: None,
         chapter_id: ChapterId::new(chapter_a.as_str()),
@@ -90,80 +70,28 @@ async fn an_entry_gives_the_revision_that_its_capture_read_after_a_move_and_an_e
     };
     let call = issued(&f.store, &f.scope, 0x7143, &UPDATE_CHAPTER, input).await;
     update_chapter(&f.store, &call).await.unwrap();
-    let moved = now().await;
+    let moved = sources(&f, 1).await;
     f.edit((2, 0x7144), &chapter_a, &["风。"]).await;
-    let edited = now().await;
+    let edited = sources(&f, 1).await;
     let new = head(&f.admin, &chapter_a).await.0;
-    let shown = |address, text| vec![MemoryEntrySource::Chapter { address, text }];
+    let chapter = |address, current: &str| {
+        vec![MemoryEntrySource::Chapter {
+            address: Some(address),
+            captured_revision_ids: vec![read.clone()],
+            current_revision_id: Some(current.to_owned()),
+        }]
+    };
 
     assert_ne!(read, new);
     assert_eq!(
         [before, moved, edited],
-        [
-            (
-                vec![chapter(&chapter_a, &read, &read)],
-                shown(1, MemorySourceText::Same)
-            ),
-            (
-                vec![chapter(&chapter_a, &read, &read)],
-                shown(2, MemorySourceText::Same)
-            ),
-            (
-                vec![chapter(&chapter_a, &read, &new)],
-                shown(2, MemorySourceText::Changed)
-            ),
-        ]
+        [chapter(1, &read), chapter(2, &read), chapter(2, &new)]
     );
 }
 
-/// An entry of two captures of one Conversation names the Conversation one time, with the Runs of
-/// each capture.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_entry_of_a_conversation_gives_the_runs_of_each_capture() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let (scope, chapter_id, first) = project(&store, &admin, "715").await;
-    let MemoryCaptureSource::Conversation {
-        conversation_id,
-        first_run_id,
-        ..
-    } = first.clone()
-    else {
-        panic!("the source is a Conversation");
-    };
-    let operations = [create("character", "林舟", json!([1]))];
-    pass_on((&store, &admin), &scope, &first, &operations).await;
-    let mut later = Vec::new();
-    for prefix in ["716", "717"] {
-        let conversation = ConversationSelection::Existing {
-            conversation_id: conversation_id.clone(),
-        };
-        let run_id = admitted(&store, &scope, &chapter_id, prefix, "继续。", conversation).await;
-        complete(&store, &admin, &scope, &run_id).await;
-        later.push(run_id);
-    }
-    let second = MemoryCaptureSource::Conversation {
-        conversation_id: conversation_id.clone(),
-        first_run_id: later[0].clone(),
-        last_run_id: later[1].clone(),
-    };
-    pass_on((&store, &admin), &scope, &second, &[update(1, "他怕水。")]).await;
-
-    assert_eq!(
-        sources(&store, &admin, &scope, 1).await.1,
-        [MemoryEntrySource::Conversation {
-            conversation_id,
-            runs: vec![
-                (first_run_id.clone(), first_run_id),
-                (later[0].clone(), later[1].clone())
-            ],
-        }]
-    );
-}
-
-/// Two captures of one Chapter give two entries, and a pass merges them with a fact of a
-/// Conversation. The result names the Chapter one time, with the Revision of the last capture.
+/// Two captures of one Chapter give two entries, and a pass merges the second one into the first
+/// one with a fact of a Conversation. The result names the Chapter one time, with the Revision of
+/// each capture, and it names the Conversation.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn two_captures_of_one_chapter_and_a_merge_give_one_source() {
@@ -171,38 +99,40 @@ async fn two_captures_of_one_chapter_and_a_merge_give_one_source() {
     let (f, chapter_a, _) = fixture("701", 0x7020, &["雨夜。"]).await;
     let stores = (&f.store, &f.admin);
     let old = chapter_source(&f, &chapter_a).await;
+    let old_revision = head(&f.admin, &chapter_a).await.0;
     let operations = [create("other", "渡口", json!([1]))];
     pass_on(stores, &f.scope, &old, &operations).await;
     f.edit((2, 0x7023), &chapter_a, &["风。"]).await;
     let new = chapter_source(&f, &chapter_a).await;
+    let new_revision = head(&f.admin, &chapter_a).await.0;
     let operations = [create("other", "渡船", json!([1]))];
     pass_on(stores, &f.scope, &new, &operations).await;
     let talk = conversation_source(&f.admin, &f.scope).await;
     let operations = [merge(json!([1, 2]), "渡口")];
     pass_on(stores, &f.scope, &talk, &operations).await;
-    let number: i64 = f
-        .admin
-        .query_one(
-            "SELECT entry_number::bigint FROM storyos.memory_entry_versions
-              WHERE project_id = $1::text::uuid ORDER BY (state = 'current') DESC,
-                    memory_revision DESC LIMIT 1",
-            &[&f.scope.project_id.as_ref()],
-        )
-        .await
-        .unwrap()
-        .get(/*idx*/ 0);
-    let (stored, _) = sources(&f.store, &f.admin, &f.scope, number).await;
-    let chapters: Vec<_> = (stored.into_iter())
-        .filter(|source| matches!(source, StoredSource::Chapter { .. }))
-        .collect();
-    let head = head(&f.admin, &chapter_a).await.0;
+    let current = f.store.read_memory_entries(&f.scope).await;
+    let current = current.unwrap().unwrap().into_iter();
+    let chapter = MemoryEntrySource::Chapter {
+        address: Some(1),
+        captured_revision_ids: vec![old_revision, new_revision.clone()],
+        current_revision_id: Some(new_revision),
+    };
 
-    assert_eq!(chapters, [chapter(&chapter_a, &head, &head)]);
+    assert_eq!(
+        (
+            current.map(|entry| entry.number).collect::<Vec<_>>(),
+            sources(&f, 1).await
+        ),
+        (
+            vec![1],
+            vec![chapter, MemoryEntrySource::Conversation { live: true }]
+        )
+    );
 }
 
 /// A Run reads entries whose sources the Project does not have now: a deleted Chapter, and a
 /// Chapter and a Conversation of another Project, which give no ID and the words of a missing
-/// source. An entry with a Chapter and no capture, and an entry with no reference, say that the
+/// source, as an ID that is no UUID does. An entry with a Chapter and no capture, and an entry with no reference, say that the
 /// record is not there.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -217,8 +147,15 @@ async fn a_deleted_chapter_another_project_and_an_entry_with_no_reference_give_t
     else {
         panic!("the source is a Conversation");
     };
-    let rows = [(1, "甲"), (2, "乙"), (3, "丙"), (4, "丁")]
-        .map(|(number, title)| (number, "other", "author_request", title));
+    let rows = [
+        (1, "甲"),
+        (2, "乙"),
+        (3, "丙"),
+        (4, "丁"),
+        (5, "戊"),
+        (6, "己"),
+    ]
+    .map(|(number, title)| (number, "other", "author_request", title));
     seed(&f.admin, &f.scope, &rows).await;
     let source = chapter_source(&f, &fog).await;
     let operations = [create("other", "雾", json!([1]))];
@@ -229,6 +166,11 @@ async fn a_deleted_chapter_another_project_and_an_entry_with_no_reference_give_t
         (
             4,
             json!([{"kind": "conversation", "conversation_id": other_talk}]),
+        ),
+        (5, json!([{"kind": "chapter", "chapter_id": "no-uuid"}])),
+        (
+            6,
+            json!([{"kind": "conversation", "conversation_id": "no-uuid"}]),
         ),
     ];
     for (number, references) in references {
@@ -245,7 +187,7 @@ async fn a_deleted_chapter_another_project_and_an_entry_with_no_reference_give_t
     };
     let call = issued(&f.store, &f.scope, 0x7413, &DELETE_CHAPTER, input).await;
     delete_chapter(&f.store, &call).await.unwrap();
-    let message = "SCRIPT:read_memory_entry 1,2,3,4,5";
+    let message = "SCRIPT:read_memory_entry 1,2,3,4,5,6,7";
     let new = ConversationSelection::New;
     let run_id = admitted(&f.store, &f.scope, &chapter_a, "743", message, new).await;
     complete(&f.store, &f.admin, &f.scope, &run_id).await;
@@ -267,6 +209,8 @@ async fn a_deleted_chapter_another_project_and_an_entry_with_no_reference_give_t
         [
             "source: not recorded",
             "source_chapters_with_no_recorded_revision: 1",
+            "missing_source_chapters: count 1",
+            "missing_source_conversations: count 1",
             "missing_source_chapters: count 1",
             "missing_source_conversations: count 1",
             "missing_source_chapters: count 1",

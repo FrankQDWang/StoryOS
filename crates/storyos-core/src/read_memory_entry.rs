@@ -90,32 +90,66 @@ pub struct MemoryEntryRead {
     pub sources: Vec<MemoryEntrySource>,
 }
 
-/// One source of an entry at the time of a read.
+/// One source of an entry, with the facts of the store at the time of a read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MemoryEntrySource {
-    /// A live Chapter with its address in the Chapter list.
     Chapter {
-        address: i64,
-        text: MemorySourceText,
+        /// The address in the Chapter list, or `None` when the manuscript does not have the
+        /// Chapter now.
+        address: Option<i64>,
+        /// Each Revision of the Chapter that a capture of the entry read, one time.
+        captured_revision_ids: Vec<String>,
+        /// The Authoritative Revision of the Chapter now.
+        current_revision_id: Option<String>,
     },
-    /// A Chapter that the manuscript of the Project does not have now.
+    /// A Project Conversation, and whether the Project has it now.
+    Conversation { live: bool },
+}
+
+/// The state of one source in the result of a read.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum SourceState {
+    /// Each capture of the entry read the text that the Chapter has now.
+    UnchangedChapter,
+    /// One capture or more read another Revision than the current one.
+    ChangedChapter,
+    /// No capture of the entry gives a Revision.
+    ChapterWithNoRevision,
+    Conversation,
     MissingChapter,
-    /// A Project Conversation of the Project, with the first and the last Run of each capture.
-    Conversation {
-        conversation_id: String,
-        runs: Vec<(String, String)>,
-    },
-    /// A Project Conversation that the Project does not have now.
     MissingConversation,
 }
 
-/// The text of a source Chapter now, against the Revision that the last capture read.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MemorySourceText {
-    Same,
-    Changed,
-    /// No capture of the entry gives the Revision.
-    NotRecorded,
+impl MemoryEntrySource {
+    fn state(&self) -> SourceState {
+        match self {
+            Self::Chapter { address: None, .. } => SourceState::MissingChapter,
+            Self::Chapter {
+                captured_revision_ids,
+                current_revision_id,
+                ..
+            } => {
+                if captured_revision_ids.is_empty() {
+                    SourceState::ChapterWithNoRevision
+                } else if (captured_revision_ids.iter())
+                    .all(|captured| Some(captured) == current_revision_id.as_ref())
+                {
+                    SourceState::UnchangedChapter
+                } else {
+                    SourceState::ChangedChapter
+                }
+            }
+            Self::Conversation { live: true } => SourceState::Conversation,
+            Self::Conversation { live: false } => SourceState::MissingConversation,
+        }
+    }
+
+    fn address(&self) -> Option<i64> {
+        match self {
+            Self::Chapter { address, .. } => *address,
+            Self::Conversation { .. } => None,
+        }
+    }
 }
 
 /// The Chapter numbers of `addresses` in their order. Numbers above 0 that follow one another are
@@ -136,72 +170,46 @@ fn number_ranges(mut addresses: Vec<i64>) -> String {
     texts.collect::<Vec<_>>().join(", ")
 }
 
-/// The lines of `sources`, each one after a line break: the Chapters in one list for each state of
-/// their text, each Conversation with its Runs, and the count of the sources that the Project does
-/// not have now. An entry with no reference says that its source is not recorded.
+/// The lines of `sources`, each one after a line break: the numbers of the live Chapters in one
+/// list for each state of their text, and the count of each other kind. A Tool of the model takes
+/// no Revision ID, no Conversation ID, and no Run ID, so no line has one. An entry with no
+/// reference says that its source is not recorded.
 fn source_lines(sources: &[MemoryEntrySource]) -> String {
     if sources.is_empty() {
         return "\nsource: not recorded".to_owned();
     }
-    let mut lines = String::new();
-    for (key, state) in [
-        ("source_chapters", MemorySourceText::Same),
+    let of = |state| (sources.iter()).filter(move |source| source.state() == state);
+    let chapters = [
+        ("source_chapters", SourceState::UnchangedChapter),
         (
-            "source_chapters_changed_after_the_capture",
-            MemorySourceText::Changed,
+            "source_chapters_changed_after_a_capture",
+            SourceState::ChangedChapter,
         ),
         (
             "source_chapters_with_no_recorded_revision",
-            MemorySourceText::NotRecorded,
+            SourceState::ChapterWithNoRevision,
         ),
-    ] {
-        let addresses: Vec<i64> = (sources.iter())
-            .filter_map(|source| match source {
-                MemoryEntrySource::Chapter { address, text } if *text == state => Some(*address),
-                MemoryEntrySource::Chapter { .. }
-                | MemoryEntrySource::MissingChapter
-                | MemoryEntrySource::Conversation { .. }
-                | MemoryEntrySource::MissingConversation => None,
-            })
-            .collect();
-        if !addresses.is_empty() {
-            lines.push_str(&format!("\n{key}: {}", number_ranges(addresses)));
-        }
-    }
-    for source in sources {
-        if let MemoryEntrySource::Conversation {
-            conversation_id,
-            runs,
-        } = source
-        {
-            let runs: Vec<String> = (runs.iter())
-                .map(|(first, last)| match first == last {
-                    true => first.clone(),
-                    false => format!("{first} to {last}"),
-                })
-                .collect();
-            let runs = match runs.is_empty() {
-                true => "not recorded".to_owned(),
-                false => runs.join(", "),
-            };
-            lines.push_str(&format!(
-                "\nsource_conversation: {conversation_id}, Runs {runs}"
-            ));
-        }
-    }
-    for (key, missing) in [
-        ("missing_source_chapters", MemoryEntrySource::MissingChapter),
+    ]
+    .map(|(key, state)| {
+        let numbers = number_ranges(of(state).filter_map(MemoryEntrySource::address).collect());
+        (key, numbers)
+    });
+    let counts = [
+        ("source_conversations", SourceState::Conversation),
+        ("missing_source_chapters", SourceState::MissingChapter),
         (
             "missing_source_conversations",
-            MemoryEntrySource::MissingConversation,
+            SourceState::MissingConversation,
         ),
-    ] {
-        let count = sources.iter().filter(|source| **source == missing).count();
-        if count > 0 {
-            lines.push_str(&format!("\n{key}: count {count}"));
-        }
-    }
-    lines
+    ]
+    .map(|(key, state)| match of(state).count() {
+        0 => (key, String::new()),
+        count => (key, format!("count {count}")),
+    });
+    (chapters.into_iter().chain(counts))
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(key, value)| format!("\n{key}: {value}"))
+        .collect()
 }
 
 /// The text that the author wrote for a character entry, and the time of that text.

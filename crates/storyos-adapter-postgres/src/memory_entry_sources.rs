@@ -1,40 +1,22 @@
 //! The sources of a Memory Entry at the time of a read (issue 2801). The version of an entry names
 //! each source Chapter and Project Conversation. The pass that wrote a version names its
-//! observations, and the capture of an observation has the Revision or the Runs that it read.
+//! observations, and the capture of an observation has the Revision of the Chapter that it read.
 
 use std::collections::HashMap;
 
 use storyos_application::ProjectScope;
-use storyos_core::{MemoryEntrySource, MemoryFlagSource, MemorySourceReference, MemorySourceText};
+use storyos_core::{ChapterTitle, MemoryEntrySource, MemoryFlagSource, MemorySourceReference};
 
 use crate::listed_chapters::live_chapter_titles;
 use crate::statement_cache::Client;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// One source of an entry as the store has it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum StoredSource {
-    Chapter {
-        chapter_id: String,
-        /// The Revision that the last capture of the Chapter for the entry read.
-        revision_id: Option<String>,
-        /// The Authoritative Revision now.
-        head_revision_id: Option<String>,
-    },
-    Conversation {
-        conversation_id: String,
-        /// Whether the Project has the Conversation now.
-        live: bool,
-        runs: Vec<(String, String)>,
-    },
-}
-
-/// Each capture that the text of the entry `memory_entry_id` comes from, in the order of their
-/// starts. Each `part` is the entry, an entry that a merge put into it, or a capture that one of
+/// Each Revision of a Chapter that a capture read for the text of the entry `memory_entry_id`, one
+/// time. Each `part` is the entry, an entry that a merge put into it, or a capture that one of
 /// them used. A flag is no source of the text. The path functions return arrays, because a scan of
 /// each operation makes the planner expect millions of rows.
-const CAPTURES_OF_ENTRY: &str = "
+const REVISIONS_OF_ENTRY: &str = "
     WITH RECURSIVE part(entry_number, capture_id) AS (
       (SELECT entry_number::numeric, NULL::uuid
          FROM storyos.memory_entry_versions
@@ -62,25 +44,30 @@ const CAPTURES_OF_ENTRY: &str = "
                  FROM jsonb_array_elements(
                         jsonb_path_query_array(used, '$[*].observations[*]')) AS number
              ) AS found(entry_number, capture_id))
-    SELECT capture.chapter_id::text, capture.chapter_revision_id::text,
-           capture.conversation_id::text, capture.first_run_id::text, capture.last_run_id::text
+    SELECT DISTINCT capture.chapter_id::text, capture.chapter_revision_id::text
       FROM part
       JOIN storyos.memory_captures AS capture
         ON (capture.owner_user_id, capture.project_id, capture.capture_id) =
            ($1::text::uuid, $2::text::uuid, part.capture_id)
-     ORDER BY capture.started_at, capture.capture_id";
+     WHERE capture.chapter_id IS NOT NULL
+     ORDER BY 1, 2";
 
 /// Each source reference of the last version of the entry `memory_entry_id`, in order, with the
-/// Authoritative Revision of its Chapter now, and whether the Project has its Conversation now.
+/// Authoritative Revision of its Chapter now, and whether the Project has its Conversation now. An
+/// ID that is no UUID names nothing.
 const REFERENCES_OF_ENTRY: &str = "
     SELECT source.reference::text,
            (SELECT head.current_revision_id::text FROM storyos.authoritative_heads AS head
              WHERE (head.owner_user_id, head.project_id, head.manuscript_object_id) =
-                   ($1::text::uuid, $2::text::uuid, (source.reference ->> 'chapter_id')::uuid)),
+                   ($1::text::uuid, $2::text::uuid,
+                    CASE WHEN pg_input_is_valid(source.reference ->> 'chapter_id', 'uuid')
+                         THEN (source.reference ->> 'chapter_id')::uuid END)),
            EXISTS (SELECT 1 FROM storyos.project_conversations AS talk
                     WHERE (talk.owner_user_id, talk.project_id, talk.conversation_id) =
                           ($1::text::uuid, $2::text::uuid,
-                           (source.reference ->> 'conversation_id')::uuid))
+                           CASE WHEN pg_input_is_valid(
+                                       source.reference ->> 'conversation_id', 'uuid')
+                                THEN (source.reference ->> 'conversation_id')::uuid END))
       FROM (SELECT source_references FROM storyos.memory_entry_versions
              WHERE (owner_user_id, project_id, memory_entry_id) =
                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
@@ -89,121 +76,65 @@ const REFERENCES_OF_ENTRY: &str = "
              WITH ORDINALITY AS source(reference, place)
      ORDER BY source.place";
 
-/// The sources of the last version of the entry `memory_entry_id`, in the order of its references,
-/// with what its captures read. The reference of an entry of the author has the Run of the request.
-pub(crate) async fn stored_sources(
-    client: &Client,
-    scope: &ProjectScope,
-    memory_entry_id: &str,
-) -> Result<Vec<StoredSource>, BoxError> {
-    let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-    let keys: [&(dyn tokio_postgres::types::ToSql + Sync); 3] =
-        [&owner, &project, &memory_entry_id];
-    let (captures, references) = tokio::join!(
-        biased;
-        client.query(CAPTURES_OF_ENTRY, &keys),
-        client.query(REFERENCES_OF_ENTRY, &keys),
-    );
-    let mut revisions: HashMap<String, String> = HashMap::new();
-    let mut runs: HashMap<String, Vec<(String, String)>> = HashMap::new();
-    for capture in captures? {
-        match capture.get::<_, Option<String>>(0) {
-            // The last capture of a Chapter gives its Revision.
-            Some(chapter_id) => {
-                revisions.insert(chapter_id, capture.get(1));
-            }
-            None => {
-                (runs.entry(capture.get(2)).or_default()).push((capture.get(3), capture.get(4)))
-            }
-        }
-    }
-    let sources = references?.into_iter().filter_map(|row| {
-        // A reference in another form is no source, and the entry stays readable.
-        Some(match serde_json::from_str(row.get(0)).ok()? {
-            MemorySourceReference::Chapter { chapter_id } => StoredSource::Chapter {
-                revision_id: revisions.remove(&chapter_id),
-                head_revision_id: row.get(1),
-                chapter_id,
-            },
-            MemorySourceReference::Conversation {
-                conversation_id,
-                run_id,
-                ..
-            } => StoredSource::Conversation {
-                live: row.get(2),
-                runs: match run_id {
-                    Some(run_id) => vec![(run_id.clone(), run_id)],
-                    None => runs.remove(&conversation_id).unwrap_or_default(),
-                },
-                conversation_id,
-            },
-        })
-    });
-    Ok(sources.collect())
-}
-
-/// The sources of the entry `memory_entry_id` now.
+/// The sources of the last version of the entry `memory_entry_id` now, in the order of its
+/// references, and the source of its flag `flag` now.
 pub(crate) async fn read_sources(
     client: &Client,
     scope: &ProjectScope,
     memory_entry_id: &str,
-) -> Result<Vec<MemoryEntrySource>, BoxError> {
-    let (stored, live) = tokio::join!(
+    flag: Option<&str>,
+) -> Result<(Vec<MemoryEntrySource>, Option<MemoryFlagSource>), BoxError> {
+    let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
+    let keys: [&(dyn tokio_postgres::types::ToSql + Sync); 3] =
+        [&owner, &project, &memory_entry_id];
+    let (captured, references, live) = tokio::join!(
         biased;
-        stored_sources(client, scope, memory_entry_id),
+        client.query(REVISIONS_OF_ENTRY, &keys),
+        client.query(REFERENCES_OF_ENTRY, &keys),
         live_chapter_titles(client, scope),
     );
-    let addresses: HashMap<String, i64> = (live?.into_iter())
-        .map(|(chapter_id, title)| (chapter_id, title.address))
-        .collect();
-    let sources = stored?.into_iter().map(|source| match source {
-        StoredSource::Chapter {
-            chapter_id,
-            revision_id,
-            head_revision_id,
-        } => match addresses.get(&chapter_id) {
-            Some(&address) => MemoryEntrySource::Chapter {
-                address,
-                text: match revision_id {
-                    None => MemorySourceText::NotRecorded,
-                    read if read == head_revision_id => MemorySourceText::Same,
-                    Some(_) => MemorySourceText::Changed,
-                },
+    let live: HashMap<String, ChapterTitle> = live?.into_iter().collect();
+    let mut revisions: HashMap<String, Vec<String>> = HashMap::new();
+    for row in captured? {
+        (revisions.entry(row.get(0)).or_default()).push(row.get(1));
+    }
+    let sources = references?.into_iter().filter_map(|row| {
+        // A reference in another form is no source, and the entry stays readable.
+        Some(match serde_json::from_str(row.get(0)).ok()? {
+            MemorySourceReference::Chapter { chapter_id } => MemoryEntrySource::Chapter {
+                address: live.get(&chapter_id).map(|title| title.address),
+                captured_revision_ids: revisions.remove(&chapter_id).unwrap_or_default(),
+                current_revision_id: row.get(1),
             },
-            None => MemoryEntrySource::MissingChapter,
-        },
-        StoredSource::Conversation {
-            conversation_id,
-            live: true,
-            runs,
-        } => MemoryEntrySource::Conversation {
-            conversation_id,
-            runs,
-        },
-        StoredSource::Conversation { live: false, .. } => MemoryEntrySource::MissingConversation,
+            MemorySourceReference::Conversation { .. } => {
+                MemoryEntrySource::Conversation { live: row.get(2) }
+            }
+        })
     });
-    Ok(sources.collect())
+    let flag = match flag {
+        Some(flag) => Some(flag_source(client, scope, &live, flag).await?),
+        None => None,
+    };
+    Ok((sources.collect(), flag))
 }
 
-/// The source of a flag now: a live Chapter with its address in the Chapter list, a Project
+/// The source of a flag now: a Chapter of `live` with its address in the Chapter list, a Project
 /// Conversation of the Project, or a source that the Project does not have now.
-pub(crate) async fn flag_source(
+async fn flag_source(
     client: &Client,
     scope: &ProjectScope,
+    live: &HashMap<String, ChapterTitle>,
     source: &str,
 ) -> Result<MemoryFlagSource, BoxError> {
     let source = serde_json::from_str::<MemorySourceReference>(source).ok();
     Ok(match source {
         Some(MemorySourceReference::Chapter { chapter_id }) => {
-            let chapters = live_chapter_titles(client, scope).await?;
-            (chapters.into_iter())
-                .find(|(live, _)| *live == chapter_id)
-                .map_or(MemoryFlagSource::Unavailable, |(_, title)| {
-                    MemoryFlagSource::Chapter {
-                        address: title.address,
-                        title: title.shown,
-                    }
-                })
+            (live.get(&chapter_id)).map_or(MemoryFlagSource::Unavailable, |title| {
+                MemoryFlagSource::Chapter {
+                    address: title.address,
+                    title: title.shown.clone(),
+                }
+            })
         }
         Some(MemorySourceReference::Conversation {
             conversation_id, ..

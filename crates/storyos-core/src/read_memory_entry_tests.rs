@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::{
     MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryEntrySource, MemoryFlagSource,
-    MemoryReadFlag, MemorySourceText, READ_MEMORY_ENTRY_TOOL_SPEC,
+    MemoryReadFlag, READ_MEMORY_ENTRY_TOOL_SPEC,
 };
 use crate::shared_tests::exposure_facts;
 use crate::{
@@ -316,9 +316,10 @@ fn a_read_of_an_edited_character_entry_names_the_text_of_the_author() {
 }
 
 /// Issue 2801: the result names each source Chapter by its number, with a range for the numbers
-/// that follow one another, in one line for each state of its text. It names each source
-/// Conversation with the Runs of its captures, and it counts the sources that the Project does not
-/// have now. An entry with no reference says that its source is not recorded.
+/// that follow one another, in one line for each state of its text. A Chapter is unchanged only
+/// when each capture of the entry read its current Revision. The result counts the source
+/// Conversations and the sources that the Project does not have now, and it has no ID. An entry
+/// with no reference says that its source is not recorded.
 #[test]
 fn a_read_names_each_source_and_its_state() {
     let lines = |sources| {
@@ -341,40 +342,35 @@ fn a_read_names_each_source_and_its_state() {
         let after = head.split_once("changed_at: 2027-01-02T08:00:00.000Z\n");
         after.unwrap().1.to_owned()
     };
-    let chapter = |address, text| MemoryEntrySource::Chapter { address, text };
-    let runs = |first: &str, last: &str| (first.to_owned(), last.to_owned());
-    let conversation = |id: &str, runs| MemoryEntrySource::Conversation {
-        conversation_id: id.to_owned(),
-        runs,
+    let chapter = |address, captured: &[&str]| MemoryEntrySource::Chapter {
+        address,
+        captured_revision_ids: captured.iter().map(ToString::to_string).collect(),
+        current_revision_id: Some("now".to_owned()),
     };
     let mixed = vec![
-        chapter(3, MemorySourceText::Same),
-        chapter(5, MemorySourceText::Changed),
-        chapter(1, MemorySourceText::Same),
-        MemoryEntrySource::MissingChapter,
-        chapter(2, MemorySourceText::Same),
-        chapter(-1, MemorySourceText::Same),
-        chapter(-2, MemorySourceText::Same),
-        chapter(4, MemorySourceText::Changed),
-        chapter(9, MemorySourceText::Same),
-        chapter(7, MemorySourceText::NotRecorded),
-        conversation(
-            "talk-1",
-            vec![runs("run-1", "run-2"), runs("run-5", "run-5")],
-        ),
-        conversation("talk-2", Vec::new()),
-        MemoryEntrySource::MissingConversation,
-        MemoryEntrySource::MissingChapter,
+        chapter(Some(3), &["now"]),
+        chapter(Some(5), &["before", "now"]),
+        chapter(Some(1), &["now"]),
+        chapter(None, &["now"]),
+        MemoryEntrySource::Conversation { live: true },
+        chapter(Some(2), &["now"]),
+        chapter(Some(-1), &["now"]),
+        chapter(Some(-2), &["now"]),
+        chapter(Some(4), &["before"]),
+        chapter(Some(9), &["now"]),
+        chapter(Some(7), &[]),
+        MemoryEntrySource::Conversation { live: false },
+        MemoryEntrySource::Conversation { live: true },
+        chapter(None, &[]),
     ];
     assert_eq!(
         [lines(Vec::new()), lines(mixed)],
         [
             "source: not recorded",
             "source_chapters: -2, -1, 1–3, 9\n\
-             source_chapters_changed_after_the_capture: 4–5\n\
+             source_chapters_changed_after_a_capture: 4–5\n\
              source_chapters_with_no_recorded_revision: 7\n\
-             source_conversation: talk-1, Runs run-1 to run-2, run-5\n\
-             source_conversation: talk-2, Runs not recorded\n\
+             source_conversations: count 2\n\
              missing_source_chapters: count 2\n\
              missing_source_conversations: count 1",
         ]

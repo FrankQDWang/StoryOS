@@ -36,15 +36,15 @@ fn settled(text: &str) -> Value {
 }
 
 /// The result of a read of the current version of the entry `number` of the Project of `scope`,
-/// with the time of the write of that version. Its source is the Run of the write, or none.
+/// with the time of the write of that version. Its source is the Conversation of the write, or none.
 async fn read_result(admin: &Client, scope: &ProjectScope, number: i64) -> String {
     let row = admin
         .query_one(
             "SELECT entry_type, title, description, origin, text,
                     to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-                    COALESCE('source_conversation: ' ||
-                             (source_references #>> '{0,conversation_id}') || ', Runs ' ||
-                             (source_references #>> '{0,run_id}'), 'source: not recorded')
+                    CASE jsonb_array_length(source_references)
+                      WHEN 1 THEN 'source_conversations: count 1'
+                      ELSE 'source: not recorded' END
                FROM storyos.memory_entry_versions
               WHERE project_id = $1::text::uuid AND entry_number = $2::text::numeric
               ORDER BY memory_revision DESC LIMIT 1",
