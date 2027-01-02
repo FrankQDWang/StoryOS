@@ -7,8 +7,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::read_chapter::{block_line, bounded_result};
-use crate::unshown_blocks::cut_chars;
+use crate::read_chapter::{BlockPart, block_line, bounded_blocks};
 use crate::{
     IntakeRefusal, ReadableChapter, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
     ToolResultText, ToolSpec,
@@ -122,8 +121,8 @@ pub fn exact_matches<'a>(text: &'a str, query: &'a str) -> impl Iterator<Item = 
 /// `after_block_id`, while the `tool_result` item of the call, with its boundary and its escape,
 /// fits in the item limit. The header has the counts of the whole manuscript. When a later Block
 /// has a match, the last line gives the Block that the next search goes on after. When the first
-/// Block does not fit with that line, the result has only the first Block and the line, and the
-/// bounded projection cuts it.
+/// Block does not fit with that line, the result has only the start of the first Block, the line
+/// that says it, and the last line, and it is not complete.
 pub fn admit_manuscript_search(
     chapters: &[ReadableChapter],
     query: &str,
@@ -149,11 +148,11 @@ pub fn admit_manuscript_search(
     let found: usize = hits.iter().map(|(_, _, count)| count).sum();
     let blocks = hits.len();
     let hits = &hits[skipped..];
-    let header = |returned: usize| {
+    let header = |returned: usize, cut: bool| {
         crate::project_archive::canonical_json(&json!({
             "query": query,
             "matches": found,
-            "complete": returned == hits.len(),
+            "complete": returned == hits.len() && !cut,
             "blocks": blocks,
             "blocks_returned": returned,
         }))
@@ -165,7 +164,7 @@ pub fn admit_manuscript_search(
         };
         return Ok(crate::host_tool_result(&format!(
             "{}\n{sentence}",
-            header(0)
+            header(0, false)
         )));
     }
     let readable = |(chapter, block, _): (usize, usize, usize)| &chapters[chapter].blocks[block];
@@ -173,7 +172,7 @@ pub fn admit_manuscript_search(
         1 => "1 match".to_owned(),
         count => format!("{count} matches"),
     };
-    let parts: Vec<String> = (hits.iter().enumerate())
+    let parts: Vec<BlockPart> = (hits.iter().enumerate())
         .map(|(index, &hit)| {
             let (chapter, block, count) = hit;
             let read = &chapters[chapter];
@@ -191,7 +190,10 @@ pub fn admit_manuscript_search(
             };
             let readable = readable(hit);
             let line = block_line(block + 1, Some(&matches(count)), &readable.block_id);
-            format!("{chapter_line}\n{line}\n{}", readable.text)
+            BlockPart {
+                before: format!("{chapter_line}\n{line}\n"),
+                text: readable.text.clone(),
+            }
         })
         .collect();
     // An incomplete result keeps one Block or more.
@@ -203,12 +205,14 @@ pub fn admit_manuscript_search(
             readable(hits[kept - 1]).block_id
         )
     };
-    let (mut result, kept) = bounded_result(&parts, header, more, call_id);
-    // The projection cuts one Block that is over the limit, and a part is no read of the Block.
-    let (chapter, block, count) = hits[0];
-    let first = readable(hits[0]);
-    let line = block_line(block + 1, Some(&matches(count)), &first.block_id);
-    let cut = cut_chars(&result.text, &line, first.text.chars().count(), call_id);
+    let (chapter, block, _) = hits[0];
+    let cut_line = format!(
+        "\n[The text of block {} is cut here because of the length limit of one result. This \
+         result does not have the matches after the cut. read_chapter has the same limit.]",
+        block + 1
+    );
+    let (mut result, kept, cut) = bounded_blocks(&parts, header, more, &cut_line, call_id);
+    // A part is no read of the Block.
     result.shown_chapters = crate::ShownChapter::each_once(
         (hits[..kept].iter()).map(|&hit| {
             let whole = cut.is_none().then_some(readable(hit).block_id.as_str());

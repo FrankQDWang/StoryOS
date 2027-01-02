@@ -412,8 +412,9 @@ fn a_range_outside_the_chapter_is_refused_with_the_count_of_its_blocks() {
 
 /// ADR 0052: the item of a result, with its boundary and its escape, is at
 /// or below the item limit. Whole Blocks fit from the first Block of the range, and the first
-/// Block that does not fit ends the result with one line. A first Block alone above the limit is
-/// the whole result, and the bounded projection cuts it.
+/// Block that does not fit ends the result with one line. A first Block that does not fit with that
+/// line is cut, its text fills the item to the limit, and a line says it before the line of the next
+/// Blocks.
 #[test]
 fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let header = |blocks: usize, first: usize, last: usize| {
@@ -447,8 +448,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     // One more `<` puts the whole Chapter above the limit, so the result stops at block 2.
     let above = format!("{at_limit}<<<<");
     let cut = read(&[&first, &above], None);
-    // A first Block that fits alone but not with the line after it: the result has the first
-    // Block and the line, and the bounded projection cuts it (#1605 round 1).
+    // A first Block that fits alone but not with the line after it (#1605 round 1).
     let one = item_tokens(&format!("{}\n[block 1] [block_id: b1]\n", header(2, 1, 1)));
     let fills = filler(CONTEXT_ITEM_TOKEN_LIMIT - one);
     let alone = read(&[&fills, "Rain."], None);
@@ -458,8 +458,11 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
              the blocks after it. Read them with first_block {next}.]"
         )
     };
-    let projected =
-        ToolResultProjection::Ok(&alone).bounded_text("call-1", CONTEXT_ITEM_TOKEN_LIMIT);
+    let cut_line = "\n[Block 1 is cut here because of the length limit of one result. This result \
+                    does not have its text after the cut.]";
+    let start = format!("{}\n[block 1] [block_id: b1]\n", header(2, 1, 1));
+    let end = format!("{cut_line}{}", notice(2));
+    let kept = filler(CONTEXT_ITEM_TOKEN_LIMIT - item_tokens(&format!("{start}{end}")));
     // The bound applies from the first Block of the range: the second read gives block 2, and a
     // range that starts at block 1 of three Blocks stops after block 1.
     let rest = read(&[&first, &above], Some(2));
@@ -479,18 +482,12 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
                 header(2, 1, 1),
                 notice(2)
             ),
-            alone
-                == format!(
-                    "{}\n[block 1] [block_id: b1]\n{fills}{}",
-                    header(2, 1, 1),
-                    notice(2)
-                ),
+            alone == format!("{start}{kept}{end}"),
             item_tokens(&format!(
                 "{}\n[block 1] [block_id: b1]\n{fills}",
                 header(2, 1, 1)
             )) <= CONTEXT_ITEM_TOKEN_LIMIT,
-            projected.kept_result_tokens.is_some(),
-            count_context_item_tokens(&projected.text) <= CONTEXT_ITEM_TOKEN_LIMIT,
+            item_tokens(&alone) <= CONTEXT_ITEM_TOKEN_LIMIT,
             rest == format!("{}\n[block 2] [block_id: b2]\n{above}", header(2, 2, 2)),
             from_one
                 == format!(
@@ -499,7 +496,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
                     notice(2)
                 ),
         ),
-        (true, true, true, true, true, true, true, true, true, true)
+        (true, true, true, true, true, true, true, true, true)
     );
 }
 
@@ -534,7 +531,7 @@ fn the_result_of_read_chapter_has_the_manuscript_read_class() {
 }
 
 /// The record of a read has the Blocks of the range that do not fit, and the part of a Block that the
-/// projection cuts.
+/// result cuts.
 #[test]
 fn a_read_records_the_blocks_that_it_leaves_out_and_the_part_that_it_cuts() {
     let long = "word ".repeat(5_000);

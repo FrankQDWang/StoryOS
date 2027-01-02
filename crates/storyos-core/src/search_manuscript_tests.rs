@@ -173,14 +173,30 @@ fn the_exact_match_finds_each_match_of_one_block_from_its_start_with_no_overlap(
             starts("雾中雾", "雾"),
             starts("Rain.", ""),
             starts("Rain.", "rain"),
+            starts("Reed OR reed (AND).", "Reed"),
+            starts("Reed OR reed (AND).", "reed"),
+            starts("Reed OR reed (AND).", "OR"),
+            starts("Reed OR reed (AND).", "(AND)."),
+            starts("Reed met reed.", "Reed OR reed"),
         ],
-        [vec![0, 16], vec![0, 2], vec![0, 6], vec![], vec![]]
+        [
+            vec![0, 16],
+            vec![0, 2],
+            vec![0, 6],
+            vec![],
+            vec![],
+            vec![0],
+            vec![8],
+            vec![5],
+            vec![13],
+            vec![],
+        ]
     );
 }
 
 /// The result is one header line, the line of each Chapter that has a returned Block, and each
 /// returned Block with its position and its count of matches. A match does not go across two
-/// Blocks.
+/// Blocks. A Chapter with no number has its own address and stays at its place in the manuscript.
 #[test]
 fn a_search_gives_each_block_with_a_match_below_the_line_of_its_chapter() {
     let chapters = [
@@ -190,31 +206,37 @@ fn a_search_gives_each_block_with_a_match_below_the_line_of_its_chapter() {
             &["Lin <ran>. Lin & \"Mei\".", "No one.", "Lin"],
         ),
         chapter(2, "Empty", &[]),
+        chapter(-1, "Interlude", &["Lin."]),
         chapter(3, "Fog", &["Li", "n came.", "Then Lin."]),
     ];
     assert_eq!(
         search(&chapters, "Lin"),
-        "{\"blocks\":3,\"blocks_returned\":3,\"complete\":true,\"matches\":4,\"query\":\"Lin\"}\n\
+        "{\"blocks\":4,\"blocks_returned\":4,\"complete\":true,\"matches\":5,\"query\":\"Lin\"}\n\
          {\"chapter\":1,\"chapter_id\":\"chapter-Harbor\",\"revision_id\":\"revision-Harbor\",\"title\":\"Harbor\"}\n\
          [block 1: 2 matches] [block_id: Harbor-1]\nLin <ran>. Lin & \"Mei\".\n\
          [block 3: 1 match] [block_id: Harbor-3]\nLin\n\
+         {\"chapter\":-1,\"chapter_id\":\"chapter-Interlude\",\"revision_id\":\"revision-Interlude\",\"title\":\"Interlude\"}\n\
+         [block 1: 1 match] [block_id: Interlude-1]\nLin.\n\
          {\"chapter\":3,\"chapter_id\":\"chapter-Fog\",\"revision_id\":\"revision-Fog\",\"title\":\"Fog\"}\n\
          [block 3: 1 match] [block_id: Fog-3]\nThen Lin."
     );
 }
 
-/// A search with no match settles with the header and one sentence.
+/// A search with no match settles with the header and one sentence. A title is no text of a Block.
 #[test]
 fn a_search_with_no_match_says_that_it_is_not_a_failure() {
     assert_eq!(
         [
             search(&[chapter(1, "Harbor", &["Rain."])], "lin"),
             search(&[], "Lin"),
+            search(&[chapter(1, "Harbor", &["Rain."])], "Harbor"),
         ],
         [
             "{\"blocks\":0,\"blocks_returned\":0,\"complete\":true,\"matches\":0,\"query\":\"lin\"}\n\
              No Block of the manuscript has this exact text, and this is not a failure.",
             "{\"blocks\":0,\"blocks_returned\":0,\"complete\":true,\"matches\":0,\"query\":\"Lin\"}\n\
+             No Block of the manuscript has this exact text, and this is not a failure.",
+            "{\"blocks\":0,\"blocks_returned\":0,\"complete\":true,\"matches\":0,\"query\":\"Harbor\"}\n\
              No Block of the manuscript has this exact text, and this is not a failure."
         ]
     );
@@ -332,7 +354,7 @@ fn the_start_of_a_search_is_a_block_of_the_manuscript() {
 /// ADR 0052: the item of a result, with its boundary and its escape, is at
 /// or below the item limit. Whole Blocks fit in manuscript order, and the first Block that does
 /// not fit ends the result with one line. A first Block that does not fit with that line is the
-/// only Block, and the bounded projection cuts it.
+/// only Block, and its text fills the item to the limit.
 #[test]
 fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let header = |returned: usize| {
@@ -364,8 +386,12 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     ));
     let fills = format!("Lin{}", filler(CONTEXT_ITEM_TOKEN_LIMIT - one));
     let alone = result(&fills, "Lin");
-    let projected =
-        ToolResultProjection::Ok(&alone).bounded_text("call-1", CONTEXT_ITEM_TOKEN_LIMIT);
+    let cut_line = "\n[The text of block 1 is cut here because of the length limit of one result. \
+                    This result does not have the matches after the cut. read_chapter has the \
+                    same limit.]";
+    let start = format!("{}\n[block 1: 1 match] [block_id: Long-1]\n", header(1));
+    let rest = item_tokens(&format!("{start}Lin{cut_line}{more}"));
+    let kept = filler(CONTEXT_ITEM_TOKEN_LIMIT - rest);
 
     assert_eq!(
         (
@@ -381,15 +407,10 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
                 header(1)
             ),
             item_tokens(&cut) <= CONTEXT_ITEM_TOKEN_LIMIT,
-            alone
-                == format!(
-                    "{}\n[block 1: 1 match] [block_id: Long-1]\n{fills}{more}",
-                    header(1)
-                ),
-            projected.kept_result_tokens.is_some(),
-            count_context_item_tokens(&projected.text) <= CONTEXT_ITEM_TOKEN_LIMIT,
+            alone == format!("{start}Lin{kept}{cut_line}{more}"),
+            item_tokens(&alone) <= CONTEXT_ITEM_TOKEN_LIMIT,
         ),
-        (true, true, true, true, true, true, true, true)
+        (true, true, true, true, true, true, true)
     );
 }
 
@@ -420,7 +441,7 @@ fn shown(title: &str, blocks: &[&str]) -> ShownChapter {
 
 /// ADR 0117: the result names, once each and in result order, the Chapters of the Blocks that
 /// it shows, with these Blocks. A Chapter whose Blocks the item limit cuts off is not in the list, and
-/// a Block that the projection cuts is no read of the Block.
+/// a cut Block is no read of the Block.
 #[test]
 fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
     let chapters = [
@@ -463,7 +484,7 @@ fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
 }
 
 /// The record of a result names each found Block that the result does not show as a whole: the later
-/// hits by their numbers, and the part of the one Block that the projection cuts.
+/// hits by their numbers, and the part of the one Block that the result cuts.
 #[test]
 fn a_search_records_the_hits_that_it_leaves_out_and_the_part_that_it_cuts() {
     let limit = usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap();
@@ -497,4 +518,43 @@ fn a_search_records_the_hits_that_it_leaves_out_and_the_part_that_it_cuts() {
 
     let rest = admit_manuscript_search(&chapters, "Lin", Some("Harbor-1"), "call-1").unwrap();
     assert_eq!(rest.unshown_blocks, crate::UnshownBlocks::default());
+}
+
+/// A Block that has more text than one result holds is cut in the result, and the result says it: it
+/// is not complete, and a line gives the cut. The line of the later Blocks with a match follows, so
+/// the next search goes on after the cut Block.
+#[test]
+fn a_cut_block_is_not_complete_and_the_later_blocks_stay_in_reach() {
+    let limit = usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap();
+    let long = format!("Lin{}Lin", "x".repeat(limit));
+    let cut = "\n[The text of block 1 is cut here because of the length limit of one result. This \
+               result does not have the matches after the cut. read_chapter has the same limit.]";
+    let alone = search(&[chapter(1, "Harbor", &[&long])], "Lin");
+    let chapters = [chapter(1, "Harbor", &[&long, "Then Lin."])];
+    let first = search(&chapters, "Lin");
+    let rest = search_after(&chapters, "Lin", next_start(&first).unwrap());
+
+    assert_eq!(
+        (
+            alone.lines().next().unwrap(),
+            alone.ends_with(&format!("x{cut}")),
+            first.lines().next().unwrap(),
+            first.ends_with(&format!(
+                "x{cut}\n[This result does not have the other 1 Blocks with a match. To go on, \
+                 search the same text with after_block_id \"Harbor-1\".]"
+            )),
+            rest.lines().next().unwrap(),
+        ),
+        (
+            "{\"blocks\":1,\"blocks_returned\":1,\"complete\":false,\"matches\":2,\"query\":\"Lin\"}",
+            true,
+            "{\"blocks\":2,\"blocks_returned\":1,\"complete\":false,\"matches\":3,\"query\":\"Lin\"}",
+            true,
+            "{\"blocks\":2,\"blocks_returned\":1,\"complete\":true,\"matches\":3,\"query\":\"Lin\"}",
+        )
+    );
+    // The model gets the lines at the end: the item is in the limit, and no projection cuts it.
+    for text in [&alone, &first] {
+        assert!((limit - 6..=limit).contains(&usize::try_from(item_tokens(text)).unwrap()));
+    }
 }
