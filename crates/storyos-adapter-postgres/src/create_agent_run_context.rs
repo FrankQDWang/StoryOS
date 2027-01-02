@@ -258,20 +258,15 @@ async fn name_changed_chapters(
     working: &WorkingChapters,
     record: &mut storyos_core::CurrentPassageAssemblyRecord,
 ) -> Result<(), CreateAgentRunError> {
-    let (scope, own_reads) = (command.project_scope, command.shown_chapters);
-    let mut reads = match &command.run_facts {
+    let scope = command.project_scope;
+    let earlier = match &command.run_facts {
         RunFacts::Start(facts) => facts.earlier_reads.clone(),
         RunFacts::Stored => {
             continued_reads(client, scope, TurnsBefore::Run(command.run_id)).await?
         }
     };
-    let own = changed_chapters(client, scope, working, record, own_reads).await?;
-    let continued = if reads.is_empty() {
-        own.clone()
-    } else {
-        reads.extend_from_slice(own_reads);
-        changed_chapters(client, scope, working, record, &reads).await?
-    };
+    let own = command.shown_chapters;
+    let [own, continued] = changed_chapters(client, scope, working, record, &earlier, own).await?;
     record.operation_requirement.changed_chapters = own;
     record.operation_requirement.continued_changed_chapters = continued;
     Ok(())

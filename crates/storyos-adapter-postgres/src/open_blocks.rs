@@ -2,17 +2,19 @@
 //! each Block of the last Chapter Revision that the Run got of each Chapter. The Run got a Chapter
 //! Revision from the Working text of a request or from the result of a manuscript Host Tool.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use storyos_application::{
     ClaimedAgentRun, CompleteAgentRunError, CreateAgentRunError, ProjectScope,
 };
 use storyos_core::{
-    CurrentPassageAssemblyRecord, DeclaredLocation, GotChapterBlocks, GotChapters, NumberedHead,
-    OpenCandidate, ShownChapter, ToolResultText,
+    CurrentPassageAssemblyRecord, DeclaredLocation, GotChapterBlocks, GotChapters, LastGot,
+    NumberedHead, OpenCandidate, ShownChapter, ToolResultText,
 };
 
+use crate::agent_run_continued_reads::continued_reads;
 use crate::agent_run_work::complete_unavailable;
+use crate::create_agent_run::earlier_turns::TurnsBefore;
 use crate::listed_chapters::WorkingChapters;
 
 /// Keeps on the Model Attempt of the settled call `tool_call_id` of a manuscript Host Tool the
@@ -61,41 +63,86 @@ pub(crate) struct OpenSet {
 }
 
 /// The open set of a `propose_edit` call of the active decision for the request targets
-/// `request` (`storyos_core::open_set`, ADR 0117).
+/// `request` (`storyos_core::open_set`, ADR 0117). Only the Run decides which Blocks are in it. The text of
+/// a Block is the last one that the model read, also in an earlier Run whose response the Run continues
+/// (ADR 0173).
 pub(crate) async fn open_set(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     request: Vec<DeclaredLocation>,
 ) -> Result<OpenSet, CompleteAgentRunError> {
-    let got = storyos_core::last_got(got_facts(client, claim).await?);
+    let (mut shown, got) = reads(client, claim).await?;
     if got.revisions.is_empty() {
         return Ok(OpenSet {
             locations: request,
             candidates: got.open_candidates,
         });
     }
-    let read: BTreeSet<(&str, &str)> = (storyos_core::latest_reads(&got.shown).iter())
-        .map(|shown| (shown.chapter_id.as_str(), shown.revision_id.as_str()))
-        .collect();
-    let texts = (revision_blocks(client, &claim.project_scope, &read).await)
-        .map_err(complete_unavailable)?;
-    let blocks = storyos_core::read_texts(&got.revisions, &got.shown, &texts);
+    shown.retain(|read| got.revisions.contains_key(&read.chapter_id));
+    let blocks = last_texts(client, &claim.project_scope, &shown).await?;
     Ok(OpenSet {
         locations: storyos_core::open_set(&request, &blocks, &got),
         candidates: got.open_candidates,
     })
 }
 
-/// The addresses of the Chapters whose text the results `shown` of the Run show and that is not the
-/// text now (`storyos_core::changed_chapters`). The open Chapter and each Chapter of the Working text
-/// of `record` are not in it. An unchanged manuscript costs no read.
+/// The text of each Block that the model read last, in the Run or in an earlier Run whose response the Run
+/// continues (ADR 0173). It has each Block of each Chapter that the model got, by its identity.
+pub(crate) async fn read_block_texts(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+) -> Result<HashMap<String, String>, CompleteAgentRunError> {
+    let (shown, _) = reads(client, claim).await?;
+    let chapters = last_texts(client, &claim.project_scope, &shown).await?;
+    Ok((chapters.into_iter())
+        .flat_map(|chapter| chapter.blocks)
+        .collect())
+}
+
+/// The reads of the earlier Runs and of the Run, oldest first, and what the Run itself got last.
+async fn reads(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+) -> Result<(Vec<ShownChapter>, LastGot), CompleteAgentRunError> {
+    let (facts, earlier) = tokio::join!(
+        got_facts(client, claim),
+        continued_reads(
+            client,
+            &claim.project_scope,
+            TurnsBefore::Run(&claim.run_id)
+        ),
+    );
+    let got = storyos_core::last_got(facts?);
+    let mut shown = earlier.map_err(complete_unavailable)?;
+    shown.extend_from_slice(&got.shown);
+    Ok((shown, got))
+}
+
+async fn last_texts(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    shown: &[ShownChapter],
+) -> Result<Vec<GotChapterBlocks>, CompleteAgentRunError> {
+    let revisions: BTreeSet<(&str, &str)> = (storyos_core::latest_reads(shown).iter())
+        .map(|read| (read.chapter_id.as_str(), read.revision_id.as_str()))
+        .collect();
+    let texts = (revision_blocks(client, scope, &revisions).await).map_err(complete_unavailable)?;
+    Ok(storyos_core::read_texts(shown, &texts))
+}
+
+/// The addresses of the Chapters with a read text that is not the text now
+/// (`storyos_core::changed_chapters`): of the reads `own` of the Run, and of the reads `earlier` of the
+/// earlier Runs and `own` together. The open Chapter and each Chapter of the Working text of `record` are
+/// not in them. An unchanged manuscript costs no load. The own reads are the end of all reads, so one load
+/// has each Revision that the two comparisons use.
 pub(crate) async fn changed_chapters(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     working: &WorkingChapters,
     record: &CurrentPassageAssemblyRecord,
-    shown: &[ShownChapter],
-) -> Result<Vec<i64>, CreateAgentRunError> {
+    earlier: &[ShownChapter],
+    own: &[ShownChapter],
+) -> Result<[Vec<i64>; 2], CreateAgentRunError> {
     let sent = storyos_core::request_chapters(record);
     let open = record.operation_requirement.chapter_id.as_ref();
     let heads: Vec<NumberedHead> = (working.chapters.iter())
@@ -107,13 +154,14 @@ pub(crate) async fn changed_chapters(
         .filter(|head| Some(&head.chapter_id) != open)
         .filter(|head| sent.iter().all(|sent| sent.chapter_id != head.chapter_id))
         .collect();
-    let compared = storyos_core::compared_revisions(shown, &heads);
+    let all = [earlier, own].concat();
+    let compared = storyos_core::compared_revisions(&all, &heads);
     if compared.is_empty() {
-        return Ok(Vec::new());
+        return Ok([Vec::new(), Vec::new()]);
     }
     let texts = (revision_blocks(client, scope, &compared).await)
         .map_err(crate::create_agent_run::agent_run_database_error)?;
-    Ok(storyos_core::changed_chapters(shown, &heads, &texts))
+    Ok([own, &all].map(|shown| storyos_core::changed_chapters(shown, &heads, &texts)))
 }
 
 /// The Blocks of each Chapter Revision of `revisions`, in the order of the Chapters. A Revision with
@@ -249,3 +297,7 @@ mod tests;
 #[cfg(test)]
 #[path = "changed_chapters_tests.rs"]
 mod changed_chapters_tests;
+
+#[cfg(test)]
+#[path = "earlier_run_read_tests.rs"]
+mod earlier_run_read_tests;
