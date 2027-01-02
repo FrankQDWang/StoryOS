@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    ChapterPassages, EmbeddingRefusal, IntakeRefusal, NearestPassage, PassageTerms,
+    ChapterPassages, EmbeddingRefusal, IndexedQuestion, IntakeRefusal, PassageTerms,
     TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation, ToolResultText, ToolSpec,
     admit_passage_ranking, exact_term_list, fuse_passage_lists, vector_list,
 };
@@ -148,23 +148,21 @@ fn chapters_without_vector(chapters: &[ChapterPassages], chapter_ids: &[String])
 }
 
 /// The result of a call with the terms `terms` for the current passages `chapters` (ADR 0095).
-/// With the nearest vector rows of the question, the exact-term list and the vector
-/// list are joined with Reciprocal Rank Fusion, and the first line names the Chapters
-/// `without_vector`, if any. With no vector of the question, because the
-/// embedding request failed, the result is the exact-term list with `NO_SEARCH_BY_MEANING` as its
-/// first line.
+/// With the answer `indexed` of the index, the exact-term list and the vector list are joined with
+/// Reciprocal Rank Fusion, and the first line names the Chapters with no vector, if any. With none,
+/// because the embedding request failed or the database has no vector store, the result is the
+/// exact-term list with `NO_SEARCH_BY_MEANING` as its first line.
 pub fn hybrid_search_result(
     chapters: &[ChapterPassages],
-    nearest: Option<&[NearestPassage]>,
-    without_vector: &[String],
+    indexed: Option<&IndexedQuestion>,
     terms: &PassageTerms,
     call_id: &str,
 ) -> ToolResultText {
     let exact = exact_term_list(chapters, terms);
-    let (vector, notice) = match nearest {
-        Some(nearest) => (
-            vector_list(chapters, nearest),
-            chapters_without_vector(chapters, without_vector),
+    let (vector, notice) = match indexed {
+        Some(indexed) => (
+            vector_list(chapters, &indexed.nearest),
+            chapters_without_vector(chapters, &indexed.without_vector),
         ),
         None => (Vec::new(), Some(NO_SEARCH_BY_MEANING.to_owned())),
     };

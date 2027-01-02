@@ -98,7 +98,7 @@ fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
         }],
     };
     let terms = PassageTerms::new(&["林雪".to_owned()]).unwrap();
-    let hybrid = crate::hybrid_search_result(&[passages], None, &[], &terms, "call-3").text;
+    let hybrid = crate::hybrid_search_result(&[passages], None, &terms, "call-3").text;
     let entry = |number, title: &str, description: &str, text: &str| CurrentMemoryEntry {
         memory_entry_id: format!("entry-{number}"),
         number,

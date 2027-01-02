@@ -6,8 +6,9 @@ use std::time::Duration;
 use crate::statement_cache::Client;
 use storyos_application::{ProjectId, ProjectScope, QuestionVector, UserId};
 use storyos_core::{
-    AuthorEditPrimitive, HOST_FAKE_EMBEDDING_REGISTRATION, PASSAGE_CUT_REVISION, PassageBlock,
-    PassageTerms, TransitionOutcome, cut_passages,
+    AuthorEditPrimitive, HOST_FAKE_EMBEDDING_REGISTRATION, NO_SEARCH_BY_MEANING,
+    PASSAGE_CUT_REVISION, PassageBlock, PassageTerms, TransitionOutcome, cut_passages,
+    passage_limit_line,
 };
 
 use super::NEAREST_PASSAGES_SQL;
@@ -110,22 +111,17 @@ async fn apply(
     assert_ne!(chapter.head, before, "the Author Edit must apply");
 }
 
-/// The line after the header of each result.
-const LIMIT: &str = "[A result has at most 8 passages. It is no complete list: it does not prove \
-                     that a text is absent, and it gives no count. To find each place of an exact \
-                     text, use search_manuscript.]";
-
 /// The first line of a result when the index does not have the current text of Chapter 1.
 const CHAPTER_WITHOUT_VECTOR: &str = "The search by meaning did not examine all the text of the \
     Chapters with these numbers, because the index does not have their current text yet: 1. Read \
     them with read_chapter, or search them with search_manuscript.";
 
 /// A passage with no vector returns when it holds a term, and the first line of the result names its
-/// Chapter. After the index work, the result has no such line and joins
-/// the exact-term list and the vector list: the passage in the two lists goes first, and each
+/// Chapter. After the index work, the result has no such line and joins the exact-term list and the
+/// vector list: the passage in the two lists goes first, and each
 /// result has the line of its Chapter with its head revision, and each of its Blocks with its
 /// number, its Block ID, and its current text. With no question vector, the result is the
-/// exact-term list.
+/// exact-term list after the line that says it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current_passages() {
@@ -154,8 +150,9 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
         )
     };
     let boats = BOATS.repeat(60);
+    let limit = passage_limit_line();
     let exact = format!(
-        "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{LIMIT}\n{line}\n{}\n\
+        "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{limit}\n{line}\n{}\n\
          {boats}",
         block(5)
     );
@@ -163,7 +160,7 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
     assert_eq!(
         joined,
         Some(format!(
-            "{{\"passages\":3,\"passages_returned\":3,\"terms\":[\"渔船\"]}}\n{LIMIT}\n{line}\n{}\n\
+            "{{\"passages\":3,\"passages_returned\":3,\"terms\":[\"渔船\"]}}\n{limit}\n{line}\n{}\n\
              {boats}\n{line}\n{}\n{}\n{}\n{}\n{line}\n{}\n{}",
             block(5),
             block(1),
@@ -174,9 +171,9 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
             WIND.repeat(20)
         ))
     );
-    assert_eq!(exact_only, Some(exact));
+    assert_eq!(exact_only, Some(format!("{NO_SEARCH_BY_MEANING}\n{exact}")));
     assert_eq!(
-        nothing.as_deref().map(|text| text.lines().next()),
+        nothing.as_deref().map(|text| text.lines().nth(1)),
         Some(Some(
             "{\"passages\":0,\"passages_returned\":0,\"terms\":[]}"
         ))
@@ -422,7 +419,7 @@ async fn the_result_with_no_vector_store_is_the_exact_term_list() {
     let without = rank(&store, &chapter.scope, &["渔船"], None).await;
     // The Chapter has no vector yet, so a store that can have it names the Chapter.
     let expected = without.map(|text| match offered {
-        true => format!("{CHAPTER_WITHOUT_VECTOR}\n{text}"),
+        true => text.replace(NO_SEARCH_BY_MEANING, CHAPTER_WITHOUT_VECTOR),
         false => text,
     });
 

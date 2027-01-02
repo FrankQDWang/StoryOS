@@ -20,7 +20,7 @@ use storyos_application::{
 use storyos_core::{
     ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX,
     AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, CallValidationRefusal, HybridSearchRefusal, IntakeRefusal,
-    NO_SEARCH_BY_MEANING, PassageTerms,
+    PassageTerms,
 };
 
 use crate::PostgresProjectReader;
@@ -78,14 +78,10 @@ async fn ranked(
         values: &values,
     });
     let call_id = "call_hybrid_search_manuscript_0";
-    let text = rank_passages(store, scope, &terms, question, call_id)
+    rank_passages(store, scope, &terms, question, call_id)
         .await
         .unwrap()
-        .text;
-    match vector {
-        true => text,
-        false => format!("{NO_SEARCH_BY_MEANING}\n{text}"),
-    }
+        .text
 }
 
 /// The function names, the states, and the refusals of the ToolCalls of the Run.
@@ -162,12 +158,12 @@ async fn scripted(
     run_id
 }
 
-/// One response has a keyword search, a hybrid search, and the read of the Chapter of a passage. The
-/// Host executes them in call order. The hybrid search sends one embedding request of its question, which names the ToolCall,
-/// and it settles with the fused result of the Project of its Run, with no first line and no
-/// Destination Attempt. A second Project has a passage nearer to the question, and the result does
-/// not have it. The next request sends the result as a `manuscript_search_result` item, and the
-/// public ToolCall list does not have it.
+/// One response has a keyword search, a hybrid search, and the read of the Chapter of a passage.
+/// The Host executes them in call order. The hybrid search sends one embedding request of its
+/// question, which names the ToolCall, and it settles with the fused result of the Project of its
+/// Run, with no first line and no Destination Attempt. A second Project has a passage nearer to the
+/// question, and the result does not have it. The next request sends the result as a
+/// `manuscript_search_result` item, and the public ToolCall list does not have it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_call_between_a_keyword_search_and_a_read_settles_with_the_fused_result_of_its_project() {

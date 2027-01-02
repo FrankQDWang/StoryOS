@@ -347,10 +347,10 @@ pub use passage_cut::{
     passage_embedding_text,
 };
 pub use passage_ranking::{
-    ChapterPassages, LocatedPassage, NearestPassage, PASSAGE_FUSION_CONSTANT, PASSAGE_LIST_LIMIT,
-    PASSAGE_RESULT_LIMIT, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS, PassagePlace, PassageTerms,
-    PassageTermsRefusal, admit_passage_ranking, current_passages, exact_term_list,
-    fuse_passage_lists, vector_list,
+    ChapterPassages, IndexedQuestion, LocatedPassage, NearestPassage, PASSAGE_FUSION_CONSTANT,
+    PASSAGE_LIST_LIMIT, PASSAGE_RESULT_LIMIT, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS,
+    PassagePlace, PassageTerms, PassageTermsRefusal, admit_passage_ranking, current_passages,
+    exact_term_list, fuse_passage_lists, passage_limit_line, vector_list,
 };
 pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,

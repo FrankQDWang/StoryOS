@@ -82,7 +82,7 @@ fn results() -> Results {
         keyword: crate::admit_manuscript_search(chapters, "林舟", None, "call-2")
             .unwrap()
             .text,
-        hybrid: crate::hybrid_search_result(&[passages], None, &[], &terms, "call-3").text,
+        hybrid: crate::hybrid_search_result(&[passages], None, &terms, "call-3").text,
         memory: memory.result().text,
         searched: crate::search_memory(
             &[entry(1, "林舟", "住在渡口。"), entry(2, "沈月", "城里。")],
