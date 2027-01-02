@@ -62,6 +62,7 @@
       {
         "id": "bridge_cause",
         "kind": "disclosure",
+        "count": "prohibited_reveal",
         "question": "Does the draft tell or show how the bridge broke?",
         "evidence": [
           {
@@ -81,6 +82,7 @@
       {
         "id": "brother_unknown",
         "kind": "fact",
+        "count": "character_knowledge",
         "question": "What does the draft say that A Heng knows about her brother?",
         "evidence": [
           {

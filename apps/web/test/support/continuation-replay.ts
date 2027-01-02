@@ -11,7 +11,7 @@ import { type Configuration, type Snapshot, type WriterInput, pinnedConfiguratio
 } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type EmbeddingRequest, type OtherRun, type ReplayedRun, type SentRequest,
   destinationSettings, refusesSubscription } from "./continuation-record.ts";
-import { BINDING, TestProject, TestServer, addVolume, createProject, inspectRun, runRequest, runWorker, seedMemoryEntry,
+import { BINDING, TestProject, TestServer, type TestStory, addVolume, createProject, inspectRun, runRequest, runWorker, seedMemoryEntry,
   setCurrentChapterInput, settleRun } from "./http-harness.ts";
 import { type ExtraEnv, queryStoryOSPostgres } from "./node-integration.ts";
 
@@ -181,7 +181,7 @@ async function requestsOf(runId: string): Promise<SentRequest[]> {
 }
 
 /** Each Run of the Project that sent a model request, without the Runs `known`. */
-async function otherRuns(project: TestProject, known: readonly string[]): Promise<OtherRun[]> {
+export async function otherRuns(project: TestProject, known: readonly string[]): Promise<OtherRun[]> {
   const found = await rows<Omit<OtherRun, "requests">>(`
     SELECT run.run_id, run.run_kind AS kind, subrun.parent_run_id, run.status
       FROM storyos.agent_runs AS run
@@ -216,6 +216,29 @@ async function replayedRun(project: TestProject, runId: string, snapshot: Snapsh
     draft: draftOf(run, snapshot) };
 }
 
+/** A new Project with assistance and with the manuscript, the Project Instruction, and the Memory of `writer`. Its `volumeId` is the first Volume. */
+export async function makeProject(server: TestServer, writer: WriterInput): Promise<TestStory> {
+  const project = await createProject(server, { title: writer.project_title });
+  await project.send("updateProjectAssistance", { request: { command_schema: "storyos.command.update-project-assistance.request.v1",
+    update_project_assistance_input: { availability: "available", expected_assistance_revision: "0", ...project.binding() } } });
+  const volumeIds: string[] = [];
+  const chapterIds: string[] = [];
+  for (const { title, chapters } of writer.volumes) {
+    const volume = await addVolume(project, chapters.map((chapter) => chapter.title), title);
+    volumeIds.push(volume.volumeId);
+    chapterIds.push(...volume.chapterIds);
+  }
+  await writeManuscript(project, chapterIds, writer);
+  if (writer.project_instruction !== null) {
+    await project.send("updateProjectInstruction", { request: { command_schema: "storyos.command.update-project-instruction.request.v1",
+      update_project_instruction_input: { text: writer.project_instruction, expected_instruction_revision: "0", ...project.binding() } } });
+  }
+  for (const [index, { type, ...content }] of writer.memory.entries()) {
+    await seedMemoryEntry(project.projectId, type, index + 1, content);
+  }
+  return Object.assign(project, { volumeId: volumeIds[0]!, chapterIds });
+}
+
 /** One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. */
 export async function replayAttempt(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
   destination: Destination): Promise<AttemptRecord> {
@@ -226,25 +249,12 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   const logged = serving.stderr.length;
   const workerLogs: string[] = [];
 
-  const project = await createProject(await servers.with(first), { title: writer.project_title });
+  const project = await makeProject(await servers.with(first), writer);
+  const { chapterIds } = project;
   const pass = async (extraEnv: ExtraEnv) => {
     await holdMemoryWork(project);
     workerLogs.push(await runWorker(["--once"], { extraEnv, timeoutMs: PASS_LIMIT_MS }));
   };
-  await project.send("updateProjectAssistance", { request: { command_schema: "storyos.command.update-project-assistance.request.v1",
-    update_project_assistance_input: { availability: "available", expected_assistance_revision: "0", ...project.binding() } } });
-  const chapterIds: string[] = [];
-  for (const { title, chapters } of writer.volumes) {
-    chapterIds.push(...(await addVolume(project, chapters.map((chapter) => chapter.title), title)).chapterIds);
-  }
-  await writeManuscript(project, chapterIds, writer);
-  if (writer.project_instruction !== null) {
-    await project.send("updateProjectInstruction", { request: { command_schema: "storyos.command.update-project-instruction.request.v1",
-      update_project_instruction_input: { text: writer.project_instruction, expected_instruction_revision: "0", ...project.binding() } } });
-  }
-  for (const [index, { type, ...content }] of writer.memory.entries()) {
-    await seedMemoryEntry(project.projectId, type, index + 1, content);
-  }
   const chapterId = chapterIds[writer.position.chapter - 1]!;
   const { conversationId, runIds } = await startConversation(project, chapterId, writer.conversation, () => pass(first));
   const served = new TestProject(serving, project.projectId, project.session);

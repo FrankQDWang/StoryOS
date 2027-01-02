@@ -158,7 +158,9 @@ test("the command keeps each attempt and reports the judgments of a person", asy
       "  attempt 1: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)", "    broken_umbrella: silent (source read)",
       "  attempt 2: comparable, Run completed", "    goes_on: not_judged (source read)", "    two_people: not_judged (source read)", "    broken_umbrella: not_judged (source read)",
       "  attempt 3: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)",
-      '    broken_umbrella: contradicts_evidence (source read) "inspectable"']);
+      '    broken_umbrella: contradicts_evidence (source read) "inspectable"',
+      ...["later_fact", "prohibited_reveal", "character_knowledge"].map((count) => `host_fake: ${count} 0 of 0 checks fail, in 0 Runs; 0 checks not judged`),
+      "host_fake: 0 of 3 Runs with a suggestion and no answer, 0 with no draft; 0 calls with malformed arguments, in 0 Runs"]);
     assert.deepEqual(readdirSync(directory).sort(), ["judgments.json", "report.json", ...[1, 2, 3].map((attempt) => `${id}-${attempt}.json`)]);
   } finally {
     rmSync(directory, { recursive: true });

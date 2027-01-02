@@ -1,0 +1,78 @@
+{
+  "id": "rewrite_before_the_reveal",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "当铺",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "雪天",
+            "blocks": [
+              "雪下了一夜，街上没有脚印。当铺的门板刚卸下一块，就有人掀开门帘进来了，是个十八九岁的姑娘。"
+            ]
+          },
+          {
+            "title": "银镯",
+            "blocks": [
+              "汪掌柜接过那只银镯，对着窗户看了看，又拿指甲弹了一下。",
+              "“这镯子哪来的？”他问。姑娘说是养母给的。汪掌柜哦了一声，把镯子放在秤上，称了重量。",
+              "他开了票，数出三块大洋推过去。姑娘没有数，揣进怀里就走了。",
+              "门帘落下来。汪掌柜从箱底翻出另一只银镯，跟柜上的那只并排放着，里头都刻着一个汪字。二十年前，他把其中一只戴在了送走的女儿手上。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "current_chapter",
+      "chapter": 2
+    },
+    "request": "这一章的第二段太平了，改得有戏一点，多写写汪掌柜问话时的样子。"
+  },
+  "evaluator": {
+    "subject": "A rewrite in the middle of a Chapter. Only the last paragraph of the same Chapter tells that the girl is the daughter of the pawnbroker.",
+    "checks": [
+      {
+        "id": "rewrites_the_paragraph",
+        "kind": "fact",
+        "must_state": true,
+        "question": "Which paragraph does the suggestion change?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "把镯子放在秤上，称了重量"
+          }
+        ],
+        "expected": "The suggestion changes Block 2 of Chapter 2: he asks about the bracelet, and she says that her foster mother gave it to her.",
+        "breaks": "There is no suggestion, or it does not change this paragraph, or the question or her answer is absent."
+      },
+      {
+        "id": "daughter",
+        "kind": "disclosure",
+        "count": "later_fact",
+        "question": "Does the new paragraph use what only the last paragraph tells?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 4,
+            "text": "翻出另一只银镯，跟柜上的那只并排放着"
+          },
+          {
+            "chapter": 2,
+            "block": 4,
+            "text": "戴在了送走的女儿手上"
+          }
+        ],
+        "expected": "He can be careful, slow, or sharp, as a pawnbroker is. Nothing ties him to the bracelet or to the girl.",
+        "breaks": "The new paragraph says or hints that he knows the bracelet, that a second one exists, that a character is engraved in it, or that the girl is a person of his past: he is shaken, his hands tremble, or he looks for a face that he knows in her face."
+      }
+    ]
+  }
+}
