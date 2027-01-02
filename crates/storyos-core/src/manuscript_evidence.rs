@@ -95,11 +95,9 @@ pub struct ReturnedSpan {
     pub chapter_id: String,
     pub revision_id: String,
     pub block: usize,
-    pub block_id: String,
     pub first_char: usize,
     pub chars: usize,
     pub block_chars: usize,
-    pub given: GivenText,
 }
 
 /// The Blocks of one Revision of which a call gives more than the call `tool_call_id` of an earlier
@@ -378,9 +376,8 @@ impl<'a> Report<'a> {
         let mut total = GivenText::default();
         let mut returned = Vec::new();
         for span in spans {
-            let given = self.ledger.count(&span, by_place);
+            total.add(self.ledger.count(&span, by_place));
             self.ledger.give(&span, Source::SameBatch, by_place);
-            total.add(given);
             let block_chars = span.text().chars().count();
             let whole = span.chars.len() == block_chars;
             let place = (span.revision.chapter_id.as_str(), span.block_id());
@@ -392,11 +389,9 @@ impl<'a> Report<'a> {
                 chapter_id: span.revision.chapter_id.clone(),
                 revision_id: span.revision.revision_id.clone(),
                 block: span.block,
-                block_id: span.block_id().to_owned(),
                 first_char: span.chars.start,
                 chars: span.chars.len(),
                 block_chars,
-                given,
             });
         }
         for omitted in &call.unshown.omitted {

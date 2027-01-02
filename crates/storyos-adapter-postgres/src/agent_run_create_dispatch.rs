@@ -203,7 +203,7 @@ pub(crate) async fn create_request(
         Some(_) => storyos_core::ToolChoice::None,
         None => crate::agent_run_finish_rule::tool_choice(run)?,
     };
-    let (prior_binding, previous_response_reference, prior_input) = match &probe {
+    let (prior_attempt, previous_response_reference, prior_input) = match &probe {
         Some(probe) => (
             None,
             probe.previous_response_reference.clone(),
@@ -214,15 +214,10 @@ pub(crate) async fn create_request(
                 .await?
         }
     };
-    // The outputs answer the response that the prior binding names.
-    let prior = match (&prior_binding, &previous_response_reference) {
-        (Some(binding), Some(_)) => Some(
-            crate::agent_run_prior_response::PriorResponse::load(
-                client,
-                claim,
-                crate::agent_run_prior_response::PriorKey::Binding(binding),
-            )
-            .await?,
+    // The outputs answer the response of the prior Attempt.
+    let prior = match (&prior_attempt, &previous_response_reference) {
+        (Some(attempt), Some(_)) => Some(
+            crate::agent_run_prior_response::PriorResponse::load(client, claim, attempt).await?,
         ),
         (_, None) | (None, _) => None,
     };
@@ -377,8 +372,8 @@ pub(crate) async fn declared_targets(
     Ok(declared)
 }
 
-/// The prior binding of an incremental continuation, its destination reference, and whether the
-/// prior response read the current input. A claimed Attempt sends its own request again.
+/// The Model Attempt whose response an incremental request continues, its destination reference, and
+/// whether that response read the current input. A claimed Attempt sends its own request again.
 async fn previous_response_reference(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -386,15 +381,17 @@ async fn previous_response_reference(
     prior_context: PriorContext,
     tool_exposure_digest: &str,
 ) -> Result<(Option<String>, Option<String>, PriorInput), CompleteAgentRunError> {
-    let (prior_binding, prior_input) = match (&run.attempt_payload, prior_context) {
+    let (prior_attempt, prior_input) = match (&run.attempt_payload, prior_context) {
         (Some(payload), _) => {
             let payload: serde_json::Value = serde_json::from_str(payload)
                 .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+            let binding = (payload.pointer("/wire/prior_continuation_binding_id"))
+                .and_then(serde_json::Value::as_str);
             (
-                payload
-                    .pointer("/wire/prior_continuation_binding_id")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
+                match binding {
+                    Some(binding) => attempt_of_binding(client, claim, binding).await?,
+                    None => None,
+                },
                 crate::agent_run_continuation::parse_wire(&payload)
                     .map_or(PriorInput::Current, |wire| wire.prior_input),
             )
@@ -418,34 +415,61 @@ async fn previous_response_reference(
                         tool_exposure_digest,
                     )
                     .await?;
-                    (wire.prior_binding_id, wire.prior_input)
+                    (wire.prior_attempt_id, wire.prior_input)
                 }
                 None => (None, PriorInput::Current),
             }
         }
     };
-    let reference = match &prior_binding {
-        Some(binding) => binding_reference(client, claim, binding).await?,
+    let reference = match &prior_attempt {
+        Some(attempt) => response_reference(client, claim, attempt).await?,
         None => None,
     };
-    Ok((prior_binding, reference, prior_input))
+    Ok((prior_attempt, reference, prior_input))
 }
 
-/// The destination reference that the Model Attempt of one continuation binding produced.
-pub(crate) async fn binding_reference(
+/// The Model Attempt of the response `binding` that the stored request of the claimed Run continues.
+async fn attempt_of_binding(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     binding: &str,
 ) -> Result<Option<String>, CompleteAgentRunError> {
     Ok(client
         .query_opt(
-            "SELECT payload->>'response_reference' FROM storyos.model_attempts
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND continuation_binding_id = $3::text::uuid",
+            concat!(
+                "SELECT attempt.model_attempt_id::text FROM storyos.agent_runs AS run ",
+                crate::agent_run_continued_reads::conversation_attempts!("run", "attempt"),
+                " WHERE (run.owner_user_id, run.project_id, run.run_id) =
+                        ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                    AND attempt.continuation_binding_id = $4::text::uuid"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
+                &claim.run_id,
                 &binding,
+            ],
+        )
+        .await
+        .map_err(crate::agent_run_work::complete_unavailable)?
+        .map(|row| row.get(/*idx*/ 0)))
+}
+
+/// The destination reference that the Model Attempt `attempt_id` produced.
+pub(crate) async fn response_reference(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+    attempt_id: &str,
+) -> Result<Option<String>, CompleteAgentRunError> {
+    Ok(client
+        .query_opt(
+            "SELECT payload->>'response_reference' FROM storyos.model_attempts
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND model_attempt_id = $3::text::uuid",
+            &[
+                &claim.project_scope.owner_user_id.as_ref(),
+                &claim.project_scope.project_id.as_ref(),
+                &attempt_id,
             ],
         )
         .await

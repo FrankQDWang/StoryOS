@@ -136,7 +136,8 @@ pub(crate) async fn proposal_lineage(
 ) -> Result<Option<String>, tokio_postgres::Error> {
     client
         .query_opt(
-            "SELECT jsonb_build_object(
+            concat!(
+                "SELECT jsonb_build_object(
                       'kind', 'research_artifact',
                       'run_id', run.run_id::text,
                       'decision_position', run.active_decision_position,
@@ -164,8 +165,9 @@ pub(crate) async fn proposal_lineage(
                          attempt.decision_position)
                     AND producer.attempt_role IN ('decision', 'successor')
                   ORDER BY producer.model_attempt_id DESC LIMIT 1) AS producer
-               JOIN storyos.model_attempts AS prior
-                 ON (prior.owner_user_id, prior.project_id) = (run.owner_user_id, run.project_id)
+               ",
+                crate::agent_run_continued_reads::conversation_attempts!("run", "prior"),
+                "
                 AND prior.continuation_binding_id::text =
                     attempt.payload #>> '{continuation,prior_continuation_binding_id}'
                -- In the tool loop profile, the last response of the Run is the response that
@@ -178,7 +180,8 @@ pub(crate) async fn proposal_lineage(
                     AND artifact.decision_position <= prior.decision_position
                   ORDER BY artifact.decision_position DESC LIMIT 1) AS artifact
               WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
-                AND run.run_id = $3::text::uuid",
+                AND run.run_id = $3::text::uuid"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

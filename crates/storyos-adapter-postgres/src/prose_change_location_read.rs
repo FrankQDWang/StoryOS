@@ -3,6 +3,23 @@ use storyos_contracts::{
     ProseChangeLocationCurrent, ProseChangeLocationInspect, ProseChangeLocationOutcome,
 };
 
+/// The locations of a change of the Model Attempt `$attempt`, in both stored forms: of a Decision from
+/// before the Host Tool `propose_edit`, and of a `propose_edit` call. An Attempt with no change has an
+/// empty list.
+macro_rules! stored_locations {
+    ($attempt:literal) => {
+        concat!(
+            "(COALESCE(",
+            $attempt,
+            ".payload #> '{decision,locations}', '[]'::jsonb)
+              || COALESCE(",
+            $attempt,
+            ".payload #> '{proposed_edit,locations}', '[]'::jsonb))"
+        )
+    };
+}
+pub(crate) use stored_locations;
+
 pub(crate) async fn hydrate_locations(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

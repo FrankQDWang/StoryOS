@@ -197,15 +197,17 @@ fn a_later_call_expands_the_call_that_left_out_or_cut_its_block() {
             chapter_id: "a".to_owned(),
             revision_id: "a-1".to_owned(),
             block: 1,
-            block_id: "a-1".to_owned(),
             first_char: 0,
             chars: 4,
             block_chars: 10,
-            given: GivenText {
-                new: 4,
-                ..GivenText::default()
-            },
         }]
+    );
+    assert_eq!(
+        report.calls[0].given,
+        GivenText {
+            new: 4,
+            ..GivenText::default()
+        }
     );
     assert_eq!(
         report.calls[5].given,

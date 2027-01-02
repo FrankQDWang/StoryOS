@@ -101,23 +101,23 @@ pub(crate) async fn prior_chain(
         &exposure.digest(),
     )
     .await?;
-    let Some(binding) = continuation.prior_binding_id else {
+    let Some(model_attempt_id) = continuation.prior_attempt_id else {
         return Ok(None);
     };
     let row = client
         .query_opt(
-            "SELECT model_attempt_id::text, payload->>'response_reference',
+            "SELECT payload->>'response_reference',
                     CASE WHEN payload->'usage'->>'kind' = 'reported'
                          THEN ((payload->'usage'->>'input_tokens')::bigint
                                + (payload->'usage'->>'output_tokens')::bigint)::text END,
                     decision_id::text, run_id::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND continuation_binding_id = $3::text::uuid",
+                AND model_attempt_id = $3::text::uuid",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
-                &binding,
+                &model_attempt_id,
             ],
         )
         .await
@@ -125,15 +125,12 @@ pub(crate) async fn prior_chain(
     let Some(row) = row else {
         return Ok(None);
     };
-    let Some(reference) = row.get::<_, Option<String>>(/*idx*/ 1) else {
+    let Some(reference) = row.get::<_, Option<String>>(/*idx*/ 0) else {
         return Ok(None);
     };
-    let prior = crate::agent_run_prior_response::PriorResponse::load(
-        client,
-        claim,
-        crate::agent_run_prior_response::PriorKey::Binding(&binding),
-    )
-    .await?;
+    let prior =
+        crate::agent_run_prior_response::PriorResponse::load(client, claim, &model_attempt_id)
+            .await?;
     let prior_response = prior.calls(claim, crate::agent_run_finish_rule::run_step_place(run)?);
     let earlier_run_outputs = (prior.earlier_run_outputs(claim).into_iter())
         .map(|output| output.output)
@@ -141,13 +138,13 @@ pub(crate) async fn prior_chain(
     let unexecuted_call_outputs =
         prior.unexecuted_call_outputs(crate::agent_run_finish_rule::run_step_place(run)?);
     Ok(Some(PriorChain {
-        model_attempt_id: row.get(/*idx*/ 0),
-        run_id: row.get(/*idx*/ 4),
+        model_attempt_id,
+        run_id: row.get(/*idx*/ 3),
         reference,
         reported_tokens: row
-            .get::<_, Option<String>>(/*idx*/ 2)
+            .get::<_, Option<String>>(/*idx*/ 1)
             .and_then(|tokens| tokens.parse().ok()),
-        decision_id: row.get(/*idx*/ 3),
+        decision_id: row.get(/*idx*/ 2),
         prior_input: continuation.prior_input,
         prior_response,
         earlier_run_outputs,
@@ -209,12 +206,7 @@ async fn waiting_outputs(
     let Some(prior) = prior else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let prior = crate::agent_run_prior_response::PriorResponse::load(
-        client,
-        claim,
-        crate::agent_run_prior_response::PriorKey::Attempt(prior),
-    )
-    .await?;
+    let prior = crate::agent_run_prior_response::PriorResponse::load(client, claim, prior).await?;
     let mut outputs = match decision {
         Some(decision) => crate::agent_run_output_calls::tool_outputs(
             decision,
