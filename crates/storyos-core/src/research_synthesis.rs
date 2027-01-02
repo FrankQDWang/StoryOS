@@ -69,24 +69,24 @@ pub struct ResearchSynthesis {
 }
 
 /// Why Core refuses a research synthesis. The whole Decision is then invalid.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SynthesisRefusal {
     NoClaim,
     EmptyText,
     UncitedClaim,
-    /// A citation names no Snapshot and no Gap that this AgentRun captured.
-    UncapturedCitation,
+    /// These citations name no Snapshot and no Gap that this AgentRun captured. Each one is here one time.
+    UncapturedCitation(Vec<String>),
     /// A citation names a source of another Project Scope or another AgentRun.
     OtherScopeCitation,
 }
 
 impl SynthesisRefusal {
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
             Self::NoClaim => "no_claim",
             Self::EmptyText => "empty_text",
             Self::UncitedClaim => "uncited_claim",
-            Self::UncapturedCitation => "uncaptured_citation",
+            Self::UncapturedCitation(_) => "uncaptured_citation",
             Self::OtherScopeCitation => "other_scope_citation",
         }
     }
@@ -113,7 +113,11 @@ pub fn validate_research_synthesis(
             let citations = claim
                 .citations
                 .iter()
-                .map(|id| citation(id, citable))
+                .map(|id| {
+                    let source = (citable.sources.iter().find(|source| source.id == *id))
+                        .ok_or_else(|| uncaptured(claims, citable))?;
+                    citation(source, citable)
+                })
                 .collect::<Result<_, _>>()?;
             Ok(ResearchClaim {
                 text: claim.text.clone(),
@@ -127,12 +131,21 @@ pub fn validate_research_synthesis(
     })
 }
 
-fn citation(id: &str, citable: &CitableSources) -> Result<Citation, SynthesisRefusal> {
-    let source = citable
-        .sources
-        .iter()
-        .find(|source| source.id == id)
-        .ok_or(SynthesisRefusal::UncapturedCitation)?;
+/// The refusal with each citation of all claims that is no id of a source.
+fn uncaptured(claims: &[ClaimCandidate], citable: &CitableSources) -> SynthesisRefusal {
+    let mut ids: Vec<String> = Vec::new();
+    for id in claims.iter().flat_map(|claim| &claim.citations) {
+        if !ids.contains(id) && citable.sources.iter().all(|source| source.id != *id) {
+            ids.push(id.clone());
+        }
+    }
+    SynthesisRefusal::UncapturedCitation(ids)
+}
+
+fn citation(
+    source: &CitableSource,
+    citable: &CitableSources,
+) -> Result<Citation, SynthesisRefusal> {
     if (&source.owner_user_id, &source.project_id, &source.run_id)
         != (&citable.owner_user_id, &citable.project_id, &citable.run_id)
     {
@@ -140,10 +153,10 @@ fn citation(id: &str, citable: &CitableSources) -> Result<Citation, SynthesisRef
     }
     Ok(match source.cited {
         CitedSource::Snapshot(_) => Citation::Snapshot {
-            source_snapshot_id: id.to_owned(),
+            source_snapshot_id: source.id.clone(),
         },
         CitedSource::Gap(_) => Citation::Gap {
-            source_gap_id: id.to_owned(),
+            source_gap_id: source.id.clone(),
         },
     })
 }

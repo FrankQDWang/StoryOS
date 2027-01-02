@@ -589,7 +589,7 @@ async fn a_finish_call_settles_after_the_other_host_calls_of_its_response() {
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
     let uncaptured = storyos_core::SubmitResearchRefusal::Synthesis(
-        storyos_core::SynthesisRefusal::UncapturedCitation,
+        storyos_core::SynthesisRefusal::UncapturedCitation(vec!["uncaptured".to_owned()]),
     )
     .result()
     .text;

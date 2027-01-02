@@ -85,7 +85,13 @@ fn a_synthesis_with_an_uncited_claim_or_an_uncaptured_citation_is_refused() {
                 "Tides.",
                 &[claim("High water.", &["s1"]), claim("Low water.", &[])]
             ),
-            refusal("Tides.", &[claim("High water.", &["s1", "s9"])]),
+            refusal(
+                "Tides.",
+                &[
+                    claim("High water.", &["s1", "s9"]),
+                    claim("Low.", &["s8", "s9"])
+                ]
+            ),
             refusal("Tides.", &[claim("High water.", &["x1"])]),
         ],
         [
@@ -93,7 +99,10 @@ fn a_synthesis_with_an_uncited_claim_or_an_uncaptured_citation_is_refused() {
             Some(SynthesisRefusal::EmptyText),
             Some(SynthesisRefusal::EmptyText),
             Some(SynthesisRefusal::UncitedClaim),
-            Some(SynthesisRefusal::UncapturedCitation),
+            Some(SynthesisRefusal::UncapturedCitation(vec![
+                "s9".to_owned(),
+                "s8".to_owned()
+            ])),
             Some(SynthesisRefusal::OtherScopeCitation),
         ]
     );
