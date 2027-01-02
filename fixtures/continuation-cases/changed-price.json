@@ -44,11 +44,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 3,
-      "block": 3,
-      "offset": 21,
-      "text_before": "站了起来。"
+      "kind": "current_chapter",
+      "chapter": 3
     },
     "request": "继续写，写到客人付了茶钱离开。"
   },

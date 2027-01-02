@@ -5,10 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use crate::{
-    BatchEvidence, BlockExpansion, GotChapterBlocks, LimitedBlock, ManuscriptCallEvidence,
-    ManuscriptEvidence, OpeningText, ReturnedSpan, ShownChapter, ToolOperation, UnshownBlocks,
-};
+use crate::{GotChapterBlocks, OmittedBlocks, ShownChapter, ToolOperation, UnshownBlocks};
 
 /// The Host Tools whose settled results give manuscript text.
 pub const MANUSCRIPT_OPERATIONS: [ToolOperation; 3] = [
@@ -22,8 +19,6 @@ pub const MANUSCRIPT_OPERATIONS: [ToolOperation; 3] = [
 pub struct OpeningFacts {
     pub decision_position: u64,
     pub chapters: Vec<ShownChapter>,
-    /// The Blocks that the request shows in part.
-    pub limited_blocks: Vec<LimitedBlock>,
 }
 
 /// A text that an earlier Run gave, from a Working text or from a manuscript call.
@@ -31,7 +26,6 @@ pub struct OpeningFacts {
 pub struct EarlierText {
     pub shown: Vec<ShownChapter>,
     pub unshown: UnshownBlocks,
-    pub limited_blocks: Vec<LimitedBlock>,
     /// A Working text or `read_chapter` gave it, and not a search.
     pub by_place: bool,
 }
@@ -83,6 +77,66 @@ impl GivenText {
             Source::SameBatch => &mut self.overlap_in_batch,
         }
     }
+}
+
+/// The Working text of one request that differs from the one before it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpeningText {
+    pub decision_position: u64,
+    pub chapter_id: String,
+    pub revision_id: String,
+    pub blocks: usize,
+    pub chars: usize,
+}
+
+/// The text of one Block in one result. It is a part when `chars` is less than `block_chars`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReturnedSpan {
+    pub chapter_id: String,
+    pub revision_id: String,
+    pub block: usize,
+    pub block_id: String,
+    pub first_char: usize,
+    pub chars: usize,
+    pub block_chars: usize,
+    pub given: GivenText,
+}
+
+/// The Blocks of one Revision of which a call gives more than the call `tool_call_id` of an earlier
+/// response, which found them and cut them or left them out.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BlockExpansion {
+    pub tool_call_id: String,
+    pub chapter_id: String,
+    pub revision_id: String,
+    pub blocks: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ManuscriptCallEvidence {
+    pub tool_call_id: String,
+    pub returned: Vec<ReturnedSpan>,
+    pub omitted: Vec<OmittedBlocks>,
+    pub omitted_unnamed: usize,
+    pub expands: Vec<BlockExpansion>,
+    pub given: GivenText,
+}
+
+/// The calls of one response.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BatchEvidence {
+    pub decision_position: u64,
+    pub calls: usize,
+    pub given: GivenText,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ManuscriptEvidence {
+    pub opening: Vec<OpeningText>,
+    pub calls: Vec<ManuscriptCallEvidence>,
+    pub batches: Vec<BatchEvidence>,
+    /// Each shown Revision whose text the store does not have. The counts leave it out.
+    pub missing_revisions: BTreeSet<String>,
 }
 
 /// The sources in the order in which one character gets its count.
@@ -140,14 +194,8 @@ impl<'a> Texts<'a> {
         found
     }
 
-    /// The spans of a result or of a Working text, in the order of the record. A Block of `limited` has
-    /// only its shown range. A range of an open suggestion is no manuscript text, so it gives no span.
-    fn spans(
-        &mut self,
-        shown: &[ShownChapter],
-        unshown: &UnshownBlocks,
-        limited: &[LimitedBlock],
-    ) -> Vec<Span<'a>> {
+    /// The spans of a result or of a Working text, in the order of the record.
+    fn spans(&mut self, shown: &[ShownChapter], unshown: &UnshownBlocks) -> Vec<Span<'a>> {
         let mut spans = Vec::new();
         for chapter in shown {
             let Some(revision) = self.revision(&chapter.revision_id) else {
@@ -174,16 +222,6 @@ impl<'a> Texts<'a> {
                 });
             }
         }
-        spans.retain_mut(|span| {
-            let block = (limited.iter()).find(|block| block.manuscript_block_id == span.block_id());
-            let Some(block) = block else { return true };
-            let Some(text) = block.shown(span.text()) else {
-                return false;
-            };
-            let first = block.hidden_before.chars().count();
-            span.chars = first..first + text.chars().count();
-            true
-        });
         spans
     }
 }
@@ -286,7 +324,7 @@ struct Report<'a> {
 }
 
 impl<'a> Report<'a> {
-    fn open(&mut self, decision_position: u64, chapter: &ShownChapter, limited: &[LimitedBlock]) {
+    fn open(&mut self, decision_position: u64, chapter: &ShownChapter) {
         let sent = (self.evidence.opening.iter()).any(|sent| {
             (&sent.chapter_id, &sent.revision_id) == (&chapter.chapter_id, &chapter.revision_id)
         });
@@ -294,7 +332,7 @@ impl<'a> Report<'a> {
             return;
         }
         let whole = UnshownBlocks::default();
-        let spans = (self.texts).spans(std::slice::from_ref(chapter), &whole, limited);
+        let spans = self.texts.spans(std::slice::from_ref(chapter), &whole);
         self.evidence.opening.push(OpeningText {
             decision_position,
             chapter_id: chapter.chapter_id.clone(),
@@ -334,7 +372,7 @@ impl<'a> Report<'a> {
 
     fn call(&mut self, call: &'a ManuscriptCallFacts) {
         let by_place = call.operation == ToolOperation::ReadChapter;
-        let spans = self.texts.spans(&call.shown, &call.unshown, &[]);
+        let spans = self.texts.spans(&call.shown, &call.unshown);
         let expands = self.expansions(call.decision_position, &spans);
         let mut blocks: BTreeMap<(&str, &str), Vec<Range<usize>>> = BTreeMap::new();
         let mut total = GivenText::default();
@@ -422,8 +460,7 @@ pub fn manuscript_evidence(
         evidence: ManuscriptEvidence::default(),
     };
     for earlier in earlier_runs {
-        let limited = &earlier.limited_blocks;
-        for span in (report.texts).spans(&earlier.shown, &earlier.unshown, limited) {
+        for span in report.texts.spans(&earlier.shown, &earlier.unshown) {
             (report.ledger).give(&span, Source::EarlierRun, earlier.by_place);
         }
     }
@@ -435,7 +472,7 @@ pub fn manuscript_evidence(
         for request in opening {
             if request.decision_position == position {
                 for chapter in &request.chapters {
-                    report.open(position, chapter, &request.limited_blocks);
+                    report.open(position, chapter);
                 }
             }
         }

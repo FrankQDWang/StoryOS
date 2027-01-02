@@ -75,7 +75,7 @@ pub(crate) async fn tool_exposure(
     // The captured Conversation Memory Settings of the Run decide the Memory read (ADR 0094).
     // A background Run has no settings, and a Subrun uses the settings of its parent
     // Run (ADR 0103).
-    let row = client
+    let memory_use: bool = client
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM storyos.agent_runs AS run
                               JOIN storyos.conversation_memory_settings AS settings
@@ -92,16 +92,7 @@ pub(crate) async fn tool_exposure(
                                          AND request.project_id = $2::text::uuid
                                          AND request.subrun_run_id = $3::text::uuid),
                                      $3::text::uuid)
-                               AND settings.use_enabled),
-                    (step.payload #> '{operation_requirement,writing_scope}')::text,
-                    step.payload -> 'selected' @> '[{\"source_class\": \"memory_index\"}]'
-               FROM storyos.agent_runs AS run
-               JOIN storyos.operation_requirements AS step
-                 ON (step.owner_user_id, step.project_id, step.run_id, step.decision_position) =
-                    (run.owner_user_id, run.project_id, run.run_id, run.active_decision_position)
-                AND step.requirement_role = 'primary'
-              WHERE (run.owner_user_id, run.project_id, run.run_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)",
+                               AND settings.use_enabled)",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
@@ -109,17 +100,8 @@ pub(crate) async fn tool_exposure(
             ],
         )
         .await
-        .map_err(complete_unavailable)?;
-    let writing_scope: Option<storyos_core::WritingScope> = (row
-        .get::<_, Option<&str>>(/*idx*/ 1))
-    .map(serde_json::from_str)
-    .transpose()
-    .map_err(complete_unavailable)?;
-    let memory_use = row.get::<_, bool>(/*idx*/ 0)
-        && (run.kind).has_memory_tools(
-            writing_scope.as_ref(),
-            /*index_listed*/ row.get(/*idx*/ 2),
-        );
+        .map_err(complete_unavailable)?
+        .get(/*idx*/ 0);
     let hybrid_search = crate::agent_run_hybrid_search::possible(client, claim).await?;
     Ok(ToolExposure::compute(&ExposureFacts {
         bound: &bound,

@@ -3,7 +3,7 @@
 
 use crate::release1_agent_run::{
     AssistanceWorkingTarget, AuthorMessage, ConversationSelection, CreateAgentRunInput,
-    InsertionPoint, SkillPackageReference,
+    SkillPackageReference,
 };
 
 /// The form of one createAgentRun request.
@@ -14,7 +14,6 @@ pub enum CreateAgentRunForm<'a> {
         conversation: MessageConversation<'a>,
         author_message: &'a AuthorMessage,
         working_target: &'a AssistanceWorkingTarget,
-        insertion_point: Option<&'a InsertionPoint>,
         skill_selections: Option<&'a [SkillPackageReference]>,
     },
     /// A second answer to the turn of `run_id`, with the inputs of the first version of the turn.
@@ -49,7 +48,6 @@ impl CreateAgentRunInput {
             } => {
                 let empty = self.author_message.is_none()
                     && self.working_target.is_none()
-                    && self.insertion_point.is_none()
                     && self.skill_selections.is_none();
                 return empty.then_some(CreateAgentRunForm::Version {
                     conversation_id,
@@ -70,7 +68,6 @@ impl CreateAgentRunInput {
             conversation,
             author_message: self.author_message.as_ref()?,
             working_target: self.working_target.as_ref()?,
-            insertion_point: self.insertion_point.as_ref(),
             skill_selections: self.skill_selections.as_deref(),
         })
     }

@@ -1,25 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 
-import type { InsertionPoint, ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { keptPlaceKey } from "./accepted-at-click.ts";
 import { isRecord, readRecord, writeRecord } from "./browser-record.ts";
 import { dropHeldKey, jumpOpens, opensForJump, showsLastPlace } from "./chapter-open-focus.ts";
 import { ownerOf, type Place, positionOf } from "./kept-caret.ts";
-import { readManuscriptParagraphs } from "./manuscript-doc.ts";
-import { cardButton, isStoryosHydrateTransaction } from "./manuscript-tiptap-adapter.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
 import { useReadOnlyTab } from "./read-only-line.tsx";
 
-/**
- * The place of the author in a Chapter: the caret, and the first paragraph in view with its distance from the top of the view.
- * A caret with no `placed` is of an earlier release, which also kept a caret that the page put there.
- */
+/** The place of the author in a Chapter: the caret, and the first paragraph in view with its distance from the top of the view. */
 export interface LastPlace {
-  readonly caret?: Place & { readonly placed?: true } | undefined;
+  readonly caret?: Place | undefined;
   readonly view?: { readonly blockId: string; readonly top: number } | undefined;
 }
 
@@ -35,7 +30,7 @@ export function lastPlaceOf(scope: ProjectScope, chapterId: string): LastPlace |
   if (!isRecord(place)) return undefined;
   const { caret, view } = place;
   return { caret: isRecord(caret) && typeof caret.owner === "string" && typeof caret.offset === "number"
-    ? { owner: caret.owner, offset: Math.max(0, caret.offset), ...(caret.placed === true ? { placed: true } : {}) } : undefined,
+    ? { owner: caret.owner, offset: Math.max(0, caret.offset) } : undefined,
   view: isRecord(view) && typeof view.blockId === "string" && typeof view.top === "number"
     ? { blockId: view.blockId, top: view.top } : undefined };
 }
@@ -54,31 +49,14 @@ export function keepLastPlace(scope: ProjectScope, chapterId: string, place: Las
 
 const panelOf = (view: EditorView) => view.dom.closest<HTMLElement>(".editor-panel");
 
-/** The caret of the editor in the text of the Chapter. */
-function textCaret({ state }: EditorView): Place {
-  const { parent, parentOffset } = state.selection.$head;
-  // The candidate can be gone at the next open, so its paragraph has the caret.
-  return parent.type.name === "blockProposal" ? { owner: String(parent.attrs.blockId), offset: END }
-    : { owner: ownerOf(parent), offset: parentOffset };
-}
-
 /** The caret of the editor now. */
-function caretIn(view: EditorView): Place {
-  const kept = keptPlaceKey.getState(view.state);
-  return kept === undefined ? textCaret(view) : { owner: kept.owner, offset: Math.min(kept.offset, END) };
-}
-
-/** The caret of the editor as the Insertion Point of a request, in the Chapter text of `revisionId`. */
-export function insertionPointIn(view: EditorView, revisionId: string): InsertionPoint | undefined {
-  const blocks = readManuscriptParagraphs(view.state.doc) ?? [];
-  for (const { owner, offset } of [caretIn(view), textCaret(view)]) {
-    const block = blocks.find((item) => item.manuscript_block_id === owner);
-    if (block !== undefined) {
-      return { base_authoritative_revision_id: revisionId, coordinate_profile: "storyos.editor.utf16-code-unit.v1",
-        point: { manuscript_block_id: owner, offset: Math.min(offset, block.text.length) } };
-    }
-  }
-  return undefined;
+function caretIn({ state }: EditorView): Place {
+  const { parent, parentOffset } = state.selection.$head;
+  const kept = keptPlaceKey.getState(state);
+  return kept !== undefined ? { owner: kept.owner, offset: Math.min(kept.offset, END) }
+    // The candidate can be gone at the next open, so its paragraph has the caret.
+    : parent.type.name === "blockProposal" ? { owner: String(parent.attrs.blockId), offset: END }
+      : { owner: ownerOf(parent), offset: parentOffset };
 }
 
 /** The first paragraph in view, or the last one when only a candidate after it is in view. */
@@ -117,14 +95,10 @@ export function showStart(view: EditorView): void {
 /**
  * Who gives the place at the start of an editor (docs/design/ui-standards.md, "Manuscript"): a jump of the author, also one
  * that a later act ended (`jump`); the editor before it, when the same text goes on (`text`): only the view stays; or
- * the last place of the author. The editor keeps the place at its end. An editor of a read-only tab, or one whose caret no
- * act of the author gave, keeps only its view.
- *
- * `placed` tells if an act of the author gave the caret: this hook sets it for the last place and for an input in the text,
- * and the editor sets it for a jump.
+ * the last place of the author. The editor keeps the place at its end. An editor of a read-only tab, or one that never
+ * had the focus, has no caret of the author, so it keeps only its view.
  */
-export function useLastPlace(editor: Editor | null, { placed, places, editable, jumps, goesOn, arrives }: {
-  placed: { current: boolean };
+export function useLastPlace(editor: Editor | null, { places, editable, jumps, goesOn, arrives }: {
   places: { readonly read: () => LastPlace | undefined; readonly keep: (place: LastPlace) => void } | undefined;
   editable: boolean;
   jumps: boolean;
@@ -146,36 +120,18 @@ export function useLastPlace(editor: Editor | null, { placed, places, editable, 
     if (from !== "jump" && !showView(view, place?.view) && from === "last") showStart(view);
     // A read-only editor takes no input, so its open is done here.
     if (reads && !arrives) jumpOpens();
-    placed.current = caret !== undefined && place?.caret?.placed === true;
-    const keep = () => { latest.current?.keep({ caret: placed.current && !reads ? { ...caretIn(view), placed: true } : undefined,
-      view: viewIn(view) }); };
+    let focused = false;
+    const focuses = () => { focused = true; };
+    const keep = () => { latest.current?.keep({ caret: focused && !reads ? caretIn(view) : undefined, view: viewIn(view) }); };
     const hides = () => { if (document.visibilityState === "hidden") keep(); };
+    editor.on("focus", focuses);
     addEventListener("pagehide", keep);
     document.addEventListener("visibilitychange", hides);
     return () => {
+      editor.off("focus", focuses);
       removeEventListener("pagehide", keep);
       document.removeEventListener("visibilitychange", hides);
       keep();
-    };
-  }, [editor]);
-  useLayoutEffect(() => {
-    if (editor === null) return;
-    const { dom } = editor.view;
-    let { selection } = editor.state;
-    const presses = (event: Event) => {
-      if (cardButton(event.target) === null) placed.current = true;
-    };
-    // A key counts only when it moves the caret or changes the text. The page marks the transactions that put the caret.
-    const moves = ({ transaction }: { transaction: Transaction }) => {
-      const moved = transaction.docChanged || !transaction.selection.eq(selection);
-      ({ selection } = transaction);
-      if (moved && !isStoryosHydrateTransaction(transaction) && transaction.getMeta(keptPlaceKey) === undefined) placed.current = true;
-    };
-    dom.addEventListener("pointerdown", presses);
-    editor.on("transaction", moves);
-    return () => {
-      dom.removeEventListener("pointerdown", presses);
-      editor.off("transaction", moves);
     };
   }, [editor]);
   // The caret of the last place shows when the text first takes input, so no caret shows that takes no letter.

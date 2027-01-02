@@ -46,7 +46,7 @@ import {
 import { keptPlaces, placeIn, positionOf, selectedPlaces, type KeptCaret, type Selected } from "./kept-caret.ts";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import { dropHeldKey, jumpEnded, jumpOpens, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
-import { insertionPointIn, showStart, useLastPlace } from "./last-place.ts";
+import { showStart, useLastPlace } from "./last-place.ts";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard, type SelectionCardControls } from "./selection-card.tsx";
@@ -299,8 +299,6 @@ export function ManuscriptEditor({
   const onRejectProposalRef = useRef(onRejectProposal);
   const onWithdrawProposalRef = useRef(onWithdrawProposal);
   const onCopyProposalRef = useRef(onCopyProposal);
-  /** True when an act of the author gave the caret (`useLastPlace`). */
-  const placed = useRef(false);
   const historyRef = useRef(history);
   historyRef.current = history;
   // The selection after the latest change of the editor outside a composition.
@@ -504,23 +502,21 @@ export function ManuscriptEditor({
       const selection = focused && editor.state.selection instanceof TextSelection && pageSelection(editor.view) || editor.state.selection;
       return { selected: kept === undefined ? selectedPlaces(editor.state.doc, selection) : { anchor: kept, head: kept },
         blocks: (kept === undefined ? readManuscriptParagraphs(editor.state.doc) : shownTextRef.current) ?? [],
-        focused, placed: placed.current, authored: focused && authoredRef.current, card: card?.text === "" ? card : undefined };
+        focused, authored: focused && authoredRef.current, card: card?.text === "" ? card : undefined };
     },
     takeCard: () => {
       const card = cardRef.current?.take();
-      return editor === null || card === undefined ? undefined : { card, focused: editor.view.hasFocus(), placed: placed.current,
+      return editor === null || card === undefined ? undefined : { card, focused: editor.view.hasFocus(),
         selected: selectedPlaces(editor.state.doc, { anchor: card.from, head: card.to }),
         blocks: readManuscriptParagraphs(editor.state.doc) ?? [] };
     },
     showCaret,
-    insertionPoint: () => editor === null || referenceSource === undefined || !placed.current ? undefined
-      : insertionPointIn(editor.view, referenceSource.revisionId),
   }));
   /**
    * Takes the selection of an earlier text of the Chapter. Its focus does not come from a place that the author went to.
    * False, and nothing changes, when the editor does not show the place.
    */
-  const showCaret = ({ selected, blocks: earlier, focused, placed: given }: KeptCaret): boolean => {
+  const showCaret = ({ selected, blocks: earlier, focused }: KeptCaret): boolean => {
     if (editor === null) return false;
     // The place in a text that waits is the later one.
     if (keptPlaceKey.getState(editor.state) !== undefined) return true;
@@ -529,7 +525,6 @@ export function ManuscriptEditor({
     const [anchor, head] = places === undefined ? [] : [positionOf(doc, places.anchor), positionOf(doc, places.head)];
     if (anchor === undefined || head === undefined) return false;
     editor.view.dispatch(tr.setSelection(TextSelection.create(doc, anchor, head)));
-    placed.current = given;
     if (focused && showsJump()) focusText(editor.view);
     return true;
   };
@@ -600,7 +595,7 @@ export function ManuscriptEditor({
     editor?.setEditable(editable);
   }, [editable, editor]);
 
-  useLastPlace(editor, { placed, places: lastPlace, editable, jumps: initialSelection !== undefined || focusPlace !== undefined,
+  useLastPlace(editor, { places: lastPlace, editable, jumps: initialSelection !== undefined || focusPlace !== undefined,
     goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined });
 
   // A new Chapter and a source link open their Chapter at the start.
@@ -666,7 +661,6 @@ export function ManuscriptEditor({
     const place = !undone.known || earlier === undefined || paragraphsEqual(earlier, shownText) ? undefined : changedEnd(earlier, shownText);
     if (place === undefined) return;
     editor.view.dispatch(keepsPlace(editor.state, place));
-    placed.current = true;
     if (focusIsFree()) editor.view.focus();
   }, [editor, undone?.key]);
   useLayoutEffect(() => { shownTextRef.current = shownText; });
@@ -733,7 +727,6 @@ export function ManuscriptEditor({
           });
         }
         editor.commands.setTextSelection(target ?? position + 1);
-        placed.current = true;
         editor.view.focus();
         jump.placed = true;
       }
@@ -793,7 +786,6 @@ export function ManuscriptEditor({
           editor.view.focus();
           const { state } = editor;
           editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1)));
-          placed.current = true;
         }
         reveal(editor.view, offset);
         return;
@@ -803,7 +795,6 @@ export function ManuscriptEditor({
       const { state } = editor;
       editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1 + focusPlace.start,
         offset + 1 + focusPlace.end)).scrollIntoView());
-      placed.current = true;
     });
     if (editable) onPlaceShown?.(focusPlace);
   }, [editor, focusPlace, editable]);
@@ -878,7 +869,6 @@ export function ManuscriptEditor({
         ? changedEnd(rendered, blocks) : undefined;
       hydrateManuscriptBlocks(editor, blocks, end !== undefined ? { anchor: end, head: end }
         : keptPlaces(selectedPlaces(editor.state.doc, editor.state.selection), rendered ?? [], blocks), end !== undefined);
-      if (end !== undefined) placed.current = true;
       showCards();
     }
     textTakenRef.current = textGiven;

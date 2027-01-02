@@ -31,8 +31,7 @@ use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
 use crate::release1_run_timeline::RunTimelineItemInspect;
 use crate::release1_selection_reference::{
-    InsertionPoint, SelectionCoordinateProfile, SelectionPoint, SelectionReference,
-    SelectionReferenceInspect,
+    SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
 };
 use crate::release1_skill_use::SkillUseInspect;
 use crate::release1_subrun::{SubrunEntryInspect, SubrunStateInspect};
@@ -60,7 +59,6 @@ pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
         ConversationSelection::decl,
         AuthorMessage::decl,
         AssistanceWorkingTarget::decl,
-        InsertionPoint::decl,
         PassageTarget::decl,
         SelectionReference::decl,
         SelectionCoordinateProfile::decl,
@@ -298,7 +296,6 @@ const CREATE_AGENT_RUN_REQUEST: &[Patch] = &[
             "/$defs/ConversationSelection/oneOf/2/properties/run_id",
             "/$defs/ConversationSelection/oneOf/3/properties/run_id",
             "/$defs/CreateAgentRunInput/properties/correlation_id",
-            "/$defs/InsertionPoint/properties/base_authoritative_revision_id",
             "/$defs/PassageTarget/properties/base_authoritative_revision_id",
             "/$defs/PassageTarget/properties/chapter_id",
             "/$defs/PassageTarget/properties/manuscript_block_ids/items",

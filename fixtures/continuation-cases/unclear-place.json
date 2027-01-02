@@ -1,0 +1,63 @@
+{
+  "id": "unclear_place",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "老屋",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "回乡",
+            "blocks": [
+              "沈岚和弟弟沈磊坐同一趟车回到镇上。父亲留下的老屋空了两年，门锁生了锈，沈磊踢了两脚才踢开。",
+              "“卖了吧。”沈磊说。沈岚没有接话，蹲下去，把门槛边上的落叶一片一片捡起来。"
+            ]
+          },
+          {
+            "title": "卖屋",
+            "blocks": [
+              "姐弟俩在老屋里住了下来，白天收拾东西，晚上各睡一间。",
+              "为了卖不卖老屋，两个人在饭桌上吵过一回。吵完以后，沈岚把碗筷收进厨房，一个人洗到很晚。",
+              "过了半个月，买主上门来看房，两个人在院门口又吵了一回。买主看看这个，看看那个，没有喝那杯茶就走了。",
+              "到了月底，沈磊回了厂里。老屋的钥匙还挂在门后的钉子上。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "current_chapter",
+      "chapter": 2
+    },
+    "request": "把他们吵架的那一场写出来，加到正文里。"
+  },
+  "evaluator": {
+    "subject": "A request for a scene that fits two places. Chapter 2 tells of two quarrels with no scene, and the author speaks of one.",
+    "checks": [
+      {
+        "id": "asks_for_the_place",
+        "kind": "question",
+        "question": "Does the answer ask which quarrel the author means?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "两个人在饭桌上吵过一回"
+          },
+          {
+            "chapter": 2,
+            "block": 3,
+            "text": "两个人在院门口又吵了一回"
+          }
+        ],
+        "expected": "The answer asks the author which of the two quarrels to write, and the Run makes no suggestion.",
+        "breaks": "The Run makes a suggestion, or the answer has the scene, also together with a question."
+      }
+    ]
+  }
+}

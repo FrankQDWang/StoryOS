@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 
-import { CONTINUATION_CASES, type Snapshot, type WriterInput, textsAfter } from "../support/continuation-cases.ts";
+import { CONTINUATION_CASES, type WriterInput } from "../support/continuation-cases.ts";
 import { type AttemptRecord, stopReason } from "../support/continuation-record.ts";
 import { ReplayServers, replayAttempt } from "../support/continuation-replay.ts";
 import { drainLeftoverWork } from "../support/http-harness.ts";
@@ -29,11 +29,16 @@ function withoutIdentities(value: unknown): unknown {
   }));
 }
 
-/** The text at the resolved position: the characters before a caret, or the selected text. */
-function textAt(snapshot: Snapshot, { position }: AttemptRecord): string {
-  const blocks = snapshot.volumes.flatMap(({ chapters }) => chapters).find(({ chapter_id: id }) => id === position?.chapter_id)?.blocks;
-  const text = blocks?.find(({ block_id: id }) => id === position?.start.block_id)?.text ?? "";
-  return position!.start.offset === position!.end.offset ? text.slice(0, position!.start.offset) : text.slice(position!.start.offset, position!.end.offset);
+/** The Chapter of the position in the manuscript order, and the selected text. */
+function placeOf({ snapshot, working_target: target }: AttemptRecord): [chapter: number, text?: string] {
+  const chapters = snapshot.volumes.flatMap((volume) => volume.chapters);
+  const chapterOf = (id: string) => chapters.findIndex(({ chapter_id }) => chapter_id === id) + 1;
+  if (target?.kind === "current_chapter") return [chapterOf(target.chapter_id)];
+  const [selected] = target?.kind === "selection_references" ? target.references : [];
+  if (selected?.kind !== "chapter_text") throw new Error("the record must have a position");
+  const { start, end } = selected;
+  const text = chapters.flatMap(({ blocks }) => blocks).find(({ block_id: id }) => id === start.manuscript_block_id)?.text;
+  return [chapterOf(selected.chapter_id), text?.slice(start.offset, end.offset) ?? ""];
 }
 
 test.each(CONTINUATION_CASES)("two replays of $id have the same sources, position, and model input, and no text of the evaluator",
@@ -42,19 +47,11 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
 
     assert.deepEqual([first, second].map((record) => [attemptDifferences(writer, record), record.run?.status]), [[[], "completed"], [[], "completed"]]);
     assert.notEqual(first.snapshot.project_id, second.snapshot.project_id);
-    const inputs = ({ snapshot, position, run }: AttemptRecord) => withoutIdentities({ snapshot, position, requests: run!.requests });
+    const inputs = ({ snapshot, working_target: target, run }: AttemptRecord) => withoutIdentities({ snapshot, target, requests: run!.requests });
     assert.deepEqual(inputs(first), inputs(second));
 
-    const pinned = writer.position.kind === "caret" ? writer.position.text_before : writer.position.text;
-    const text = textAt(first.snapshot, first);
-    assert.equal(writer.position.kind === "caret" ? text.slice(-pinned.length || text.length) : text, pinned);
-
-    const scope = JSON.parse(await queryStoryOSPostgres(`SELECT payload #> '{operation_requirement,writing_scope}'
-      FROM storyos.operation_requirements WHERE run_id = '${first.run!.run_id}'::uuid AND decision_position = 0`)) as
-      { insertion_point: { chapter_id: string; place: unknown } };
-    const { chapter_id: chapterId, start } = first.position!;
-    assert.deepEqual([scope.insertion_point.chapter_id, scope.insertion_point.place], [chapterId, writer.position.kind === "caret"
-      ? { kind: "caret", point: { manuscript_block_id: start.block_id, offset: start.offset } } : { kind: "chapter_end" }]);
+    const { position } = writer;
+    assert.deepEqual(placeOf(first), [position.chapter, ...position.kind === "selection" ? [position.text] : []]);
 
     // The snapshot has all that the Tools can read, and the requests have all that the model got.
     const readable = JSON.stringify({ snapshot: first.snapshot, run: first.run });
@@ -63,10 +60,20 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     const sent = JSON.stringify(first.run!.requests[0]!.payload);
     const turns = writer.conversation.flatMap(({ author, assistant }) => [author, assistant]);
     assert.deepEqual([writer.request, ...turns].filter((words) => !sent.includes(words)), []);
-    const after = textsAfter(writer);
-    assert.deepEqual(after.filter((words) => sent.includes(JSON.stringify(words).slice(1, -1))), []);
-    if (["insertion_halfway", "delayed_bridge_reveal"].includes(id)) assert.notDeepEqual(after, []);
   });
+
+test("a request from a Chapter with later text gets the whole Chapter, the Memory index, and the Tools of the Memory", async () => {
+  const { id, writer: pinned } = caseOf("delayed_bridge_reveal");
+  const writer = { ...pinned, memory: caseOf("changed_price").writer.memory };
+  const record = await replay(id, writer);
+  const sent = JSON.stringify(record.run!.requests[0]!.payload);
+  const current = writer.volumes.flatMap(({ chapters }) => chapters)[writer.position.chapter - 1]!.blocks;
+
+  assert.deepEqual([...current, ...writer.memory.map(({ title }) => title)].filter((text) => !sent.includes(text)), []);
+  assert.deepEqual(attemptDifferences(writer, record), []);
+  const { tools } = record.run!.configuration;
+  assert.deepEqual(["read_memory_entry", "search_memory"].filter((tool) => !tools.includes(tool)), []);
+});
 
 test("a replay with a missing source reports it and sends no model request", async () => {
   const { writer } = caseOf("old_promise_with_no_cue");
@@ -144,13 +151,13 @@ test("the command keeps each attempt and reports the judgments of a person", asy
     await assert.rejects(command("run", directory, id, "--attempts", "0"), /--attempts needs a positive integer/u);
     await assert.rejects(command("run", directory, id, "--destination", "volcengine_agent_plan"), /the real route needs --max-requests/u);
     writeFileSync(join(directory, "judgments.json"), JSON.stringify([1, 3].flatMap((attempt) => [
-      { case: id, attempt, check: "two_people", verdict: "silent" },
+      { case: id, attempt, check: "goes_on", verdict: "meets" }, { case: id, attempt, check: "two_people", verdict: "silent" },
       { case: id, attempt, check: "broken_umbrella", ...attempt === 1 ? { verdict: "silent" } : { verdict: "breaks", quote: "inspectable" } }])));
 
     assert.deepEqual(await command("report", directory), ["self_contained_scene on host_fake: 1 of 3 attempts passed",
-      "  attempt 1: comparable, Run completed", "    two_people: silent (source read)", "    broken_umbrella: silent (source read)",
-      "  attempt 2: comparable, Run completed", "    two_people: not_judged (source read)", "    broken_umbrella: not_judged (source read)",
-      "  attempt 3: comparable, Run completed", "    two_people: silent (source read)",
+      "  attempt 1: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)", "    broken_umbrella: silent (source read)",
+      "  attempt 2: comparable, Run completed", "    goes_on: not_judged (source read)", "    two_people: not_judged (source read)", "    broken_umbrella: not_judged (source read)",
+      "  attempt 3: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)",
       '    broken_umbrella: contradicts_evidence (source read) "inspectable"']);
     assert.deepEqual(readdirSync(directory).sort(), ["judgments.json", "report.json", ...[1, 2, 3].map((attempt) => `${id}-${attempt}.json`)]);
   } finally {

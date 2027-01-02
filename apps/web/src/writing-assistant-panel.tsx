@@ -2,8 +2,8 @@ import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, use
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  AgentRunSteeringInspect, GetManuscriptTreeResponse, GetProjectAssistanceResponse, InsertionPoint, ProjectAssistanceModel,
-  ProjectScope, SkillCatalogEntry,
+  AgentRunSteeringInspect, GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
+  SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { textIsNewest } from "./assistant-run-preview.ts";
@@ -72,8 +72,6 @@ export type AssistantContext = {
   waitsForSave?: boolean;
   /** True when a text of the author waits for its save for 5 s with no applied save, the time of 保存中. */
   textSavesSlowly?: boolean;
-  /** The caret that the author gave in the Current Chapter. With none, a request works at the end of the Chapter. */
-  insertionPoint?: (() => InsertionPoint | undefined) | undefined;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -467,7 +465,6 @@ export function WritingAssistantPanel({
     }
     if (context === undefined || requests === undefined) return false;
     const sent = requests.send({ ...send, chapterId: context.chapterId, canSubmit: context.canSubmit,
-      insertionPoint: context.insertionPoint?.(),
       available: availability === "available", model, chosen: held === undefined ? keptEffort : held.chosen,
       onReturned: () => {
         setStarted(false);

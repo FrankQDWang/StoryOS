@@ -2,7 +2,7 @@ import {
   getAgentRun, getProposal, RELEASE_1_OPERATIONS, watchAgentRun,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  AgentRunResultInspect, CreateAgentRunRequest, GetAgentRunResponse, InsertionPoint, ProjectAssistanceModel,
+  AgentRunResultInspect, CreateAgentRunRequest, GetAgentRunResponse, ProjectAssistanceModel,
   ProjectConversationRun, ProjectScope, ProseChangeLocationInspect, SelectionReference, SkillPackageReference,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -177,7 +177,6 @@ export type SendInput = {
   chosen: string | undefined;
   references: SentReferences;
   selected: SentSkills | undefined;
-  insertionPoint: InsertionPoint | undefined;
   onAdmitted: () => void;
   /** Runs in the same task as the storage write of the request record, after the command started. */
   onRecorded: (() => void) | undefined;
@@ -964,7 +963,7 @@ export function createAssistantRequestRecord({
 
   /** The frozen request of the message of `current`, which goes after the last Run of the shown path (ADR 0138). */
   const requestOf = (current: RequestReference, afterRunId: string | undefined, { references: { references }, selected,
-    insertionPoint, model, chosen }: SendInput): CreateAgentRunRequest => ({
+    model, chosen }: SendInput): CreateAgentRunRequest => ({
     command_schema: RELEASE_1_OPERATIONS.createAgentRun.requestSchema,
     create_agent_run_input: {
       conversation: current.versionOf !== undefined && current.conversationId !== undefined
@@ -978,7 +977,6 @@ export function createAssistantRequestRecord({
         author_message: { text: current.message },
         working_target: references.length === 0 ? { kind: "current_chapter", chapter_id: current.chapterId }
           : { kind: "selection_references", source_chapter_id: current.chapterId, references },
-        ...(insertionPoint === undefined ? {} : { insertion_point: insertionPoint }),
       }),
       instruction: { kind: "absent" },
       cause: { kind: "author_request" },

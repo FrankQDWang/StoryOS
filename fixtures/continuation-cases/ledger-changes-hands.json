@@ -31,11 +31,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 3,
-      "offset": 30,
-      "text_before": "布被风吹得啪啪响。"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "接着写：秦秋把账本交给秦川，秦川一个人去库房对数。写到他发现少的布在哪里为止。"
   },

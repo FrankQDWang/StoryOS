@@ -35,11 +35,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 5,
-      "offset": 33,
-      "text_before": "没有问他要去哪里。"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "请接着这一章的结尾，写下一场：林舟坐老周的船过河，去省城找姐姐。"
   },

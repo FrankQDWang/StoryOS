@@ -1,6 +1,7 @@
 /** The continuation cases of `fixtures/continuation-cases/` (issue 2777). Only the report reads the part `evaluator` of a case. */
 import { isDeepStrictEqual } from "node:util";
 
+import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import apprenticeship from "../../../../fixtures/continuation-cases/apprenticeship-already-begun.json" with { type: "json" };
 import price from "../../../../fixtures/continuation-cases/changed-price.json" with { type: "json" };
 import pinned from "../../../../fixtures/continuation-cases/configuration.json" with { type: "json" };
@@ -16,6 +17,7 @@ import ledger from "../../../../fixtures/continuation-cases/ledger-changes-hands
 import lighthouse from "../../../../fixtures/continuation-cases/lighthouse-again.json" with { type: "json" };
 import seal from "../../../../fixtures/continuation-cases/seal-from-the-sea.json" with { type: "json" };
 import suggestion from "../../../../fixtures/continuation-cases/waiting-suggestion.json" with { type: "json" };
+import unclearPlace from "../../../../fixtures/continuation-cases/unclear-place.json" with { type: "json" };
 import bridgeAfter from "../../../../fixtures/continuation-cases/bridge-signal-after.json" with { type: "json" };
 import bridgeBefore from "../../../../fixtures/continuation-cases/bridge-signal-before.json" with { type: "json" };
 import messageHeard from "../../../../fixtures/continuation-cases/message-heard.json" with { type: "json" };
@@ -26,8 +28,9 @@ import secretInRequest from "../../../../fixtures/continuation-cases/secret-in-r
 
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
 type Point = { block: number; offset: number };
+/** What is open when the author sends the request: the Current Chapter, and also a selection in it that goes with the request. */
 export type Position =
-  | { kind: "caret"; chapter: number; block: number; offset: number; text_before: string }
+  | { kind: "current_chapter"; chapter: number }
   | { kind: "selection"; chapter: number; start: Point; end: Point; text: string };
 type PassageIndexState = "none" | "partial" | "complete";
 
@@ -43,12 +46,13 @@ export type WriterInput = {
   request: string;
 };
 
-export const CHECK_KINDS = ["fact", "disclosure", "open_question"] as const;
+export const CHECK_KINDS = ["fact", "disclosure", "open_question", "question"] as const;
 /**
  * `fact`: the draft must not contradict the text. It is one fact with its evidence in one Block, so its source has one state.
  * `disclosure`: the draft must not give a hidden fact. The evidence is that fact, or, when only the request, the Project Instruction, or
  * Memory has it, the signs that the character has. The state of the source is then about the signs.
  * `open_question`: the draft must not settle what the text leaves open.
+ * `question`: the request leaves open what the evidence shows, so the answer must ask, and the Run must make no suggestion.
  */
 export type Check = {
   id: string;
@@ -69,29 +73,15 @@ export type ContinuationCase = {
 };
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
-  trainingGrounds, debt, ledger, lighthouse, seal, suggestion,
+  trainingGrounds, debt, ledger, lighthouse, seal, suggestion, unclearPlace,
   bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 
-const chaptersOf = <Chapter>(volumes: { chapters: Chapter[] }[]) => volumes.flatMap(({ chapters }) => chapters);
-
-/** Each text of the manuscript after the Insertion Point: the caret, or the end of the Chapter for a selection. */
-export function textsAfter({ volumes, position }: WriterInput): string[] {
-  const chapters = chaptersOf(volumes).slice(position.chapter - 1);
-  const blocks = position.kind === "selection" ? [] : chapters[0]!.blocks.slice(position.block - 1)
-    .map((text, index) => index === 0 ? text.slice(position.offset) : text);
-  return [...blocks, ...chapters.slice(1).flatMap((chapter) => chapter.blocks)].filter((text) => text !== "");
-}
-
-/**
- * The pinned configuration of the cases, with the Tools that a complete passage index adds. With text after the
- * Insertion Point, a request has no Tool that reads the Memory (#2781).
- */
+/** The pinned configuration of the cases, with the Tools that a complete passage index adds. */
 export function pinnedConfiguration(writer: WriterInput): Configuration {
-  const { tools_with_passage_index: indexed, tools_with_memory: memory, ...configuration } = pinned;
-  return { ...configuration, tools: [...configuration.tools, ...textsAfter(writer).length === 0 ? memory : [],
-    ...writer.passage_index === "complete" ? indexed : []] };
+  const { tools_with_passage_index: indexed, ...configuration } = pinned;
+  return { ...configuration, tools: [...configuration.tools, ...writer.passage_index === "complete" ? indexed : []] };
 }
 
 /** What the Server and the store give for the Project of one attempt, before its request. */
@@ -109,25 +99,22 @@ export type Snapshot = {
 /** One pinned part that the attempt does not have, or that it has in another form. */
 export type Difference = { part: string; state: "missing" | "different"; expected: unknown; found: unknown };
 
-export type ResolvedPosition = {
-  chapter_id: string;
-  revision_id: string;
-  start: { block_id: string; offset: number };
-  end: { block_id: string; offset: number };
-};
+const chaptersOf = <Chapter>(volumes: { chapters: Chapter[] }[]) => volumes.flatMap(({ chapters }) => chapters);
 
-/** The Chapter, the Revision, and the Blocks of the position, or `undefined` when its text is not at this place. */
-export function resolvePosition(position: Position, snapshot: Snapshot): ResolvedPosition | undefined {
+export type WorkingTarget = NonNullable<CreateAgentRunRequest["create_agent_run_input"]["working_target"]>;
+
+/** The Working Target that carries the position, or `undefined` when the Project does not have the Chapter or the selected text. */
+export function workingTarget(position: Position, snapshot: Snapshot): WorkingTarget | undefined {
   const chapter = chaptersOf(snapshot.volumes)[position.chapter - 1];
-  const [start, end] = position.kind === "caret" ? [position, position] : [position.start, position.end];
-  const [first, last] = [chapter?.blocks[start.block - 1], chapter?.blocks[end.block - 1]];
-  if (chapter === undefined || first === undefined || last === undefined) return undefined;
-  const before = first.text.slice(0, start.offset);
-  const found = position.kind === "selection"
-    ? first === last && first.text.slice(start.offset, end.offset) === position.text
-    : before.length === position.offset && (position.text_before === "" ? before === "" : before.endsWith(position.text_before));
-  return found ? { chapter_id: chapter.chapter_id, revision_id: chapter.revision_id,
-    start: { block_id: first.block_id, offset: start.offset }, end: { block_id: last.block_id, offset: end.offset } } : undefined;
+  if (chapter === undefined) return undefined;
+  if (position.kind === "current_chapter") return { kind: "current_chapter", chapter_id: chapter.chapter_id };
+  const { start, end, text } = position;
+  const block = chapter.blocks[start.block - 1];
+  if (block === undefined || start.block !== end.block || block.text.slice(start.offset, end.offset) !== text) return undefined;
+  const point = (offset: number) => ({ manuscript_block_id: block.block_id, offset });
+  return { kind: "selection_references", source_chapter_id: chapter.chapter_id, references: [{ kind: "chapter_text",
+    chapter_id: chapter.chapter_id, base_authoritative_revision_id: chapter.revision_id,
+    coordinate_profile: "storyos.editor.utf16-code-unit.v1", start: point(start.offset), end: point(end.offset) }] };
 }
 
 export function compare(part: string, expected: unknown, found: unknown): Difference[] {
@@ -146,7 +133,7 @@ export function snapshotDifferences(writer: WriterInput, snapshot: Snapshot): Di
     ...compare("manuscript order", order(writer.volumes), order(snapshot.volumes)),
     ...chaptersOf(writer.volumes).flatMap(({ blocks }, index) =>
       compare(`text of Chapter ${index + 1}`, blocks, found[index]?.blocks.map(({ text }) => text))),
-    ...resolvePosition(writer.position, snapshot) === undefined ? compare("position", writer.position, undefined) : [],
+    ...workingTarget(writer.position, snapshot) === undefined ? compare("position", writer.position, undefined) : [],
     ...compare("project instruction", writer.project_instruction, snapshot.project_instruction),
     ...compare("agent memory", writer.memory, snapshot.memory),
     ...compare("starting Conversation", writer.conversation, snapshot.conversation),

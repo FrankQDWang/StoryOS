@@ -1,5 +1,5 @@
 use super::*;
-use crate::{OmissionReason, OmittedBlocks, PartialBlock};
+use crate::{OmissionReason, PartialBlock};
 
 fn text(chapter: &str, revision: &str, blocks: &[&str]) -> GotChapterBlocks {
     GotChapterBlocks {
@@ -76,7 +76,6 @@ fn each_batch_separates_new_text_from_an_overlap_and_from_each_kind_of_repeat() 
     let opening = [OpeningFacts {
         decision_position: 0,
         chapters: vec![shown("now", "now-1", None)],
-        limited_blocks: Vec::new(),
     }];
     let calls = [
         call("search", (0, 0), SEARCH, shown("old", "old-1", Some(&[1]))),
@@ -88,7 +87,6 @@ fn each_batch_separates_new_text_from_an_overlap_and_from_each_kind_of_repeat() 
     let earlier = [EarlierText {
         shown: vec![shown("past", "past-1", None)],
         unshown: UnshownBlocks::default(),
-        limited_blocks: Vec::new(),
         by_place: true,
     }];
 

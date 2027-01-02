@@ -5,10 +5,7 @@
 use crate::assemble_context::{
     ConsideredSource, ProjectionMode, SelectedProjection, count_context_item_tokens,
 };
-use crate::{
-    AgentRunKind, ContextSourceClass, CurrentPassageAssemblyRecord, MemoryEntryOrigin,
-    MemoryEntryType, WritingScope, canonical_json,
-};
+use crate::{ContextSourceClass, CurrentPassageAssemblyRecord, MemoryEntryType, canonical_json};
 
 /// The Host limit of the entries that the Index lists (initial value, parent default 1).
 pub const MEMORY_INDEX_MAX_ENTRIES: usize = 300;
@@ -33,22 +30,6 @@ pub struct MemoryIndexEntry {
     /// The text of the current intent of the character, when the entry is the part of the
     /// background work and the reader is a Run of the author (ADR 0101).
     pub intent: Option<String>,
-}
-
-impl MemoryIndexEntry {
-    /// The entry with the origin `origin` in the Index of `reader` with `scope`. Without all of the
-    /// Memory it has no flag, because the conflict can come from later text.
-    pub fn for_reader(
-        self,
-        reader: AgentRunKind,
-        scope: Option<&WritingScope>,
-        origin: MemoryEntryOrigin,
-    ) -> Option<Self> {
-        let flagged = self.flagged && reader.uses_all_memory(scope);
-        reader
-            .uses_memory_entry(scope, self.entry_type, origin)
-            .then_some(Self { flagged, ..self })
-    }
 }
 
 /// The key of the order of the current entries, in the Memory Index and on the memory page: the

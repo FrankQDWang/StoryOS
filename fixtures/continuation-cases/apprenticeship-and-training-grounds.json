@@ -30,11 +30,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 2,
-      "offset": 60,
-      "text_before": "烤，“说来听听。”"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "接着写他们两个人说话，让顾长风讲讲他学手艺的事，也讲讲演武场。"
   },

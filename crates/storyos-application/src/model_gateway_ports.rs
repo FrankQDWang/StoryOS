@@ -232,9 +232,7 @@ pub struct DeclaredTarget {
     pub base_revision_id: String,
     pub collection: bool,
     pub kind: storyos_core::DeclaredTargetKind,
-    pub extent: storyos_core::BlockExtent,
-    /// The text of the block at its base revision, or the text of the pending candidate. It is the shown
-    /// range of a `Part`.
+    /// The text of the block at its base revision, or the text of the pending candidate.
     pub block_text: String,
 }
 
@@ -367,20 +365,14 @@ impl CurrentInput<'_> {
                         serde_json::json!({ "joinable_block": distance })
                     }
                 };
-                let mut declared = vec![
-                    serde_json::json!(target.chapter_id),
-                    serde_json::json!(target.block_id),
-                    serde_json::json!(target.base_revision_id),
-                    serde_json::json!(target.collection),
+                serde_json::json!([
+                    target.chapter_id,
+                    target.block_id,
+                    target.base_revision_id,
+                    target.collection,
                     kind,
-                    serde_json::json!(target.block_text),
-                ];
-                match target.extent {
-                    storyos_core::BlockExtent::Whole => {}
-                    storyos_core::BlockExtent::Named => declared.push(serde_json::json!("named")),
-                    storyos_core::BlockExtent::Part => declared.push(serde_json::json!("part")),
-                }
-                serde_json::Value::Array(declared)
+                    target.block_text,
+                ])
             })
             .collect();
         // The passage input repeats the selected items with their source versions, which are new
@@ -404,8 +396,7 @@ impl CurrentInput<'_> {
 }
 
 impl DeclaredTarget {
-    /// The location that prose changes must match. `storyos_core::open_set` gives the location the whole
-    /// text of its block.
+    /// The location that prose changes must match.
     pub fn location(&self) -> storyos_core::DeclaredLocation {
         storyos_core::DeclaredLocation {
             chapter_id: self.chapter_id.clone(),
@@ -414,7 +405,6 @@ impl DeclaredTarget {
             kind: self.kind,
             block_text: (self.kind != storyos_core::DeclaredTargetKind::PendingCandidate)
                 .then(|| self.block_text.clone()),
-            limited: None,
         }
     }
 }
