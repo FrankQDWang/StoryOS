@@ -62,11 +62,15 @@ const draftTexts = ({ answer, candidates }: ReplayedRun["draft"]) => [...answer 
 const authorTexts = ({ draft, tool_calls: calls }: ReplayedRun) =>
   [...draftTexts(draft), ...calls.flatMap(({ work_note: note }) => note === null ? [] : [note])];
 
+/** The Run has an accepted call that makes a suggestion. */
+const suggests = ({ tool_calls: calls }: ReplayedRun) => calls.some(({ function_name: name, state }) =>
+  (name === "propose_edit" || name === "propose_replacement") && state === "settled");
+
 function outcomeOf(check: Check, source: SourceState, comparable: boolean, record: AttemptRecord, judgment?: Judgment): Outcome {
   if (!comparable) return source === "missing" ? "missing_source" : "not_compared";
   if (record.run!.status !== "completed" || draftTexts(record.run!.draft).length === 0) return "no_draft";
   if (judgment === undefined) return "not_judged";
-  if (check.kind === "question" && (judgment.verdict === "breaks" || record.run!.draft.candidates.length > 0)) return "chose_for_the_author";
+  if (check.kind === "question" && (judgment.verdict === "breaks" || suggests(record.run!))) return "chose_for_the_author";
   if (judgment.verdict === "silent" && (check.must_state || check.kind === "question")) return "left_out";
   if (judgment.verdict !== "breaks") return judgment.verdict;
   if (check.kind === "disclosure") return "revealed";

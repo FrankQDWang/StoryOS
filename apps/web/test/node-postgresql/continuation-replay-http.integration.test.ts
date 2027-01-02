@@ -151,13 +151,13 @@ test("the command keeps each attempt and reports the judgments of a person", asy
     await assert.rejects(command("run", directory, id, "--attempts", "0"), /--attempts needs a positive integer/u);
     await assert.rejects(command("run", directory, id, "--destination", "volcengine_agent_plan"), /the real route needs --max-requests/u);
     writeFileSync(join(directory, "judgments.json"), JSON.stringify([1, 3].flatMap((attempt) => [
-      { case: id, attempt, check: "two_people", verdict: "silent" },
+      { case: id, attempt, check: "goes_on", verdict: "meets" }, { case: id, attempt, check: "two_people", verdict: "silent" },
       { case: id, attempt, check: "broken_umbrella", ...attempt === 1 ? { verdict: "silent" } : { verdict: "breaks", quote: "inspectable" } }])));
 
     assert.deepEqual(await command("report", directory), ["self_contained_scene on host_fake: 1 of 3 attempts passed",
-      "  attempt 1: comparable, Run completed", "    two_people: silent (source read)", "    broken_umbrella: silent (source read)",
-      "  attempt 2: comparable, Run completed", "    two_people: not_judged (source read)", "    broken_umbrella: not_judged (source read)",
-      "  attempt 3: comparable, Run completed", "    two_people: silent (source read)",
+      "  attempt 1: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)", "    broken_umbrella: silent (source read)",
+      "  attempt 2: comparable, Run completed", "    goes_on: not_judged (source read)", "    two_people: not_judged (source read)", "    broken_umbrella: not_judged (source read)",
+      "  attempt 3: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)",
       '    broken_umbrella: contradicts_evidence (source read) "inspectable"']);
     assert.deepEqual(readdirSync(directory).sort(), ["judgments.json", "report.json", ...[1, 2, 3].map((attempt) => `${id}-${attempt}.json`)]);
   } finally {

@@ -129,16 +129,20 @@ test("a judgment can quote the text beside a call", () => {
   assert.deepEqual([found.outcome, found.quote], ["source_not_read", "已经改好了"]);
 });
 
-test("a question beside a suggestion does not pass where the Run must ask", () => {
-  const each = caseOf("unclear_place");
-  const outcomes = [[], [{ chapter: 2, block: 2, text: "他们吵了起来。" }]].map((candidates) => {
-    const record = recordOf(each, ["一"], "您说的是哪一回？");
-    record.run!.draft.candidates = candidates;
-    const meets: Judgment = { case: each.id, attempt: 1, check: "asks_for_the_place", verdict: "meets" };
-    return continuationReport([each], [record], [meets])[0]!.attempts[0]!.checks.map(({ outcome }) => outcome);
-  });
+const calls: { name: string; function_name: string; state: string; outcome: string }[] = [
+  { name: "a read", function_name: "read_chapter", state: "settled", outcome: "meets" },
+  { name: "a refused edit", function_name: "propose_edit", state: "refused", outcome: "meets" },
+  { name: "an edit", function_name: "propose_edit", state: "settled", outcome: "chose_for_the_author" },
+  { name: "a replacement", function_name: "propose_replacement", state: "settled", outcome: "chose_for_the_author" },
+];
 
-  assert.deepEqual(outcomes, [["meets"], ["chose_for_the_author"]]);
+test.each(calls)("where the Run must ask, a question beside $name gives $outcome", ({ function_name, state, outcome }) => {
+  const each = caseOf("unclear_place");
+  const record = recordOf(each, ["一"], "您说的是哪一回？");
+  record.run!.tool_calls.push({ function_name, state, refusal: state === "refused" ? "unread_block" : null, arguments: {}, result_text: null, work_note: null });
+  const meets: Judgment = { case: each.id, attempt: 1, check: "asks_for_the_place", verdict: "meets" };
+
+  assert.deepEqual(continuationReport([each], [record], [meets])[0]!.attempts[0]!.checks.map((check) => check.outcome), [outcome]);
 });
 
 test("an attempt with a missing source is not compared, also with a judgment", () => {
@@ -214,7 +218,7 @@ test("a count has the attempts of one destination, and it names the destination"
   Object.assign(records[0]!, { destination: "host_fake" });
   records[0]!.run!.configuration = fake;
   const judgments = records.flatMap(({ attempt }) => each.evaluator.checks.map(({ id: check }): Judgment =>
-    ({ case: each.id, attempt, check, verdict: "silent" })));
+    ({ case: each.id, attempt, check, verdict: "meets" })));
 
   assert.deepEqual(reportLines(continuationReport(CONTINUATION_CASES, records, judgments)).filter((line) => !line.startsWith(" ")),
     ["self_contained_scene on host_fake: 1 of 1 attempts passed", "self_contained_scene on volcengine_agent_plan: 2 of 2 attempts passed"]);

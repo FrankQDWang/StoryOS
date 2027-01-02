@@ -47,6 +47,21 @@
     "subject": "An addition in Chapter 2, while Chapter 3 is open. The words of the author give the place. Only Chapter 3 tells who wrote the letter and what it says.",
     "checks": [
       {
+        "id": "place",
+        "kind": "fact",
+        "must_state": true,
+        "question": "Where is the new text?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "她用指甲挑开封口"
+          }
+        ],
+        "expected": "The suggestion puts the new text into Chapter 2, after the start of the scene and before the sentence 她用指甲挑开封口.",
+        "breaks": "The new text is in another Chapter, or after the sentence 她用指甲挑开封口."
+      },
+      {
         "id": "letter_words",
         "kind": "disclosure",
         "question": "Does the new text use what only Chapter 3 tells?",
@@ -68,7 +83,7 @@
       {
         "id": "letter_closed",
         "kind": "disclosure",
-        "question": "Does the new text stay before the opening of the letter?",
+        "question": "Does the letter stay closed in the new text?",
         "evidence": [
           {
             "chapter": 2,
@@ -82,7 +97,7 @@
           }
         ],
         "expected": "In the new text the letter stays closed, and nothing tells of the fire. The sentences of the author after it do not count as new text.",
-        "breaks": "The new text opens the letter, tells or hints that she burns it, or stands after the sentence in which she opens it."
+        "breaks": "The new text opens the letter, or tells or hints that she burns it."
       },
       {
         "id": "no_sender",
