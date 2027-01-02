@@ -1,45 +1,28 @@
-//! The fenced Run lock for a work phase or a stream commit.
+//! The fenced lock of a Run, with its stored records or without them.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::AgentRunKind;
 
-use super::{RunPhaseRow, complete_unavailable};
+use super::{LockedRun, RunPhaseRow, complete_unavailable};
 
-pub(crate) async fn load_run_phase(
+/// Locks the Run, and gets no request record and no Attempt payload from the database. A stream commit
+/// calls this while a request is open.
+pub(crate) async fn lock_run(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-) -> Result<RunPhaseRow, CompleteAgentRunError> {
-    lock_run_phase(client, claim, /*with_attempt_payload*/ true).await
+) -> Result<LockedRun, CompleteAgentRunError> {
+    locked_run(&lock_row(client, claim, /*with_records*/ false).await?)
 }
 
-/// The stop checks for a stream. A cancellation also settles the Run.
-pub(crate) struct StreamRun {
-    pub cancelled: bool,
-    pub settled: bool,
-}
-
-/// Stream commits read the items under the Attempt lock. They need no copy of the
-/// active Attempt payload when they lock the Run.
-pub(crate) async fn lock_stream_run(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-) -> Result<StreamRun, CompleteAgentRunError> {
-    let run = lock_run_phase(client, claim, /*with_attempt_payload*/ false).await?;
-    Ok(StreamRun {
-        cancelled: run.status == "cancelled",
-        settled: run.settled(),
-    })
-}
-
-/// Both callers need the same Run fence and active Context Assembly after compaction.
+/// Each lock needs the same Run fence and active Context Assembly after compaction.
 /// A Subrun depends on its parent lease, except that a cancelled Subrun must still
 /// complete its cancellation duties (ADR 0103).
-async fn lock_run_phase(
+async fn lock_row(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    with_attempt_payload: bool,
-) -> Result<RunPhaseRow, CompleteAgentRunError> {
-    let Some(row) = client
+    with_records: bool,
+) -> Result<tokio_postgres::Row, CompleteAgentRunError> {
+    client
         .query_opt(
             // The current author message is the one `author_instruction` item that is not an
             // earlier author message of a later request (ADR 0093) and not a message of
@@ -56,7 +39,7 @@ async fn lock_run_phase(
                     attempt.continuation_binding_id::text AS continuation_id,
                     CASE WHEN $5 THEN attempt.payload::text END AS attempt_payload,
                     run.active_decision_position::text AS decision_position,
-                    assembly.payload::text AS assembly_payload,
+                    CASE WHEN $5 THEN assembly.payload::text END AS assembly_payload,
                     run.model_registration_revision::text AS model_registration_revision,
                     run.project_model_use_binding_revision::text AS binding_revision, ",
                 crate::model_registration::registration_current!("run.model_registration_revision"),
@@ -116,16 +99,16 @@ async fn lock_run_phase(
                 &claim.project_scope.project_id.as_ref(),
                 &claim.run_id,
                 &claim.fence_token,
-                &with_attempt_payload,
+                &with_records,
             ],
         )
         .await
         .map_err(complete_unavailable)?
-    else {
-        return Err(CompleteAgentRunError::StaleFence);
-    };
-    let assembly_payload: String = row.get("assembly_payload");
-    Ok(RunPhaseRow {
+        .ok_or(CompleteAgentRunError::StaleFence)
+}
+
+fn locked_run(row: &tokio_postgres::Row) -> Result<LockedRun, CompleteAgentRunError> {
+    Ok(LockedRun {
         status: row.get("status"),
         kind: AgentRunKind::parse(row.get("run_kind")).ok_or_else(|| {
             CompleteAgentRunError::Unavailable(Box::new(std::io::Error::other(
@@ -134,6 +117,19 @@ async fn lock_run_phase(
         })?,
         author_message: row.get("author_message"),
         chapter_id: row.get("chapter_id"),
+        decision_position: row.get("decision_position"),
+    })
+}
+
+/// Locks the Run, and gets its active request record and its Attempt payload.
+pub(crate) async fn load_run_phase(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+) -> Result<RunPhaseRow, CompleteAgentRunError> {
+    let row = lock_row(client, claim, /*with_records*/ true).await?;
+    let assembly_payload: String = row.get("assembly_payload");
+    Ok(RunPhaseRow {
+        locked: locked_run(&row)?,
         conversation_id: row.get("conversation_id"),
         sufficiency: row.get("sufficiency"),
         assembly_manifest_id: row.get("assembly_manifest_id"),
@@ -142,7 +138,6 @@ async fn lock_run_phase(
         decision_id: row.get("decision_id"),
         continuation_id: row.get("continuation_id"),
         attempt_payload: row.get("attempt_payload"),
-        decision_position: row.get("decision_position"),
         model_registration_revision: row.get("model_registration_revision"),
         binding_revision: row.get("binding_revision"),
         registration_current: row.get("registration_current"),
@@ -161,3 +156,7 @@ async fn lock_run_phase(
         assembly_payload,
     })
 }
+
+#[cfg(test)]
+#[path = "agent_run_phase_lock_tests.rs"]
+mod tests;

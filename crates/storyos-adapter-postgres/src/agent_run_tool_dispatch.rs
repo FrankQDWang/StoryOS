@@ -20,7 +20,7 @@ use crate::agent_run_tool_authority::{
 };
 use crate::agent_run_tool_context::{ToolContext, commit_tool_context, committed_tool_context};
 use crate::agent_run_tool_recovery::{ToolCallFence, record_late, settle_interrupted};
-use crate::agent_run_work::{WorkPhase, complete_unavailable, load_run_phase};
+use crate::agent_run_work::{WorkPhase, complete_unavailable, lock_run};
 
 impl ToolDispatchStore for PostgresProjectReader {
     #[tracing::instrument(skip_all, level = "debug")]
@@ -29,7 +29,7 @@ impl ToolDispatchStore for PostgresProjectReader {
         claim: &ClaimedAgentRun,
     ) -> Result<Option<ToolWork>, CompleteAgentRunError> {
         self.in_tool_transaction(claim, async |client| {
-            let run = load_run_phase(client, claim).await?;
+            let run = lock_run(client, claim).await?;
             if run.settled() {
                 return Ok(None);
             }
@@ -82,7 +82,7 @@ impl ToolDispatchStore for PostgresProjectReader {
                     // The settled output call of a background Run completed its Run (ADR 0094,
                     // ADR 0101).
                     if let Some((state, code)) = run.kind.refusal_after_completion(spec.operation)
-                        && load_run_phase(client, claim).await?.settled()
+                        && lock_run(client, claim).await?.settled()
                     {
                         while let Some(pending) = next_unresolved(client, claim).await? {
                             refuse(client, claim, &pending, state, code).await?;
@@ -133,7 +133,7 @@ impl ToolDispatchStore for PostgresProjectReader {
         result: EmbeddingResult,
     ) -> Result<(), CompleteAgentRunError> {
         self.in_tool_transaction(claim, async |client| {
-            if load_run_phase(client, claim).await?.settled() {
+            if lock_run(client, claim).await?.settled() {
                 return Ok(());
             }
             crate::agent_run_hybrid_search::record(client, claim, search, result).await
@@ -148,7 +148,7 @@ impl ToolDispatchStore for PostgresProjectReader {
     ) -> Result<Option<ClaimedAgentRun>, CompleteAgentRunError> {
         let lease_seconds = self.agent_run_lease_seconds()?;
         self.in_tool_transaction(claim, async |client| {
-            if load_run_phase(client, claim).await?.settled() {
+            if lock_run(client, claim).await?.settled() {
                 return Ok(None);
             }
             crate::subrun::take(client, claim, work, lease_seconds).await
@@ -164,7 +164,7 @@ impl ToolDispatchStore for PostgresProjectReader {
         projection: &WirePayloadProjection,
     ) -> Result<Option<ToolDispatchClaim>, CompleteAgentRunError> {
         self.in_tool_transaction(claim, async |client| {
-            let run = load_run_phase(client, claim).await?;
+            let run = lock_run(client, claim).await?;
             let Some(row) =
                 locked(client, claim, &request.tool_call_id, ToolCallState::Pending).await?
             else {
@@ -260,7 +260,7 @@ impl ToolDispatchStore for PostgresProjectReader {
         record: ToolDispatchRecord<'_>,
     ) -> Result<(), CompleteAgentRunError> {
         self.in_tool_transaction(claim, async |client| {
-            let fenced = match load_run_phase(client, claim).await {
+            let fenced = match lock_run(client, claim).await {
                 Ok(_) => false,
                 Err(CompleteAgentRunError::StaleFence) => true,
                 Err(error) => return Err(error),
