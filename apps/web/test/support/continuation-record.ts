@@ -75,6 +75,10 @@ export const tokensOf = (requests: readonly SentRequest[]) =>
 export const refusesSubscription = (requests: readonly { rejection: string | null }[]) =>
   requests.some(({ rejection }) => rejection?.includes(REFUSED_SUBSCRIPTION) === true);
 
+/** The first request that the provider refused with an HTTP status or for a quota. */
+export const limitRefusal = (requests: readonly { rejection: string | null }[]) =>
+  requests.find(({ rejection }) => rejection !== null && /^http_\d|quota/iu.test(rejection));
+
 /**
  * Why no attempt can follow this one, or `undefined`. It reads facts of the record only. `refused`: the provider refused the
  * subscription, or it refused a request with an HTTP status or for a quota, and the Run did not complete. A refusal with the name of a
@@ -83,7 +87,7 @@ export const refusesSubscription = (requests: readonly { rejection: string | nul
 export function stopReason(record: AttemptRecord): { refused: boolean; reason: string } | undefined {
   const requests = modelRequests(record);
   if (refusesSubscription([...requests, ...record.embedding_requests])) return { refused: true, reason: "the provider refused the subscription" };
-  const refused = requests.find(({ rejection }) => rejection !== null && /^http_\d|quota/iu.test(rejection));
+  const refused = limitRefusal(requests);
   if (refused !== undefined && record.run?.status !== "completed") return { refused: true, reason: `the provider refused a request: ${refused.rejection}` };
   return record.run === null || ENDED.includes(record.run.status) ? undefined
     : { refused: false, reason: `its Run did not end: ${record.run.status}` };

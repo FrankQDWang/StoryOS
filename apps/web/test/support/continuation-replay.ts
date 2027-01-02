@@ -17,7 +17,7 @@ import { BINDING, TestProject, TestServer, type TestStory, addVolume, createProj
 import { type ExtraEnv, queryStoryOSPostgres } from "./node-integration.ts";
 
 /** The time limit of one Worker pass. One pass does a whole Run, with each of its model requests. */
-const PASS_LIMIT_MS = 15 * 60_000;
+export const PASS_LIMIT_MS = 15 * 60_000;
 
 /**
  * The Servers of the attempts of one release package, one for each pair of destinations. The caller of `replayAttempt` makes and
@@ -44,21 +44,23 @@ export class ReplayServers {
   }
 }
 
-const environment = (packageDirectory: string, model: Destination, embedding?: Destination): ExtraEnv =>
+/** The commit of a release package. */
+export const commitOf = (packageDirectory: string) =>
+  (JSON.parse(readFileSync(join(packageDirectory, "web", "manifest.json"), "utf8")) as { source_commit: string }).source_commit;
+
+export const environment = (packageDirectory: string, model: Destination, embedding?: Destination): ExtraEnv =>
   ({ STORYOS_SKILLS_DIR: join(packageDirectory, "skill-packages"), ...destinationSettings(model, embedding) });
 
-async function rows<Row>(query: string): Promise<Row[]> {
+export async function rows<Row>(query: string): Promise<Row[]> {
   return JSON.parse(await queryStoryOSPostgres(`SELECT coalesce(json_agg(row_to_json(q)), '[]') FROM (${query}) AS q`)) as Row[];
 }
 
 const scopeOf = (project: TestProject) => ({ baseUrl: project.baseUrl, projectId: project.projectId, fetchImpl: project.fetchImpl });
 
-/** Writes each Chapter through one Editor Session. The Chapter of the position comes last, so it is the Current Chapter. */
-async function writeManuscript(project: TestProject, chapterIds: readonly string[], writer: WriterInput): Promise<void> {
+/** Writes each of these Chapters through one Editor Session, in this order. `current` is the Current Chapter, and then it is the last one of them. */
+export async function writeChapters(project: TestProject, current: string, chapters: readonly { chapterId: string; blocks: readonly string[] }[]): Promise<void> {
   const session = await project.openEditorSession();
   const { editor_session_id: editorSessionId } = session.editor_session;
-  const texts = writer.volumes.flatMap(({ chapters }) => chapters.map(({ blocks }) => blocks));
-  let current = chapterIds[0]!;
   let sequence = 0;
   const edit = async (primitives: AuthorEditPrimitive[]) => {
     sequence += 1;
@@ -68,15 +70,13 @@ async function writeManuscript(project: TestProject, chapterIds: readonly string
     if (effect.kind !== "authoritative_applied") throw new Error("the text of a Chapter must apply");
     return effect.authoritative_revision;
   };
-  const last = writer.position.chapter - 1;
-  for (const index of [...texts.keys()].sort((left, right) => Number(left === last) - Number(right === last))) {
-    const { chapter: { current_revision: head } } = await getChapter({ ...scopeOf(project), chapterId: chapterIds[index]! });
-    if (current !== chapterIds[index]) {
-      await project.send("setCurrentChapter", setCurrentChapterInput(project, editorSessionId, { chapterId: chapterIds[index]!,
+  for (const { chapterId, blocks } of chapters) {
+    const { chapter: { current_revision: head } } = await getChapter({ ...scopeOf(project), chapterId });
+    if (current !== chapterId) {
+      await project.send("setCurrentChapter", setCurrentChapterInput(project, editorSessionId, { chapterId,
         expectedCurrentChapterId: current, expectedTargetRevisionId: head.revision_id }));
-      current = chapterIds[index]!;
+      current = chapterId;
     }
-    const blocks = texts[index]!;
     if (blocks.join("") === "") continue;
     let blockId = head.blocks[0]!.manuscript_block_id;
     await edit([{ kind: "replace_block_selection", manuscript_block_id: blockId, from: 0, to: 0, text: blocks.join("") }]);
@@ -89,7 +89,7 @@ async function writeManuscript(project: TestProject, chapterIds: readonly string
   }
 }
 
-async function admit(project: TestProject, request: CreateAgentRunRequest): Promise<{ runId: string; conversationId: string }> {
+export async function admit(project: TestProject, request: CreateAgentRunRequest): Promise<{ runId: string; conversationId: string }> {
   const { effect } = (await project.send("createAgentRun", { request })).response;
   if (effect.kind !== "admitted") throw new Error("the Run must be admitted");
   return { runId: effect.run_id, conversationId: effect.conversation_id };
@@ -104,28 +104,26 @@ const holdMemoryWork = (project: TestProject) => queryStoryOSPostgres(
 
 /** The fake model ends each turn, and then the turn gets the answer of the case. With no response to continue, the next request has each turn as text. */
 async function startConversation(project: TestProject, chapterId: string, turns: WriterInput["conversation"],
-  settle: () => Promise<unknown>): Promise<{ conversationId: string | undefined; runIds: string[] }> {
+  settle: () => Promise<unknown>): Promise<string | undefined> {
   let conversationId: string | undefined;
-  const runIds: string[] = [];
   for (const { author, assistant } of turns) {
     const turn = await admit(project, runRequest(chapterId, project.key(), author,
       conversationId === undefined ? { kind: "new" } : { kind: "existing", conversation_id: conversationId }));
     conversationId = turn.conversationId;
-    runIds.push(turn.runId);
     assert.equal((await settleRun(project.baseUrl, project, turn.runId, undefined, settle)).status, "completed");
     await queryStoryOSPostgres(`
       UPDATE storyos.tool_calls SET work_note = '${assistant.replaceAll("'", "''")}' WHERE run_id = '${turn.runId}'::uuid AND call_position = 0;
       UPDATE storyos.model_attempts SET payload = payload - 'produced_binding', continuation_binding_id = NULL
        WHERE run_id = '${turn.runId}'::uuid`);
   }
-  return { conversationId, runIds };
+  return conversationId;
 }
 
 /**
  * An admitted Run binds the Project to the destinations and starts its index work. This Run has its own Conversation, and it ends before
  * a Worker claims it.
  */
-async function bindProject(project: TestProject, chapterId: string): Promise<void> {
+export async function bindProject(project: TestProject, chapterId: string): Promise<void> {
   const { runId } = await admit(project, runRequest(chapterId, project.key(), "你好。"));
   await project.send("cancelAgentRun", { request: { command_schema: "storyos.command.cancel-agent-run.request.v1",
     cancel_agent_run_input: project.binding() }, path: { runId } });
@@ -147,7 +145,7 @@ async function withoutWebResearch<Result>(work: () => Promise<Result>): Promise<
 }
 
 /** `complete`: the vectors of each Chapter cover its current text. `none`: the Project has no index work. */
-async function passageIndex(project: TestProject): Promise<Snapshot["passage_index"]> {
+export async function passageIndex(project: TestProject): Promise<Snapshot["passage_index"]> {
   const [state] = await rows<{ chapters: number; indexed: number; work: number }>(`
     SELECT count(*)::int AS chapters, count(work.chapter_id)::int AS work,
            (count(*) FILTER (WHERE work.completed_generation = work.mark_generation))::int AS indexed
@@ -211,22 +209,26 @@ const toolCallsOf = (runId: string) => rows<ToolCall>(`
   SELECT decision_position::int AS step, function_name, state, refusal, arguments, result_text, work_note FROM storyos.tool_calls
    WHERE run_id = '${runId}'::uuid ORDER BY decision_position, call_position`);
 
-/** Each Run of the Project that sent a model request, without the Runs `known`. */
+/** Each Run of the Project that there is now. */
+export const runIds = async (project: TestProject) =>
+  (await rows<{ run_id: string }>(`SELECT run_id FROM storyos.agent_runs WHERE project_id = '${project.projectId}'::uuid`)).map((run) => run.run_id);
+
+/** Each Run of the Project, also one that sent no model request, without the Runs `known`. */
 export async function otherRuns(project: TestProject, known: readonly string[]): Promise<OtherRun[]> {
   const found = await rows<Omit<OtherRun, "requests" | "tool_calls">>(`
     SELECT run.run_id, run.run_kind AS kind, subrun.parent_run_id, run.status
       FROM storyos.agent_runs AS run
       LEFT JOIN storyos.subrun_requests AS subrun ON (subrun.project_id, subrun.subrun_run_id) = (run.project_id, run.run_id)
-     WHERE run.project_id = '${project.projectId}'::uuid
-       AND EXISTS (SELECT FROM storyos.model_attempts AS sent WHERE (sent.project_id, sent.run_id) = (run.project_id, run.run_id))
-     ORDER BY run.run_id`);
+     WHERE run.project_id = '${project.projectId}'::uuid ORDER BY run.run_id`);
   return Promise.all(found.filter(({ run_id: id }) => !known.includes(id)).map(async (run) =>
     ({ ...run, requests: await requestsOf(run.run_id), tool_calls: await toolCallsOf(run.run_id) })));
 }
 
-const embeddingRequests = (project: TestProject) => rows<EmbeddingRequest>(`
+/** Each embedding request of the Project, without the requests `known`. */
+export const embeddingRequests = async (project: TestProject, known: readonly string[] = []) => (await rows<EmbeddingRequest>(`
   SELECT embedding_attempt_id, cause, settlement, attempt ->> 'rejection' AS rejection
-    FROM storyos.embedding_attempts WHERE project_id = '${project.projectId}'::uuid ORDER BY embedding_attempt_id`);
+    FROM storyos.embedding_attempts WHERE project_id = '${project.projectId}'::uuid ORDER BY embedding_attempt_id`))
+  .filter(({ embedding_attempt_id: id }) => !known.includes(id));
 
 async function replayedRun(project: TestProject, runId: string, snapshot: Snapshot): Promise<ReplayedRun> {
   const run = await inspectRun(project.baseUrl, project, runId);
@@ -259,7 +261,10 @@ export async function makeProject(server: TestServer, writer: WriterInput): Prom
     volumeIds.push(volume.volumeId);
     chapterIds.push(...volume.chapterIds);
   }
-  await writeManuscript(project, chapterIds, writer);
+  // The Chapter of the position comes last, so it is the Current Chapter.
+  const last = writer.position.chapter - 1;
+  const texts = writer.volumes.flatMap(({ chapters }) => chapters).map(({ blocks }, index) => ({ chapterId: chapterIds[index]!, blocks }));
+  await writeChapters(project, chapterIds[0]!, [...texts.filter((_, index) => index !== last), ...texts.filter((_, index) => index === last)]);
   if (writer.project_instruction !== null) {
     await project.send("updateProjectInstruction", { request: { command_schema: "storyos.command.update-project-instruction.request.v1",
       update_project_instruction_input: { text: writer.project_instruction, expected_instruction_revision: "0", ...project.binding() } } });
@@ -270,9 +275,12 @@ export async function makeProject(server: TestServer, writer: WriterInput): Prom
   return Object.assign(project, { volumeId: volumeIds[0]!, chapterIds });
 }
 
-/** One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. */
+/**
+ * One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. `make` gives a Project that has
+ * the sources of `writer`. The record has only the requests after it.
+ */
 export async function replayAttempt(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
-  destination: Destination): Promise<AttemptRecord> {
+  destination: Destination, make = (server: TestServer) => makeProject(server, writer)): Promise<AttemptRecord> {
   const { packageDirectory } = servers;
   const real = environment(packageDirectory, destination, writer.passage_index === "complete" ? destination : undefined);
   const serving = await servers.with(real);
@@ -281,14 +289,16 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   const logged = serving.stderr.length;
   const workerLogs: string[] = [];
 
-  const project = await makeProject(await servers.with(first), writer);
+  const project = await make(await servers.with(first));
+  const earlierEmbeddings = (await embeddingRequests(project)).map((each) => each.embedding_attempt_id);
   const { chapterIds } = project;
   const pass = async (extraEnv: ExtraEnv) => {
     await holdMemoryWork(project);
     workerLogs.push(await runWorker(["--once"], { extraEnv, timeoutMs: PASS_LIMIT_MS, packageDirectory }));
   };
   const chapterId = chapterIds[writer.position.chapter - 1]!;
-  const { conversationId, runIds } = await startConversation(project, chapterId, writer.conversation, () => pass(first));
+  const conversationId = await startConversation(project, chapterId, writer.conversation, () => pass(first));
+  const earlier = await runIds(project);
   const served = new TestProject(serving, project.projectId, project.session);
   const withoutResearch = writer.web_research === "off";
   if (withoutResearch || writer.passage_index === "complete") await bindProject(served, chapterId);
@@ -316,9 +326,8 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   const { snapshot, target, run } = await (withoutResearch ? withoutWebResearch(send) : send());
   // The work of this Project also stays held during the passes of a later attempt.
   await holdMemoryWork(project);
-  const { source_commit: commit } = JSON.parse(readFileSync(join(packageDirectory, "web", "manifest.json"), "utf8")) as { source_commit: string };
-  return { case: id, attempt, destination, commit, snapshot, working_target: target ?? null, request: writer.request, run,
-    other_runs: await otherRuns(project, [...runIds, ...run === null ? [] : [run.run_id]]),
-    embedding_requests: await embeddingRequests(project),
+  return { case: id, attempt, destination, commit: commitOf(packageDirectory), snapshot, working_target: target ?? null, request: writer.request, run,
+    other_runs: (await otherRuns(project, [...earlier, ...run === null ? [] : [run.run_id]])).filter(({ requests }) => requests.length > 0),
+    embedding_requests: await embeddingRequests(project, earlierEmbeddings),
     logs: { server: serving.stderr.slice(logged), worker: workerLogs.join("") } };
 }

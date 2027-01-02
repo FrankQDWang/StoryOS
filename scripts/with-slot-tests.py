@@ -123,11 +123,12 @@ class SlotTests(unittest.TestCase):
         self.assert_free()
 
     def test_the_slot_of_an_ended_owner_stays_with_its_command_that_still_runs(self):
-        ended = self.directory / "ended"
+        started, ended = self.directory / "started", self.directory / "ended"
         # The shell of the holder goes on after the script, so a process of its group lives also after the command.
-        line = f'"{WITH_SLOT}" holder sh -c "{wait_for(self.directory / "release")}; touch {ended}"; {wait_for(self.directory / "never")}'
+        line = f'"{WITH_SLOT}" holder sh -c "touch {started}; {wait_for(self.directory / "release")}; touch {ended}"; {wait_for(self.directory / "never")}'
         self.start("sh", "-c", line)
-        until((self.slot / "owner").exists, "the holder did not take the slot")
+        # The holder has the slot before its command starts.
+        until(started.exists, "the command of the holder did not start")
         owner = (self.slot / "owner").read_text()
         os.kill(int(re.search(r"\(pid (\d+),", owner)[1]), signal.SIGKILL)
         process = self.start(WITH_SLOT, "next", "ls", ended)
