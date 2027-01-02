@@ -67,8 +67,8 @@ The means of the AFP, the tokens, the requests, and the lookups are in `spread.j
 | --- | --- | --- | --- | --- | --- |
 | AFP | 472 | 478 | 516 | 529 | 606 |
 | Rejected requests / refused calls | 0 / 5 | 0 / 8 | 0 / 4 | 0 / 6 | 0 / 0 |
-| First requests of a RunStep | 101 | 104 | 108 | 104 | 107 |
-| Repeated requests / successor requests in a Run | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Requests with the role `decision`, one for each RunStep | 101 | 104 | 108 | 104 | 107 |
+| Requests with another role: a repeated create, a successor, a retrieval, or a compaction | 0 | 0 | 0 | 0 | 0 |
 | Attempts that the provider refused and the command made again | 0 | 1 | 0 | 0 | 0 |
 | Runs that read an unnecessary Chapter / steps with such a read | 9 / 11 | 7 / 7 | 11 / 14 | 10 / 10 | 10 / 13 |
 | Time of these steps, in seconds | 72 | 46 | 72 | 97 | 104 |
