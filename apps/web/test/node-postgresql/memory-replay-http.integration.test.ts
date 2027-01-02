@@ -136,6 +136,32 @@ test("a background Run that sends no request is in the record of its Chapter", (
     assert.deepEqual(background.runs_with_no_request, { "memory_capture: blocked_context": 1 });
   }));
 
+// The fake model gives its answer, and the store then says that the connection failed.
+test.each([
+  { name: "a request that did not leave", on: "model_attempts", body: `NEW.payload = NEW.payload || '{"submission": "not_submitted"}'::jsonb;` },
+  { name: "a request with no complete answer", on: "agent_runs", body: "IF NEW.status = 'completed' THEN NEW.status = 'waiting'; END IF;" },
+])("a failed connection is no loss: $name", ({ on, body }) => withFault(on, body, async (target, turn) => {
+  const manuscript = [MANUSCRIPT[0]!, MANUSCRIPT[2]!];
+  await command(["chapters", "--to", "1"], manuscript, target);
+  await turn(true);
+  await assert.rejects(command(["chapters", "--to", "2"], manuscript, target), /stopped after chapter-002: the connection to the model failed/u);
+  await assert.rejects(command(["scenes", "--attempts", "1"], manuscript, target), /stopped after scene-001-first_snow-1: the connection to the model failed/u);
+  await turn(false);
+  await command(["chapters", "--to", "2"], manuscript, target);
+  assert.deepEqual(readdirSync(target).filter((name) => name.startsWith("chapter-002")), ["chapter-002.dump", "chapter-002.json", "chapter-002.stopped-1.json"]);
+}));
+
+// Such a search settles with the list of exact terms, and its Run completes.
+test("a search by meaning whose question did not leave stops its scene", () => withFault("context_assembly_manifests",
+  `NEW.payload = replace(NEW.payload::text, '"继续写。"', '"SCRIPT:hybrid_search_manuscript SCRIPT:embedding-not-submitted 谁买了烧饼？|烧饼"')::jsonb;`, async (target, turn) => {
+    const manuscript = MANUSCRIPT.slice(0, 1);
+    await command(["chapters", "--to", "1"], manuscript, target);
+    await turn(true);
+    await assert.rejects(command(["scenes", "--attempts", "1"], manuscript, target), /stopped after scene-001-first_snow-1: the connection to the model failed/u);
+    const { run, embedding_requests: embeddings } = read<AttemptRecord>("scene-001-first_snow-1.stopped-1.json", target);
+    assert.deepEqual([run!.status, embeddings.filter(({ cause }) => cause === "search_question").map(({ settlement }) => settlement)], ["completed", ["not_submitted"]]);
+  }));
+
 test("a part whose copy or whose passage index fails has a record, and the command goes again", async () => {
   const target = mkdtempSync(join(tmpdir(), "storyos-memory-"));
   const rejected = [MANUSCRIPT[0]!, { title: "二", blocks: ["岑禾把旧伞收进了箱子里。SCRIPT:embedding-rejected"] }];

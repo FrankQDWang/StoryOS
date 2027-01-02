@@ -22,7 +22,7 @@ const START = Date.parse("2027-01-02T00:00:00Z");
 const request = (step: number, seconds: number, input: number, more: Partial<SentRequest> = {}): SentRequest => {
   const time = (START + seconds * 1000).toString(16).padStart(12, "0");
   return { model_attempt_id: `${time.slice(0, 8)}-${time.slice(8)}-7000-8000-000000000000`, response_reference: null, role: "decision", dispatch_state: "settled",
-    rejection: null, mapping_revision: "v", usage: { kind: "reported", input_tokens: input, output_tokens: 100 }, payload: {}, step, cached_input_tokens: 50,
+    rejection: null, submission: null, mapping_revision: "v", usage: { kind: "reported", input_tokens: input, output_tokens: 100 }, payload: {}, step, cached_input_tokens: 50,
     first_paragraph_at: null, suggested: false, ...more };
 };
 

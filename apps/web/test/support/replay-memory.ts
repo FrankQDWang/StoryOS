@@ -15,7 +15,7 @@
  * `chapters` writes the Chapters after the last one of DIRECTORY up to `--to`, each with the captures and the passes of its day, in one
  * record and one copy of the database. Use a directory with one command at a time, one destination, and one release package. After a
  * refusal of the provider or a failure, the record of the part has `stopped` in its name, and the same command does the part again from
- * the copy before it.
+ * the copy before it. A request that did not leave or that got no complete answer is such a failure.
  * `scenes` first does the Intent Passes at the last Chapter. Then each attempt of a started scene starts from the same copy.
  * `questions` writes `questions.json`. A person or an agent that did not write the manuscript answers each one in `answers.json`:
  * a list of `{"id", "yes": [{"key", "quote"}], "unsure": [key]}`. Some questions need the answers of others, so do it again until
@@ -26,12 +26,12 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import type { WriterInput } from "./continuation-cases.ts";
-import { type AttemptRecord, type Destination, stopReason, tokensOf } from "./continuation-record.ts";
+import { type AttemptRecord, type Destination, lostConnection, stopReason, tokensOf } from "./continuation-record.ts";
 import { ReplayServers, commitOf, replayAttempt } from "./continuation-replay.ts";
 import { attemptDifferences } from "./continuation-report.ts";
 import { type Answer, type MemoryRecords, answerFaults, backgroundOutcomes, leaksOf, lossReport, memoryCosts, questionsOf, requestsOfRecord } from "./memory-losses.ts";
 import { CHAPTERS, type Chapter, STARTED_SCENES } from "./memory-manuscript.ts";
-import { DAY_SECONDS, DIFFERENCES, type PartRecord, addChapter, letTimePass, replayPart, restoreDatabase, saveDatabase, startStory, storyOf } from "./memory-replay.ts";
+import { CONNECTION_FAILED, DAY_SECONDS, DIFFERENCES, type PartRecord, addChapter, letTimePass, replayPart, restoreDatabase, saveDatabase, startStory, storyOf } from "./memory-replay.ts";
 import { readJson, writeJson } from "./replay-continuation.ts";
 
 const STOPPED = /\.stopped-\d+\.json$/u;
@@ -165,7 +165,8 @@ class Replay {
           return story;
         });
         const differences = attemptDifferences(writer, record);
-        this.#settle(own, record, stopReason(record)?.reason ?? (differences.length > 0 ? `it is not the same attempt: ${JSON.stringify(differences).slice(0, 2_000)}` : null), last.chapter, [chapter]);
+        const lost = lostConnection([...record.run === null ? [] : [record.run], ...record.other_runs], record.embedding_requests);
+        this.#settle(own, record, lost ? CONNECTION_FAILED : stopReason(record)?.reason ?? (differences.length > 0 ? `it is not the same attempt: ${JSON.stringify(differences).slice(0, 2_000)}` : null), last.chapter, [chapter]);
       }
     }
   }

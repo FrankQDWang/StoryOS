@@ -196,7 +196,7 @@ function draftOf(run: GetAgentRunResponse, snapshot: Snapshot): ReplayedRun["dra
 async function requestsOf(runId: string): Promise<SentRequest[]> {
   const sent = await rows<SentRequest & { payload: string | null }>(`
     SELECT model_attempt_id, payload ->> 'response_reference' AS response_reference, attempt_role AS role, dispatch_state,
-           payload ->> 'rejection' AS rejection, payload #>> '{execution_profile,mapping_revision}' AS mapping_revision,
+           payload ->> 'rejection' AS rejection, payload ->> 'submission' AS submission, payload #>> '{execution_profile,mapping_revision}' AS mapping_revision,
            payload -> 'usage' AS usage, payload #>> '{wire,serialized_payload}' AS payload, decision_position::int AS step,
            (payload #>> '{cache,observed,cached_input_tokens}')::int AS cached_input_tokens,
            payload -> 'first_paragraph_at' AS first_paragraph_at,
