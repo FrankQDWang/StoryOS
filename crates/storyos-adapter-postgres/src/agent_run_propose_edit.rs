@@ -107,13 +107,15 @@ pub(crate) async fn execute(
     let owner = client
         .query_one(
             "SELECT call.model_attempt_id::text, call.decision_id::text,
-                    EXISTS (SELECT 1 FROM storyos.tool_calls AS earlier
-                             WHERE (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
-                                   (call.owner_user_id, call.project_id, call.run_id)
-                               AND earlier.state = 'refused'
-                               AND earlier.tool_spec_revision = ANY($4)
-                               AND earlier.refusal = ANY($5))
-               FROM storyos.tool_calls AS call
+                    earlier.refused, earlier.for_change
+               FROM storyos.tool_calls AS call,
+                    LATERAL (SELECT count(*) AS refused,
+                                    COALESCE(bool_or(other.refusal = ANY($5)), false) AS for_change
+                               FROM storyos.tool_calls AS other
+                              WHERE (other.owner_user_id, other.project_id, other.run_id) =
+                                    (call.owner_user_id, call.project_id, call.run_id)
+                                AND other.state = 'refused'
+                                AND other.tool_spec_revision = ANY($4)) AS earlier
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
                 AND call.tool_call_id = $3::text::uuid",
             &[
@@ -127,7 +129,11 @@ pub(crate) async fn execute(
         .await
         .map_err(complete_unavailable)?;
     let (attempt_id, decision_id): (String, String) = (owner.get(0), owner.get(1));
-    let refused_for_change: bool = owner.get(/*idx*/ 2);
+    let refused = usize::try_from(owner.get::<_, i64>(/*idx*/ 2)).unwrap_or(usize::MAX);
+    let refused_for_change: bool = owner.get(/*idx*/ 3);
+    // The limit of the Run permits one more call after a refusal of this one.
+    let can_call_again = refused.saturating_add(1) < storyos_core::MAX_REFUSED_PROPOSE_EDIT_CALLS;
+    let whole = can_call_again && !refused_for_change;
     let open_set = open_set(client, claim, &run).await?;
     let opened = match edit.validate(&open_set.locations) {
         Err(refusal) => Err((refusal, Vec::new())),
@@ -139,7 +145,7 @@ pub(crate) async fn execute(
                 (&attempt_id, &decision_id),
                 edit,
                 &validated,
-                (&open_set, refused_for_change),
+                (&open_set, whole),
             )
             .await?
         }
@@ -219,8 +225,8 @@ type NoneOpened = (ProposeEditRefusal, Vec<(i64, usize)>);
 /// suggestion of the call after the model read it, `ChangedBlock` when the text of a target Block
 /// changed after the model read it, and `NotOpened` when no other block opened. The first such changed
 /// paragraph of the Run refuses the whole call, so the model can give all its changes again in one
-/// Proposal. With `refused_for_change`, an earlier call of the Run got that refusal, and the other changes
-/// open.
+/// Proposal. Without `whole`, an earlier call of the Run got that refusal or the Run can not call again, and
+/// the other changes open.
 async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -231,10 +237,10 @@ async fn open(
         candidates,
         refused: left_out,
     }: &ValidatedEdit,
-    (open, refused_for_change): (&crate::open_blocks::OpenSet, bool),
+    (open, whole): (&crate::open_blocks::OpenSet, bool),
 ) -> Result<Result<Vec<(usize, Option<LocationRefusal>)>, NoneOpened>, CompleteAgentRunError> {
     use storyos_contracts::ProseChangeLocationOutcome as Outcome;
-    let whole = !refused_for_change && candidates.len() > 1;
+    let whole = whole && candidates.len() > 1;
     if whole {
         (client.batch_execute("SAVEPOINT propose_edit_start").await)
             .map_err(complete_unavailable)?;

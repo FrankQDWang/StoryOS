@@ -367,6 +367,41 @@ async fn the_refusal_of_a_whole_call_counts_for_the_limit_of_the_run() {
     );
 }
 
+/// With two refused calls, one more refusal ends the changes of the Run. So a changed paragraph does not refuse
+/// the whole third call, and its other change opens.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_changed_block_does_not_refuse_the_whole_last_call_of_the_run() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "4a1", 0x4b70).await;
+    let chapter_a = &fixture.chapter_a;
+    let a = fixture.blocks(&admin, chapter_a).await;
+    let message = "Revise these passages in the narrator voice. SCRIPT:propose_refused_twice";
+    let run_id = fixture.run(&store, "4c5", message).await;
+    let edited = replace(&a[0], (0, 4), "Hail");
+    let edit = (fixture.edit(&store, &admin, (3, 0x4b76), chapter_a, vec![edited])).await;
+    (fixture.complete_during(&store, &admin, &run_id, 3, edit)).await;
+
+    let head = read_head(&admin, chapter_a).await.revision_id;
+    let (calls, reasons) = result_and_reasons(&admin, &run_id).await;
+    let states: Vec<Value> = (calls.iter())
+        .map(|call| json!([call[1], call[2]]))
+        .collect();
+    assert_eq!(
+        (states, reasons, opened_operations(&admin, &run_id).await),
+        (
+            vec![
+                json!(["refused", "unread_block"]),
+                json!(["refused", "unread_block"]),
+                json!(["settled", null]),
+            ],
+            vec![json!(["changed_head"])],
+            vec![json!([chapter_a, head, a[1]])],
+        )
+    );
+}
+
 /// The same for an open suggestion that got a new version after the read.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

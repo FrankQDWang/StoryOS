@@ -10,6 +10,7 @@
 //! - `SCRIPT:propose_two_candidates`: one call that revises each referenced candidate.
 //! - `SCRIPT:propose_refused_once`: the first call names a block that is not a target, alone,
 //!   and the next call is correct.
+//! - `SCRIPT:propose_refused_twice`: the same with two such calls before the correct one.
 //! - `SCRIPT:propose_always_refused`: five calls that name a block that is not a target, then
 //!   only `finish`.
 //! - `SCRIPT:propose_twice`: two correct calls in one response.
@@ -232,6 +233,8 @@ pub(crate) fn calls(
     Some(match (script, results) {
         (Some("propose_refused_once"), 0) => (vec![undeclared(0)], false),
         (Some("propose_refused_once"), 1) => (vec![correct(0)], true),
+        (Some("propose_refused_twice"), 0 | 1) => (vec![undeclared(0)], false),
+        (Some("propose_refused_twice"), 2) => (vec![correct(0)], true),
         (Some("propose_always_refused"), 0..5) => (vec![undeclared(0)], false),
         (Some("propose_twice"), 0) => (vec![correct(0), correct(1)], true),
         (Some("propose_again"), 0 | 1) => (vec![correct(0)], false),
@@ -264,6 +267,7 @@ pub(crate) fn calls(
         (
             Some(
                 "propose_refused_once"
+                | "propose_refused_twice"
                 | "propose_always_refused"
                 | "propose_twice"
                 | "propose_again"
