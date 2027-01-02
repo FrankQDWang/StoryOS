@@ -26,8 +26,17 @@ pub const PASSAGE_TERM_LIMIT: usize = 8;
 /// The length limit of one term, in characters.
 pub const PASSAGE_TERM_MAX_CHARS: usize = 64;
 
-const NO_PASSAGE: &str =
-    "No passage of the manuscript holds a term or is near the question, and this is not a failure.";
+const NO_PASSAGE: &str = "This search found no passage that holds a term or is near the question, \
+and this is not a failure.";
+
+/// The line after the header of each result: the result is no complete list.
+pub fn passage_limit_line() -> String {
+    format!(
+        "[A result has at most {PASSAGE_RESULT_LIMIT} passages. It is no complete list: it does not \
+         prove that a text is absent, and it gives no count. To find each place of an exact text, \
+         use search_manuscript.]"
+    )
+}
 
 /// One passage of the current cut, with the numbers of its first Block and of its last Block in
 /// the Chapter, from 1.
@@ -68,6 +77,15 @@ pub struct PassagePlace {
 pub struct NearestPassage {
     pub chapter_id: String,
     pub passage_digest: String,
+}
+
+/// What the index gives for the vector of one question.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct IndexedQuestion {
+    /// The nearest vector rows of the current passages, in distance order.
+    pub nearest: Vec<NearestPassage>,
+    /// The identity of each Chapter with a current passage that has no vector.
+    pub without_vector: Vec<String>,
 }
 
 /// The terms of one ranking: at most `PASSAGE_TERM_LIMIT` different terms, each not empty and
@@ -291,13 +309,13 @@ fn greatest_common_divisor(mut left: u128, mut right: u128) -> u128 {
 }
 
 /// The result of the first `PASSAGE_RESULT_LIMIT` passages of `ranked` for the native call
-/// `call_id`. A `notice` is the first line, and its cost is in the cost of the header. The next line is
-/// the canonical JSON object `{"passages", "passages_returned", "terms"}`. Each passage then has
-/// the line of its Chapter, one line with the numbers of its Blocks, and its current text. The
-/// result has whole passages in rank order while its `tool_result` item, with its boundary and
-/// its escape, fits in the item limit. The first passage that does not fit ends the result with
-/// one line. When the first passage does not fit with that line, the result has only the first
-/// passage and the line, and the bounded projection cuts it.
+/// `call_id`. A `notice` is the first line, and its cost is in the cost of the header. The next
+/// line is the canonical JSON object `{"passages", "passages_returned", "terms"}`, and then
+/// `passage_limit_line`. Each passage then has the line of its Chapter, one line with the numbers
+/// of its Blocks, and its current text. The result has whole passages in rank order while its
+/// `tool_result` item, with its boundary and its escape, fits in the item limit. The first passage
+/// that does not fit ends the result with one line. When the first passage does not fit with that
+/// line, the result has only the first passage and the line, and the bounded projection cuts it.
 pub fn admit_passage_ranking(
     chapters: &[ChapterPassages],
     ranked: &[PassagePlace],
@@ -312,10 +330,8 @@ pub fn admit_passage_ranking(
             "passages_returned": returned,
             "terms": terms.as_slice(),
         }));
-        match notice {
-            Some(notice) => format!("{notice}\n{header}"),
-            None => header,
-        }
+        let notice = notice.map_or_else(String::new, |notice| format!("{notice}\n"));
+        format!("{notice}{header}\n{}", passage_limit_line())
     };
     if ranked.is_empty() {
         return crate::host_tool_result(&format!("{}\n{NO_PASSAGE}", header(0)));

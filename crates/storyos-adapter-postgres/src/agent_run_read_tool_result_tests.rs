@@ -104,6 +104,14 @@ async fn a_read_gives_the_stored_result_as_the_first_read_and_submit_research_ci
     );
     assert!(search_output.starts_with("<tool_result source=\"call_web_search\" state=\"ok\">"));
     assert!(search_output.contains("<tool_sources source=\"call_web_search\"><source id=\""));
+    // The kind and the date of the stored source, or the word that it has no date.
+    for entry in [
+        "kind=\"search_result\" date=\"1890-01-01T00:00:00.000Z\" \
+         locator=\"https://example.org/tides\"/>",
+        "kind=\"search_result\" date=\"no date\" locator=\"https://example.org/port\"/>",
+    ] {
+        assert!(search_output.contains(entry), "{search_output}");
+    }
     // The public ToolCall list has no Host ToolCall.
     assert!(matches!(
         public,

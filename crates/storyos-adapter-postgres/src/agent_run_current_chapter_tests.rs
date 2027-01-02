@@ -26,6 +26,7 @@ use crate::shared_tests::command_sequence_support::{applied, issued};
 use crate::shared_tests::delete_structure::settle_restore;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
+use crate::shared_tests::open_blocks::changed;
 use crate::shared_tests::update_structure::tree;
 
 /// The Host refuses the first call of RunStep 0, so its `finish` call does not count, and the Run
@@ -502,13 +503,8 @@ async fn a_later_propose_edit_call_on_the_moved_reference_opens_the_proposal_on_
                    FROM storyos.model_attempts AS attempt,
                         jsonb_array_elements(attempt.payload #> '{proposed_edit,locations}') AS location
                   WHERE attempt.run_id = $1::text::uuid", &[&run_id]).await;
-    let changed_head = json!([
-        0,
-        "refused",
-        "changed_head",
-        "The Host refused this call because it names a paragraph whose text changed after you read it \
-         in this conversation, so no Proposal opened."
-    ]);
+    let named = "Chapter 1, block 1; Chapter 1, block 2; Chapter 1, block 3";
+    let changed_head = changed(0, "changed_head", named);
 
     // The author changed each paragraph of the call of the first RunStep, so it is refused. The next
     // RunStep reads the head, and its call opens the Proposal on the head.

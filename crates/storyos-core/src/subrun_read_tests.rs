@@ -74,7 +74,7 @@ fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
         first: None,
         last: None,
     };
-    let read = crate::admit_chapter_read(chapters, 1, whole, Vec::new(), "call-1")
+    let read = crate::admit_chapter_read(Some(&chapter), whole, Vec::new(), "call-1")
         .unwrap()
         .text;
     let keyword = crate::admit_manuscript_search(chapters, "林舟", None, "call-2")

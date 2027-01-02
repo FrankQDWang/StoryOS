@@ -71,9 +71,9 @@ pub(crate) async fn persist_uncertain_attempt(
         | CreatePurpose::IntentPass
         | CreatePurpose::Subrun => None,
     };
-    let decided_reference = match &continuation.prior_binding_id {
-        Some(binding) => {
-            crate::agent_run_create_dispatch::binding_reference(client, claim, binding).await?
+    let decided_reference = match &continuation.prior_attempt_id {
+        Some(attempt) => {
+            crate::agent_run_create_dispatch::response_reference(client, claim, attempt).await?
         }
         None => None,
     };

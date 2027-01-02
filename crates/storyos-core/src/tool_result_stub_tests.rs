@@ -1,12 +1,13 @@
 use super::*;
-use crate::{CitedSource, SourceGapReason};
+use crate::{CitedSource, SourceGapReason, SourceKind};
 
 fn snapshot(index: usize) -> CitableSource {
     CitableSource {
         id: format!("snapshot-{index:02}"),
-        cited: CitedSource::Snapshot,
+        cited: CitedSource::Snapshot(SourceKind::SearchResult),
         locator: format!("https://example.org/tides/{index:02}"),
         title: Some(format!("Liverpool tide table {index:02}")),
+        published: Some("2024-05-01".to_owned()),
         owner_user_id: "user-1".to_owned(),
         project_id: "proj-1".to_owned(),
         run_id: "run-1".to_owned(),
@@ -36,6 +37,7 @@ fn a_stub_gives_the_tool_the_arguments_each_source_line_and_the_read_sentence() 
         cited: CitedSource::Gap(SourceGapReason::Failed),
         locator: "https://example.org/missing".to_owned(),
         title: None,
+        published: None,
         ..snapshot(0)
     };
     let sources = [snapshot(1), gap];
@@ -45,7 +47,7 @@ fn a_stub_gives_the_tool_the_arguments_each_source_line_and_the_read_sentence() 
         format!(
             "{SEARCH_BODY}</tool_result><tool_sources source=\"call_web_search\">\n\
              <source id=\"snapshot-01\" title=\"Liverpool tide table 01\" \
-             locator=\"https://example.org/tides/01\"/>\n\
+             kind=\"search_result\" date=\"2024-05-01\" locator=\"https://example.org/tides/01\"/>\n\
              <gap id=\"gap-01\" locator=\"https://example.org/missing\" \
              reason=\"failed\"/>\n</tool_sources>"
         )

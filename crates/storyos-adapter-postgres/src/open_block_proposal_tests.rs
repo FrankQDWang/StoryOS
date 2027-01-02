@@ -13,7 +13,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
 use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, named_call};
 use crate::shared_tests::command_sequence_support::{issued, stores};
-use crate::shared_tests::open_blocks::{Fixture, opened_operations, refused};
+use crate::shared_tests::open_blocks::{Fixture, changed, opened_operations, refused};
 use crate::shared_tests::update_structure::tree;
 
 /// `text` before the text of the Block `block`.
@@ -136,18 +136,28 @@ async fn a_change_opens_on_the_chapter_head_when_its_block_has_the_text_that_the
     assert_eq!(observed, expected);
 }
 
-/// The author replaces a word of a paragraph, splits one, and joins two during the request. The
-/// changes of these paragraphs do not open, and the result says why. The other change opens.
+/// The Host refused an earlier call of the Run for a suggestion that got a new version. Then the author
+/// replaces a word of a paragraph, splits one, and joins two during the request. The changes of these
+/// paragraphs do not open, and the result says why. The two other changes open.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_change_of_a_changed_or_removed_block_does_not_open() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let sentences = ["One fell.", "Two.", "Three.", "Four.", "Five."];
+    let sentences = ["One fell.", "Two.", "Three.", "Four.", "Five.", "Six."];
     let fixture = Fixture::with(&store, &admin, "74a", 0x74b0, &sentences).await;
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
-    let message = format!("SCRIPT:propose_block {}", a.join(" "));
+    let sixth = format!("SCRIPT:propose_block {}", a[5]);
+    let first = fixture.run(&store, "467", &sixth).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let message = format!(
+        "SCRIPT:reread_changed\nSCRIPT:propose_block {}",
+        a.join(" ")
+    );
+    // The suggestions of the first request are the ones of the admission.
     let run_id = fixture.run(&store, "74c", &message).await;
+    let version = fixture.run(&store, "490", &sixth).await;
+    complete(&store, &admin, &fixture.scope, &version).await;
     let word = AuthorEditPrimitive::ReplaceBlockSelection {
         manuscript_block_id: a[0].clone(),
         from: 4,
@@ -156,7 +166,7 @@ async fn a_change_of_a_changed_or_removed_block_does_not_open() {
     };
     let primitives = vec![word, split(&a[1], 2), join(&a[2], &a[3])];
     let edit = (fixture.edit(&store, &admin, (3, 0x74b6), &fixture.chapter_a, primitives)).await;
-    (fixture.complete_during(&store, &admin, &run_id, 1, edit)).await;
+    (fixture.complete_during(&store, &admin, &run_id, 3, edit)).await;
     let head = read_head(&admin, &fixture.chapter_a).await.revision_id;
 
     // The author deletes the Chapter that the Run read.
@@ -180,14 +190,18 @@ async fn a_change_of_a_changed_or_removed_block_does_not_open() {
             opened_operations(&admin, &deleted).await,
         ),
         (
-            vec![json!([
-                0,
-                "settled",
-                null,
-                "StoryOS opened the Proposal of change 5 of this call, and it waits for the decision of the author. \
-                 StoryOS did not open the other changes, and the author has no suggestion for them: changes 1, 2, and \
-                 3 because the paragraph changed; change 4 because the paragraph is not in its Chapter."
-            ])],
+            vec![
+                changed(0, "stale_candidate", "Chapter 1, block 6"),
+                json!([
+                    2,
+                    "settled",
+                    null,
+                    "StoryOS opened the Proposal of changes 5 and 6 of this call, and it waits for the decision of \
+                     the author. StoryOS did not open the other changes, and the author has no suggestion for them: \
+                     changes 1, 2, and 3 because the paragraph changed; change 4 because the paragraph is not in its \
+                     Chapter."
+                ]),
+            ],
             vec![json!([fixture.chapter_a, head, a[4]])],
             vec![refused(1, "not_opened", not_opened)],
             vec![],
@@ -196,8 +210,8 @@ async fn a_change_of_a_changed_or_removed_block_does_not_open() {
 }
 
 /// The author pauses a Run while its request is out, changes a paragraph, and starts the Run again with
-/// a message. The late response of that request opens only the paragraph that did not change. The next
-/// request reads the new text, and its change opens on the Chapter Head.
+/// a message. The Host refuses the call of the late response, because one of its paragraphs changed. The next
+/// request reads the new text, and its two changes open on the Chapter Head.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_checks_a_paragraph_that_the_author_changed_during_its_pause() {
@@ -225,14 +239,7 @@ async fn a_run_checks_a_paragraph_that_the_author_changed_during_its_pause() {
     complete(&store, &admin, &fixture.scope, &run_id).await;
 
     let head = read_head(&admin, &fixture.chapter_a).await.revision_id;
-    let late = json!([
-        0,
-        "settled",
-        null,
-        "StoryOS opened the Proposal of change 2 of this call, and it waits for the decision of the author. \
-         StoryOS did not open the other changes, and the author has no suggestion for them: change 1 because \
-         the paragraph changed."
-    ]);
+    let late = changed(0, "changed_head", "Chapter 1, block 1");
     assert_eq!(
         (
             paused,
@@ -243,8 +250,8 @@ async fn a_run_checks_a_paragraph_that_the_author_changed_during_its_pause() {
             (true, vec![]),
             vec![late, opened(1)],
             vec![
-                json!([fixture.chapter_a, head, a[1]]),
                 json!([fixture.chapter_a, head, a[0]]),
+                json!([fixture.chapter_a, head, a[1]]),
             ],
         )
     );

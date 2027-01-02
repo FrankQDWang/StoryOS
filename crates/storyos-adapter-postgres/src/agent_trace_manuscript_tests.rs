@@ -1,21 +1,25 @@
 //! The evidence of a Run with real PostgreSQL and the fake model of the tool loop profile. Chapter A
 //! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7`, `d2`, `0f`,
-//! `ef`, `fa`, and `fd`. The next Run of a Conversation has the larger prefix.
+//! `ef`, `fa`, `fd`, `cb`, and `85`. The next Run of a Conversation has the larger prefix.
 
 use serde_json::json;
-use storyos_application::RunPlace;
+use storyos_application::{CacheSetting, CacheUse, RunPlace};
 use storyos_core::{BatchEvidence, GivenText, OpeningText, ProposalSelectionIntent};
 
 use super::*;
+use crate::agent_run_observation::encode_usage;
+use crate::provider_evidence::{encode_cache_setting, encode_cache_use};
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::agent_run_steering::AuthorAction;
+use crate::shared_tests::agent_run_submit_research::research_project;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::admitted;
-use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::command_sequence_support::{run_without_foreign_keys, stores};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::open_blocks::Fixture;
+use crate::shared_tests::research_source::SEARCH_TEXT;
 
 const NOTHING: GivenText = GivenText {
     new: 0,
@@ -153,6 +157,26 @@ async fn the_evidence_follows_each_read_to_its_request_and_counts_the_repeats() 
         (4, 4)
     );
 
+    // A Run from before the Host Tool `propose_edit` has the locations in its Decision, and no call.
+    let stored = (admin.execute(
+        "UPDATE storyos.model_attempts
+            SET payload = jsonb_set(payload, '{decision,locations}', payload #> '{proposed_edit,locations}')
+                          - 'proposed_edit'
+          WHERE run_id = $1::text::uuid AND payload ? 'proposed_edit'",
+        &[&first],
+    ))
+    .await
+    .unwrap();
+    assert_eq!(stored, 1);
+    let earlier_form = AgentTraceDraft {
+        tool_call_id: None,
+        ..draft.clone()
+    };
+    assert_eq!(
+        evidence_of(&store, &fixture, &first).await.drafts,
+        [earlier_form]
+    );
+
     let run = evidence_of(&store, &fixture, &next).await;
     assert_eq!(run.continued_runs, 1);
     let given = GivenText {
@@ -235,8 +259,8 @@ async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_go
             .unwrap()
             .kept_result_tokens
     };
-    assert!(kept(0).is_some_and(|kept| kept > 0));
-    assert_eq!(kept(1), None);
+    // The read makes the cut, and the projection of the next request cuts nothing more.
+    assert_eq!([kept(0), kept(1)], [None, None]);
 
     admin
         .execute(
@@ -302,6 +326,169 @@ async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_go
     let run = evidence_of(&store, &fixture, &refused_once).await;
     assert_eq!(run.requests[0].state, AgentTraceRequestState::NotSent);
     assert_eq!(counts(&run), (turns - 1, requests - 1));
+}
+
+/// The evidence reads the values that the store encodes for a usage and a cache use. The provider refuses the second request,
+/// and the Host sends it again: the refused request has its usage, and the next one answers the position.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_evidence_reads_the_stored_usage_and_the_request_that_the_provider_refused() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "cbb", 0xcbc0).await;
+    let script = "SCRIPT:read_chapter 2\nSCRIPT:step-reference-expires";
+    let run_id = fixture.run(&store, "cbd", script).await;
+    complete(&store, &admin, &fixture.scope, &run_id).await;
+    let attempts: Vec<(String, String)> = (admin.query(
+        "SELECT attempt_role, model_attempt_id::text FROM storyos.model_attempts
+          WHERE run_id = $1::text::uuid
+          ORDER BY decision_position, attempt_role = 'rejected_create' DESC",
+        &[&run_id],
+    ))
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
+    .collect();
+    let [(_, first), (role, refused), (_, answered)] = &attempts[..] else {
+        panic!("{attempts:?}");
+    };
+    assert_eq!(role, "rejected_create");
+    let reported = ModelUsage::Reported {
+        input_tokens: 100,
+        output_tokens: 10,
+    };
+    let estimated = ModelUsage::Estimated {
+        input_tokens: 7,
+        output_tokens: 3,
+    };
+    let cached = CacheUse::Reported {
+        cached_input_tokens: 40,
+    };
+    for (attempt_id, usage, cache_use) in [
+        (first, reported, cached),
+        (refused, estimated, CacheUse::Unknown),
+    ] {
+        let mut cache = encode_cache_setting(CacheSetting::DestinationDefault);
+        cache["observed"] = encode_cache_use(cache_use);
+        let record = json!({"usage": encode_usage(usage), "cache": cache}).to_string();
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts SET payload = payload || $2::text::jsonb
+                  WHERE model_attempt_id = $1::text::uuid",
+                &[attempt_id, &record],
+            )
+            .await
+            .unwrap();
+    }
+
+    let run = evidence_of(&store, &fixture, &run_id).await;
+    let tokens = |input, output| AgentTraceTokens {
+        requests: 1,
+        input,
+        output,
+    };
+    assert_eq!(
+        run.usage,
+        AgentTraceUsage {
+            model_requests: 3,
+            reported: tokens(100, 10),
+            cached_input: 40,
+            cached_requests: 1,
+            estimated: tokens(7, 3),
+            unknown_requests: 1,
+        }
+    );
+    let requests = |run: &AgentTraceManuscript| -> Vec<_> {
+        (run.requests.iter())
+            .map(|request| (request.attempt_id.clone(), request.state))
+            .collect()
+    };
+    let (sent, refusal) = (
+        AgentTraceRequestState::Sent,
+        AgentTraceRequestState::Refused,
+    );
+    assert_eq!(
+        requests(&run),
+        [(Some(first.clone()), sent), (Some(answered.clone()), sent)]
+    );
+
+    // The Run stops before the second send.
+    let statement =
+        format!("DELETE FROM storyos.model_attempts WHERE model_attempt_id = '{answered}'");
+    run_without_foreign_keys(&admin, &statement).await;
+    let run = evidence_of(&store, &fixture, &run_id).await;
+    assert_eq!(
+        (requests(&run), run.model_turns),
+        (
+            vec![
+                (Some(first.clone()), sent),
+                (Some(refused.clone()), refusal)
+            ],
+            2
+        )
+    );
+}
+
+/// Each citation of a research result names its claim and its source: a Source Snapshot, or a Source Gap.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_evidence_names_the_snapshot_and_the_gap_that_a_research_result_cites() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let project = research_project("85d").await;
+    let mut observed = Vec::new();
+    let mut expected = Vec::new();
+    for (prefix, tool, source, text, kind, ids) in [
+        (
+            "85e",
+            "web_search",
+            "$SOURCE",
+            SEARCH_TEXT,
+            "snapshot",
+            "SELECT jsonb_agg(source_snapshot_id ORDER BY entry_position)::text FROM storyos.source_snapshots
+              WHERE run_id = $1::text::uuid",
+        ),
+        (
+            "85f",
+            "web_fetch",
+            "$GAP",
+            "Error fetching https://example.org/c: CRAWL_NOT_FOUND",
+            "gap",
+            "SELECT jsonb_agg(source_gap_id ORDER BY gap_position)::text FROM storyos.source_gaps
+              WHERE run_id = $1::text::uuid",
+        ),
+    ] {
+        let arguments = json!({"summary": "The tides.", "claims": [
+            {"text": "High water came at 10.42.", "citations": [source]},
+            {"text": "Low water came at 4.10.", "citations": [source]},
+        ]});
+        let message = format!("SCRIPT:submit_research once {tool} {arguments}");
+        let run_id = project.settle(prefix, &message, text).await;
+        let evidence = (project
+            .store
+            .agent_trace_manuscript(&project.scope, &run_id)
+            .await)
+            .unwrap()
+            .expect("the evidence of the Run");
+        let sources = json_of(&project.admin, ids, &[&run_id]).await;
+        let artifact: String = (project.admin.query_one(
+            "SELECT research_artifact_id::text FROM storyos.research_artifacts
+              WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        ))
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+        expected.push([1, 2].map(|claim| AgentTraceResearchCitation {
+            position: 1,
+            research_artifact_id: artifact.clone(),
+            claim,
+            kind: kind.to_owned(),
+            source_id: sources[0].as_str().unwrap().to_owned(),
+        }));
+        observed.push(evidence.research_citations);
+    }
+    assert_eq!(observed, expected);
 }
 
 #[test]

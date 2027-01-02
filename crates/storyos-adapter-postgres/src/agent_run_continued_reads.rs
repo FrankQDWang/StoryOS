@@ -48,11 +48,45 @@ macro_rules! started_again {
     };
 }
 
+/// The join of the Run `$run` with the Attempts `$attempt` of its Conversation: of the Run itself and of
+/// each Run before it. A request continues only a response of its own Conversation
+/// (`load_prior_binding`), and no index has the binding of a response, so each search for a binding
+/// starts here.
+macro_rules! conversation_attempts {
+    ($run:literal, $attempt:literal) => {
+        concat!(
+            "JOIN storyos.agent_runs AS conversation_run
+               ON (conversation_run.owner_user_id, conversation_run.project_id,
+                   conversation_run.conversation_id) =
+                  (",
+            $run,
+            ".owner_user_id, ",
+            $run,
+            ".project_id, ",
+            $run,
+            ".conversation_id)
+              AND conversation_run.run_id <= ",
+            $run,
+            ".run_id
+             JOIN storyos.model_attempts AS ",
+            $attempt,
+            " ON (",
+            $attempt,
+            ".owner_user_id, ",
+            $attempt,
+            ".project_id, ",
+            $attempt,
+            ".run_id) =
+                (conversation_run.owner_user_id, conversation_run.project_id, conversation_run.run_id)"
+        )
+    };
+}
+pub(crate) use conversation_attempts;
+
 /// The rows `(run_id, through, depth)` of the one Run of `$start`, and then of each Run whose response
 /// the first request of the Run before it continues. An earlier Run counts up to the request of that
 /// response, `through`, and no Run comes after one that started again before it. With a null `through`, only
-/// the first request of the Run counts. Each Run has a greater identity than the Run that it continues (`run_before`), so
-/// the index finds the response.
+/// the first request of the Run counts. A request that continues no response reads no Attempt of another Run.
 macro_rules! continued_run_rows {
     ($start:expr) => {
         concat!(
@@ -72,10 +106,13 @@ macro_rules! continued_run_rows {
                     ORDER BY first.decision_position LIMIT 1) AS continued
                  CROSS JOIN LATERAL (
                    SELECT attempt.run_id, attempt.decision_position
-                     FROM storyos.model_attempts AS attempt
-                    WHERE (attempt.owner_user_id, attempt.project_id) =
-                          ($1::text::uuid, $2::text::uuid)
-                      AND attempt.run_id < chain.run_id
+                     FROM storyos.agent_runs AS later ",
+            crate::agent_run_continued_reads::conversation_attempts!("later", "attempt"),
+            "
+                    WHERE continued.binding IS NOT NULL
+                      AND attempt.run_id < later.run_id
+                      AND (later.owner_user_id, later.project_id, later.run_id) =
+                          ($1::text::uuid, $2::text::uuid, chain.run_id)
                       AND attempt.continuation_binding_id = continued.binding::uuid
                     ORDER BY attempt.run_id DESC LIMIT 1) AS prior
                  WHERE NOT ",

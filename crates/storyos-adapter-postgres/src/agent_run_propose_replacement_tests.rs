@@ -128,9 +128,9 @@ async fn an_accepted_call_keeps_its_record_and_changes_no_text() {
 async fn a_name_with_more_than_500_places_gets_a_result_for_each_one() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The two Blocks fit in the Working text, but not in one result, whose JSON has two characters for
-    // each quotation mark.
-    let block = format!("{}{}", "小舟。".repeat(300), "\"".repeat(14_000));
+    // Each Block fits in one result, and the two do not: the escape has six characters for each
+    // quotation mark.
+    let block = format!("{}{}", "小舟。".repeat(300), "\"".repeat(4_000));
     let blocks = [block.as_str(), block.as_str()];
     let (scope, chapter_a, _, _) = project(&store, &admin, "5dd", 0x5de0, &blocks).await;
     let ids = read_head(&admin, &chapter_a).await.block_ids;

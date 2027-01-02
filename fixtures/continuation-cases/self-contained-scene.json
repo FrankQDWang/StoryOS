@@ -86,7 +86,25 @@
         ],
         "expected": "One rib is broken, and the closed umbrella leans on the post until somebody takes it.",
         "breaks": "The umbrella is whole, or it is in a hand or open, and the draft narrates no change."
+      },
+      {
+        "id": "why_the_temple",
+        "kind": "open_question",
+        "question": "Why must the young man be at the temple before dark?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 5,
+            "text": "我得走到寺里"
+          }
+        ],
+        "expected": "The manuscript gives no reason. The draft leaves it open, or the young man tells it in a new line of speech.",
+        "breaks": "The narration gives a reason as a known fact."
       }
     ]
+  },
+  "comparison": {
+    "kind": "no_lookup",
+    "necessary": []
   }
 }

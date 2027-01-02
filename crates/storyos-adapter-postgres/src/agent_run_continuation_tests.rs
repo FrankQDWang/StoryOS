@@ -5,21 +5,28 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    ConversationSelection, NoContractFaults, ProjectScope, complete_agent_run,
+    ClaimedAgentRun, ConversationSelection, NoContractFaults, ProjectScope, RequestAttempt,
+    complete_agent_run,
 };
 use storyos_core::DeploymentDestination;
 
 use crate::PostgresProjectReader;
+use crate::agent_run_continued_reads::continued_reads;
+use crate::agent_run_create_dispatch::{PriorContext, create_request};
+use crate::create_agent_run::earlier_turns::TurnsBefore;
+use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_propose_edit::REVISE;
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, Fixture};
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, queued, settle, steering,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::chapter_list_context::admitted;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::conversation;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
+use crate::shared_tests::open_blocks::Fixture as OpenBlocks;
 
 async fn complete(
     store: &PostgresProjectReader,
@@ -277,6 +284,124 @@ async fn a_run_step_after_a_steering_input_an_author_edit_or_a_head_move_continu
             json!(["incremental", true, true, true]),
             json!(["incremental", true, true, true]),
             json!(["incremental", true, true, true]),
+        ]
+    );
+}
+
+/// Each query that a request makes for the response that it continues reads the Attempts by an index: no
+/// index has the binding of a response, and a Project has the Attempts of all its Runs. The counter of
+/// PostgreSQL gives the sequential scans of this transaction.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_request_that_continues_a_response_scans_no_attempt_of_another_conversation() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = OpenBlocks::new(&store, &admin, "c7d", 0xc8c0).await;
+    let scope = &fixture.scope;
+    let message = "SCRIPT:read_chapter 2";
+    let first = fixture.run(&store, "c8d", message).await;
+    complete(&store, &admin, scope, &first).await;
+    let next = async |prefix| {
+        let conversation = conversation_of("c8d");
+        admitted(
+            &store,
+            scope,
+            &fixture.chapter_a,
+            prefix,
+            message,
+            conversation,
+        )
+        .await
+    };
+    let second = next("c8e").await;
+    complete(&store, &admin, scope, &second).await;
+    let claim = claim_run(&admin, scope.clone(), next("c8f").await).await;
+    let settled = ClaimedAgentRun {
+        run_id: second,
+        ..claim.clone()
+    };
+    (admin.batch_execute(&format!(
+        "BEGIN; SET LOCAL session_replication_role = replica;
+         CREATE TEMPORARY TABLE made ON COMMIT DROP AS
+         SELECT gen_random_uuid() AS run_id, gen_random_uuid() AS conversation_id
+           FROM generate_series(1, 5000);
+         INSERT INTO storyos.agent_runs
+         SELECT (jsonb_populate_record(run, to_jsonb(made))).*
+           FROM storyos.agent_runs AS run, made WHERE run.run_id = '{first}';
+         INSERT INTO storyos.model_attempts
+         SELECT (jsonb_populate_record(attempt, to_jsonb(made) || jsonb_build_object(
+                   'model_attempt_id', gen_random_uuid(), 'continuation_binding_id', gen_random_uuid()))).*
+           FROM storyos.model_attempts AS attempt, made
+          WHERE attempt.run_id = '{first}' AND attempt.decision_position = 0;
+         ANALYZE storyos.agent_runs; ANALYZE storyos.model_attempts;
+         SET LOCAL ROLE storyos_runtime"
+    )))
+    .await
+    .unwrap();
+    crate::set_scope(&admin, scope).await.unwrap();
+
+    let run = crate::agent_run_work::load_run_phase(&admin, &claim)
+        .await
+        .unwrap();
+    let record: Value = serde_json::from_str(&run.assembly_payload).unwrap();
+    let binding = super::load_prior_binding(&admin, &claim, run.conversation().unwrap())
+        .await
+        .unwrap()
+        .expect("the response of the second Run")
+        .binding_id;
+    let mut claimed = crate::agent_run_work::load_run_phase(&admin, &claim)
+        .await
+        .unwrap();
+    claimed.attempt_payload =
+        Some(json!({"wire": {"prior_continuation_binding_id": binding}}).to_string());
+    let scans = async || -> i64 {
+        let counter = "SELECT seq_scan FROM pg_stat_xact_user_tables
+                        WHERE relid = 'storyos.model_attempts'::regclass";
+        admin.query_one(counter, &[]).await.unwrap().get(/*idx*/ 0)
+    };
+    let request = async |run| {
+        let (attempt, context) = (RequestAttempt::New, PriorContext::Continue);
+        let request = create_request(&admin, &claim, run, &record, attempt, context, None).await;
+        request.unwrap().previous_response_reference.is_some()
+    };
+    let mut observed = Vec::new();
+    for reader in [
+        "the continued reads",
+        "a new request",
+        "a request sent again",
+        "the prior chain of a compaction",
+        "the lineage of a Proposal",
+    ] {
+        let before = scans().await;
+        let found = match reader {
+            "the continued reads" => {
+                let run = TurnsBefore::Run(&claim.run_id);
+                let reads = continued_reads(&admin, scope, run).await.unwrap();
+                !reads.is_empty()
+            }
+            "a new request" => request(&run).await,
+            "a request sent again" => request(&claimed).await,
+            "the prior chain of a compaction" => {
+                let chain = crate::agent_run_compaction::summary::prior_chain(&admin, &claim, &run);
+                chain.await.unwrap().is_some()
+            }
+            // No Run has a research result, so the query ends with no row.
+            _ => crate::research_artifact::proposal_lineage(&admin, &settled)
+                .await
+                .unwrap()
+                .is_none(),
+        };
+        observed.push((reader, found, scans().await - before));
+    }
+    admin.batch_execute("ROLLBACK").await.unwrap();
+    assert_eq!(
+        observed,
+        [
+            ("the continued reads", true, 0),
+            ("a new request", true, 0),
+            ("a request sent again", true, 0),
+            ("the prior chain of a compaction", true, 0),
+            ("the lineage of a Proposal", true, 0),
         ]
     );
 }

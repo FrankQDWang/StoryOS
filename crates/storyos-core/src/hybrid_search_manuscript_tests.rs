@@ -241,10 +241,14 @@ fn the_result_joins_the_vector_list_or_says_that_the_search_by_meaning_was_not_a
     let none = PassageTerms::new(&[]).unwrap();
     // The nearest row of the question is the first passage, which has no term. The two passages
     // have equal scores, so they go in manuscript order.
-    let nearest = [crate::NearestPassage {
-        chapter_id: "chapter-1".to_owned(),
-        passage_digest: "sha256:0".to_owned(),
-    }];
+    let indexed = IndexedQuestion {
+        nearest: vec![crate::NearestPassage {
+            chapter_id: "chapter-1".to_owned(),
+            passage_digest: "sha256:0".to_owned(),
+        }],
+        without_vector: Vec::new(),
+    };
+    let limit = crate::passage_limit_line();
     let places = |text: String| {
         let lines = (text.lines().filter(|line| line.starts_with("[block"))).map(str::to_owned);
         (
@@ -260,12 +264,12 @@ fn the_result_joins_the_vector_list_or_says_that_the_search_by_meaning_was_not_a
                 "{NO_SEARCH_BY_MEANING}\n{{\"passages\":0,\"passages_returned\":0,\"terms\":[]}}\n"
             )),
             crate::host_tool_result_class(&HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC),
-            places(hybrid_search_result(&[chapter], Some(&nearest), &terms, "call-1").text),
+            places(hybrid_search_result(&[chapter], Some(&indexed), &terms, "call-1").text),
         ),
         (
             format!(
                 "{NO_SEARCH_BY_MEANING}\n{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"林雪\"]}}\n\
-                 {{\"chapter\":1,\"chapter_id\":\"chapter-1\",\"revision_id\":\"revision-1\",\
+                 {limit}\n{{\"chapter\":1,\"chapter_id\":\"chapter-1\",\"revision_id\":\"revision-1\",\
                  \"title\":\"渡口\"}}\n[block 2] [block_id: b2]\n林雪在渡口等船。"
             ),
             true,
@@ -321,5 +325,51 @@ fn a_hybrid_search_records_the_passages_below_the_last_rank_and_each_part_of_a_b
             }],
             omitted_unnamed: 0,
         }
+    );
+}
+
+/// A Chapter whose current text has a passage with no vector is in the first line of a result with the
+/// vector of the question, in manuscript order, and numbers that follow each other are one range. A
+/// result with no passage speaks only of what this search found.
+#[test]
+fn the_result_names_the_chapters_that_the_index_does_not_have_yet() {
+    let chapters: Vec<ChapterPassages> = [1, 2, -1, 3, 4, 5, -2, 6, 8]
+        .map(|address| ChapterPassages {
+            chapter_id: format!("chapter-{address}"),
+            address,
+            title: String::new(),
+            revision_id: String::new(),
+            passages: Vec::new(),
+        })
+        .to_vec();
+    let terms = PassageTerms::new(&[]).unwrap();
+    let result = |missing: &[i64]| {
+        let indexed = IndexedQuestion {
+            nearest: Vec::new(),
+            without_vector: (missing.iter())
+                .map(|address| format!("chapter-{address}"))
+                .collect(),
+        };
+        hybrid_search_result(&chapters, Some(&indexed), &terms, "call-1").text
+    };
+    let named = |numbers: &str| {
+        format!(
+            "The search by meaning did not examine all the text of the Chapters with these numbers, \
+             because the index does not have their current text yet: {numbers}. Read them with \
+             read_chapter, or search them with search_manuscript.\n"
+        )
+    };
+    let empty = format!(
+        "{{\"passages\":0,\"passages_returned\":0,\"terms\":[]}}\n{}\nThis search found no passage \
+         that holds a term or is near the question, and this is not a failure.",
+        crate::passage_limit_line()
+    );
+    assert_eq!(
+        [result(&[8, -2, 5, 4, 3, -1, 1]), result(&[2]), result(&[])],
+        [
+            named("1, -1, 3–5, -2, 8") + &empty,
+            named("2") + &empty,
+            empty,
+        ]
     );
 }

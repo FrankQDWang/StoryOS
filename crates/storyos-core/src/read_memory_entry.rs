@@ -7,6 +7,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::chapter_list::chapter_number_ranges;
 use crate::{
     IntakeRefusal, MemoryEntryType, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
     ToolResultText, ToolSpec,
@@ -152,24 +153,6 @@ impl MemoryEntrySource {
     }
 }
 
-/// The Chapter numbers of `addresses` in their order. Numbers above 0 that follow one another are
-/// one range.
-fn number_ranges(mut addresses: Vec<i64>) -> String {
-    addresses.sort_unstable();
-    let mut ranges: Vec<(i64, i64)> = Vec::new();
-    for address in addresses {
-        match ranges.last_mut() {
-            Some((first, last)) if *first > 0 && *last + 1 == address => *last = address,
-            _ => ranges.push((address, address)),
-        }
-    }
-    let texts = ranges.into_iter().map(|(first, last)| match first == last {
-        true => first.to_string(),
-        false => format!("{first}–{last}"),
-    });
-    texts.collect::<Vec<_>>().join(", ")
-}
-
 /// The lines of `sources`, each one after a line break: the numbers of the live Chapters in one
 /// list for each state of their text, and the count of each other kind. A Tool of the model takes
 /// no Revision ID, no Conversation ID, and no Run ID, so no line has one. An entry with no
@@ -191,8 +174,9 @@ fn source_lines(sources: &[MemoryEntrySource]) -> String {
         ),
     ]
     .map(|(key, state)| {
-        let numbers = number_ranges(of(state).filter_map(MemoryEntrySource::address).collect());
-        (key, numbers)
+        let mut addresses: Vec<i64> = of(state).filter_map(MemoryEntrySource::address).collect();
+        addresses.sort_unstable();
+        (key, chapter_number_ranges(addresses))
     });
     let counts = [
         ("source_conversations", SourceState::Conversation),

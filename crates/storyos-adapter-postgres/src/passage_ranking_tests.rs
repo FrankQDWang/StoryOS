@@ -6,8 +6,9 @@ use std::time::Duration;
 use crate::statement_cache::Client;
 use storyos_application::{ProjectId, ProjectScope, QuestionVector, UserId};
 use storyos_core::{
-    AuthorEditPrimitive, HOST_FAKE_EMBEDDING_REGISTRATION, PASSAGE_CUT_REVISION, PassageBlock,
-    PassageTerms, TransitionOutcome, cut_passages,
+    AuthorEditPrimitive, HOST_FAKE_EMBEDDING_REGISTRATION, NO_SEARCH_BY_MEANING,
+    PASSAGE_CUT_REVISION, PassageBlock, PassageTerms, TransitionOutcome, cut_passages,
+    passage_limit_line,
 };
 
 use super::NEAREST_PASSAGES_SQL;
@@ -110,11 +111,17 @@ async fn apply(
     assert_ne!(chapter.head, before, "the Author Edit must apply");
 }
 
-/// A passage with no vector returns when it holds a term. After the index work, the result joins
-/// the exact-term list and the vector list: the passage in the two lists goes first, and each
+/// The first line of a result when the index does not have the current text of Chapter 1.
+const CHAPTER_WITHOUT_VECTOR: &str = "The search by meaning did not examine all the text of the \
+    Chapters with these numbers, because the index does not have their current text yet: 1. Read \
+    them with read_chapter, or search them with search_manuscript.";
+
+/// A passage with no vector returns when it holds a term, and the first line of the result names its
+/// Chapter. After the index work, the result has no such line and joins the exact-term list and the
+/// vector list: the passage in the two lists goes first, and each
 /// result has the line of its Chapter with its head revision, and each of its Blocks with its
 /// number, its Block ID, and its current text. With no question vector, the result is the
-/// exact-term list.
+/// exact-term list after the line that says it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current_passages() {
@@ -143,21 +150,17 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
         )
     };
     let boats = BOATS.repeat(60);
-    assert_eq!(
-        before.as_deref(),
-        Some(
-            format!(
-                "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{line}\n{}\n\
-                 {boats}",
-                block(5)
-            )
-            .as_str()
-        )
+    let limit = passage_limit_line();
+    let exact = format!(
+        "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{limit}\n{line}\n{}\n\
+         {boats}",
+        block(5)
     );
+    assert_eq!(before, Some(format!("{CHAPTER_WITHOUT_VECTOR}\n{exact}")));
     assert_eq!(
         joined,
         Some(format!(
-            "{{\"passages\":3,\"passages_returned\":3,\"terms\":[\"渔船\"]}}\n{line}\n{}\n\
+            "{{\"passages\":3,\"passages_returned\":3,\"terms\":[\"渔船\"]}}\n{limit}\n{line}\n{}\n\
              {boats}\n{line}\n{}\n{}\n{}\n{}\n{line}\n{}\n{}",
             block(5),
             block(1),
@@ -168,9 +171,9 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
             WIND.repeat(20)
         ))
     );
-    assert_eq!(exact_only, before);
+    assert_eq!(exact_only, Some(format!("{NO_SEARCH_BY_MEANING}\n{exact}")));
     assert_eq!(
-        nothing.as_deref().map(|text| text.lines().next()),
+        nothing.as_deref().map(|text| text.lines().nth(1)),
         Some(Some(
             "{\"passages\":0,\"passages_returned\":0,\"terms\":[]}"
         ))
@@ -179,7 +182,7 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
 
 /// A vector row is stale when the text of its passage changes, when a Block of its passage is
 /// removed, and when its Chapter is removed after the vectors were made. A stale row does not
-/// return from the vector list.
+/// return from the vector list, and the result names the Chapter until its removal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_stale_vector_row_does_not_return_from_the_vector_list() {
@@ -244,10 +247,20 @@ async fn a_stale_vector_row_does_not_return_from_the_vector_list() {
     let mut kept = places(&changed);
     kept.sort();
     assert_eq!(kept, ["[block 4]", "[block 5]"]);
+    assert!(all.starts_with("{\"passages\":3,"));
+    let first_lines = |text: &str, count| text.lines().take(count).collect::<Vec<_>>().join("\n");
     assert_eq!(
-        [&joined, &removed].map(|text| text.lines().next().unwrap().to_owned()),
         [
-            "{\"passages\":0,\"passages_returned\":0,\"terms\":[]}".to_owned(),
+            first_lines(&changed, 1),
+            first_lines(&joined, 2),
+            first_lines(&removed, 1)
+        ],
+        [
+            CHAPTER_WITHOUT_VECTOR.to_owned(),
+            format!(
+                "{CHAPTER_WITHOUT_VECTOR}\n\
+                 {{\"passages\":0,\"passages_returned\":0,\"terms\":[]}}"
+            ),
             "{\"passages\":0,\"passages_returned\":0,\"terms\":[\"灯塔\"]}".to_owned(),
         ]
     );
@@ -404,6 +417,11 @@ async fn the_result_with_no_vector_store_is_the_exact_term_list() {
 
     let with_question = rank(&store, &chapter.scope, &["渔船"], Some(&question)).await;
     let without = rank(&store, &chapter.scope, &["渔船"], None).await;
+    // The Chapter has no vector yet, so a store that can have it names the Chapter.
+    let expected = without.map(|text| match offered {
+        true => text.replace(NO_SEARCH_BY_MEANING, CHAPTER_WITHOUT_VECTOR),
+        false => text,
+    });
 
     assert_eq!(
         (
@@ -411,6 +429,6 @@ async fn the_result_with_no_vector_store_is_the_exact_term_list() {
             places(with_question.as_deref().unwrap()),
             &with_question,
         ),
-        (offered, vec!["[block 5]"], &without)
+        (offered, vec!["[block 5]"], &expected)
     );
 }

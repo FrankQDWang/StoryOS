@@ -1,5 +1,6 @@
-//! The sentence of a request for a Chapter that the Run read and that the author changed after it
-//! (ADR 0173), with real PostgreSQL and the fake model of the tool loop profile.
+//! The sentence of a request for a Chapter that the author changed after the model read it (ADR 0173), in
+//! the Run or in an earlier Run whose response the request continues. Real PostgreSQL, and the fake model of
+//! the tool loop profile.
 
 use serde_json::{Value, json};
 use storyos_application::{ChapterId, DeleteChapterInput, RunPlace, SteerAgentRunInput};

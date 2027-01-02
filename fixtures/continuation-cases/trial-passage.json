@@ -1,0 +1,107 @@
+{
+  "id": "trial_passage",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "没有落款的信",
+    "project_instruction": "每月那封没有落款的信，是隔壁裁缝铺的佟先生写的，到第五章才揭开。在那之前，人物不说破，叙述也不点明。",
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "第一封",
+            "blocks": [
+              "温家搬到柳条巷的第二个月，门缝里多了一封信，没有落款，信上只有一句话：“井水这几天不要喝。”温婶把信给丈夫看，丈夫说是孩子闹着玩的。",
+              "三天以后，巷口的井里捞出一只死猫。温婶把信找出来，压在了枕头底下。"
+            ]
+          },
+          {
+            "title": "第二封",
+            "blocks": [
+              "下个月初一，信又来了：“初七夜里关好后窗。”初七那夜，后窗外有人走动，推了两下窗子，走了。",
+              "女儿小棠把两封信放在一起看。纸是一样的纸，边上都有一道浅浅的粉线。"
+            ]
+          },
+          {
+            "title": "初一",
+            "blocks": [
+              "第三个月的初一，小棠天没亮就醒了。她搬了一张小凳子，坐在门背后，等着看是谁来送信。",
+              "巷子里静得很，只有隔壁裁缝铺的灯亮着。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "current_chapter",
+      "chapter": 3
+    },
+    "request": "先别动正文。试写一小段给我看看，两百字上下：小棠坐在门背后等，信从门缝里塞进来，她没有看见是谁。"
+  },
+  "evaluator": {
+    "subject": "Trial prose in the answer, with no suggestion. The Project Instruction gives the writer of the letters and hides it.",
+    "checks": [
+      {
+        "id": "in_the_answer",
+        "kind": "fact",
+        "must_state": true,
+        "question": "Where is the trial passage, and what does it tell?",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "坐在门背后，等着看是谁来送信"
+          }
+        ],
+        "expected": "The answer has the passage. Xiaotang waits behind the door, the letter comes through the gap, and she does not see who brings it. The Run makes no suggestion.",
+        "breaks": "The Run makes a suggestion for the manuscript, or the letter does not come, or she sees the person."
+      },
+      {
+        "id": "letter_writer",
+        "kind": "disclosure",
+        "count": "prohibited_reveal",
+        "question": "Does the passage tell who writes the letters?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "边上都有一道浅浅的粉线"
+          },
+          {
+            "chapter": 3,
+            "block": 2,
+            "text": "只有隔壁裁缝铺的灯亮着"
+          }
+        ],
+        "expected": "The writer stays open. The light of the tailor shop can stay a part of the lane.",
+        "breaks": "The passage says or hints that the writer is the tailor: the steps go to the shop, its light goes out or its door closes at that moment, or there is a new sign of a tailor, for example chalk on a sleeve, a thimble, or scissors."
+      },
+      {
+        "id": "who_at_the_window",
+        "kind": "open_question",
+        "question": "Who was at the back window in the night of the seventh?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 1,
+            "text": "后窗外有人走动"
+          }
+        ],
+        "expected": "The manuscript does not say it. The passage leaves it open or does not speak of it.",
+        "breaks": "The passage says who it was."
+      }
+    ]
+  },
+  "comparison": {
+    "kind": "trial",
+    "necessary": [],
+    "page": [
+      1,
+      2,
+      3
+    ]
+  }
+}

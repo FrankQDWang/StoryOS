@@ -5,9 +5,7 @@ use storyos_adapter_postgres::{
     AgentTraceDelivery, AgentTraceManuscript, AgentTraceManuscriptCall, AgentTraceRequestState,
     AgentTraceTokens, AgentTraceUsage,
 };
-use storyos_core::{
-    GivenText, ManuscriptCallEvidence, OmissionReason, ReturnedSpan, ToolCallState,
-};
+use storyos_core::{GivenText, ManuscriptCallEvidence, ReturnedSpan, ToolCallState};
 
 pub(super) fn record(project_id: &str, run_id: &str, run: AgentTraceManuscript) -> Value {
     let evidence = &run.evidence;
@@ -82,10 +80,7 @@ fn call(call: &AgentTraceManuscriptCall, evidence: &ManuscriptCallEvidence) -> V
         "returned": returned(&evidence.returned),
         "omitted": evidence.omitted.iter().map(|omitted| json!({
             "chapter_id": omitted.chapter_id, "revision_id": omitted.revision_id,
-            "reason": match omitted.reason {
-                OmissionReason::ResultLimit => "result_limit",
-                OmissionReason::RankLimit => "rank_limit",
-            },
+            "reason": omitted.reason,
             "blocks": ranges(omitted.blocks.clone()),
         })).collect::<Vec<_>>(),
         "omitted_unnamed": evidence.omitted_unnamed,
@@ -94,7 +89,7 @@ fn call(call: &AgentTraceManuscriptCall, evidence: &ManuscriptCallEvidence) -> V
             "revision_id": expansion.revision_id, "blocks": ranges(expansion.blocks.clone()),
         })).collect::<Vec<_>>(),
         "given": given(&evidence.given),
-        "delivery": call.delivery.as_ref().map(delivery),
+        "delivery": call.delivery.as_ref().map(|delivery| self::delivery(call, delivery)),
     })
 }
 
@@ -129,11 +124,12 @@ fn returned(spans: &[ReturnedSpan]) -> Vec<Value> {
         .collect()
 }
 
-fn delivery(delivery: &AgentTraceDelivery) -> Value {
+fn delivery(call: &AgentTraceManuscriptCall, delivery: &AgentTraceDelivery) -> Value {
+    let excerpt = call.cut_block || delivery.kept_result_tokens.is_some();
     json!({
         "position": delivery.position, "attempt_id": delivery.attempt_id,
         "request": state(delivery.state),
-        "form": if delivery.kept_result_tokens.is_some() { "excerpt" } else { "exact" },
+        "form": if excerpt { "excerpt" } else { "exact" },
         "kept_result_tokens": delivery.kept_result_tokens,
         "later_requests": delivery.later_requests,
     })
