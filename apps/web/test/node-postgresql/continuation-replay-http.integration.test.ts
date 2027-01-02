@@ -48,7 +48,9 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
 
     assert.deepEqual([first, second].map((record) => [attemptDifferences(writer, record), record.run?.status]), [[[], "completed"], [[], "completed"]]);
     assert.notEqual(first.snapshot.project_id, second.snapshot.project_id);
-    const inputs = ({ snapshot, working_target: target, run }: AttemptRecord) => withoutIdentities({ snapshot, target, requests: run!.requests });
+    // The time of the first paragraph is a fact of the answer, so it is not the same.
+    const inputs = ({ snapshot, working_target: target, run }: AttemptRecord) => withoutIdentities({ snapshot, target,
+      requests: run!.requests.map(({ first_paragraph_at: _time, ...request }) => request) });
     assert.deepEqual(inputs(first), inputs(second));
 
     const { position } = writer;
