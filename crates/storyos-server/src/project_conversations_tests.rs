@@ -7,7 +7,8 @@ use storyos_application::{
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
-    AgentRunStatus, PlanStep, PlanStepStatus, SkillUse, SubrunState, ToolUse, ToolUseState,
+    AgentRunStatus, PlanStep, PlanStepStatus, SkillUse, StopReason, SubrunState, ToolUse,
+    ToolUseState,
 };
 
 const RUN: &str = "018f0000-0000-7001-8000-000000000e01";
@@ -71,6 +72,7 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             }]),
             unknown_create_successor: None,
             ended_at: Some("2026-12-07T09:31:12.000Z".to_owned()),
+            stop_reason: Some(StopReason::NotSent),
             timeline: vec![
                 RunTimelineItem::WorkNote {
                     tool_call_id: TOOL_CALL.to_owned(),
@@ -95,7 +97,8 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                 RunTimelineItem::Subrun(SubrunEntry {
                     subrun_id: SUBRUN.to_owned(),
                     title: "Read Chapter A".to_owned(),
-                    state: SubrunState::Completed,
+                    state: SubrunState::NoResult,
+                    stop_reason: Some(StopReason::StepLimit),
                 }),
             ],
             unknown_calls: vec![storyos_contracts::UnknownResearchCallInspect {
@@ -115,7 +118,7 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
         json!({
             "run_id": RUN, "conversation_id": CONVERSATION, "author_message": "Revise this passage.", "chapter_id": CHAPTER,
             "status": "completed", "created_at": "2026-12-07T09:30:00.000Z",
-            "ended_at": "2026-12-07T09:31:12.000Z",
+            "ended_at": "2026-12-07T09:31:12.000Z", "stop_reason": "not_sent",
             "decision": {"kind": "prose_change", "decision_id": DECISION, "selected": true,
                          "text": "Kept the voice.", "producer_input": "[]", "locations": [],
                          "continuation": {"kind": "absent"}, "authoritative": false,
@@ -139,7 +142,7 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                 {"kind": "steering_input", "steering_input": {"steering_input_id": STEERING,
                  "input_position": "1", "author_message": "Keep the voice."}},
                 {"kind": "subrun", "subrun": {"subrun_id": SUBRUN, "title": "Read Chapter A",
-                 "state": "completed"}}
+                 "state": "no_result", "stop_reason": "step_limit"}}
             ],
             "unknown_calls": [{"tool_call_id": UNKNOWN_CALL, "decision_id": DECISION, "late_result": false,
                                "call": {"kind": "search", "query": "harbour log of 1890", "outcome": "unknown"}}],

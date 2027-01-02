@@ -497,7 +497,7 @@ export type MemoryWriteActionInspect = "create" | "change" | "delete";
 
 export type SkillUseInspect = { "provenance": "author_selected", name: string, } | { "provenance": "agent_selected", name: string, reason: string, };
 
-export type ToolUseInspect = { "kind": "chapter_read", state: ToolUseStateInspect, number?: number, chapter_id?: string, title?: string, } | { "kind": "keyword_search", state: ToolUseStateInspect, query: string, matches?: number, } | { "kind": "hybrid_search", state: ToolUseStateInspect, question: string, passages?: number, } | { "kind": "memory_read", state: ToolUseStateInspect, title?: string, memory_entry_id?: string, } | { "kind": "memory_search", state: ToolUseStateInspect, query: string, entries?: number, } | { "kind": "skill_load", state: ToolUseStateInspect, skill: string, } | { "kind": "web_search", state: ToolUseStateInspect, query: string, sources?: Array<WebSourceInspect>, } | { "kind": "web_fetch", state: ToolUseStateInspect, urls: Array<string>, } | { "kind": "change_proposal", state: ToolUseStateInspect, } | { "kind": "research_result", state: ToolUseStateInspect, };
+export type ToolUseInspect = { "kind": "chapter_read", state: ToolUseStateInspect, number?: number, chapter_id?: string, title?: string, } | { "kind": "keyword_search", state: ToolUseStateInspect, query: string, matches?: number, } | { "kind": "hybrid_search", state: ToolUseStateInspect, question: string, passages?: number, exact_terms?: Array<string>, } | { "kind": "memory_read", state: ToolUseStateInspect, title?: string, memory_entry_id?: string, } | { "kind": "memory_search", state: ToolUseStateInspect, query: string, entries?: number, } | { "kind": "skill_load", state: ToolUseStateInspect, skill: string, } | { "kind": "web_search", state: ToolUseStateInspect, query: string, sources?: Array<WebSourceInspect>, } | { "kind": "web_fetch", state: ToolUseStateInspect, urls: Array<string>, } | { "kind": "change_proposal", state: ToolUseStateInspect, } | { "kind": "research_result", state: ToolUseStateInspect, };
 
 export type ToolUseStateInspect = "working" | "done";
 
@@ -507,9 +507,11 @@ export type PlanStepInspect = { text: string, status: PlanStepStatusInspect, };
 
 export type PlanStepStatusInspect = "pending" | "in_progress" | "completed";
 
-export type SubrunEntryInspect = { subrun_id: string, title: string, state: SubrunStateInspect, };
+export type SubrunEntryInspect = { subrun_id: string, title: string, state: SubrunStateInspect, stop_reason?: StopReasonInspect, };
 
 export type SubrunStateInspect = "working" | "completed" | "no_result" | "stopped";
+
+export type StopReasonInspect = "not_sent" | "no_complete_answer" | "destination_refused" | "output_limit" | "step_limit" | "no_text" | "too_long";
 
 export type RunTimelineItemInspect = { "kind": "tool_use", tool_call_id: string, tool_use: ToolUseInspect, } | { "kind": "steering_input", steering_input: AgentRunSteeringInspect, } | { "kind": "subrun", subrun: SubrunEntryInspect, } | { "kind": "work_note", tool_call_id: string, text: string, } | { "kind": "kept_text", model_attempt_id: string, text: string, };
 
@@ -547,7 +549,7 @@ export type CapturedMemorySettingsInspect = { "kind": "available", memory_settin
 
 export type AgentRunSteeringInspect = { steering_input_id: string, input_position: string, author_message: string, input_snapshot_id?: string, model_attempt_id?: string, };
 
-export type GetAgentRunResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project_agent_id: string, conversation_id: string, memory_settings_revision: string, captured_memory_settings: CapturedMemorySettingsInspect, run_id: string, status: AgentRunStatus, started_at: string, ended_at?: string, timeline?: Array<RunTimelineItemInspect>, unknown_calls?: Array<UnknownResearchCallInspect>, context: AgentRunContextInspect, decision: OptionalDecisionInspect, results?: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, plan?: Array<PlanStepInspect>, run_preview?: RunPreviewInspect, model_attempt: OptionalModelAttemptInspect, active_compaction: OptionalActiveCompactionInspect, compactions?: Array<OptionalActiveCompactionInspect>, reference_recovery: OptionalReferenceRecoveryInspect, original_result_retrieval: OptionalOriginalResultRetrievalInspect, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, evidence?: Array<AttemptEvidence>, items: Array<AgentRunStreamItemInspect>, usage: AgentRunUsageInspect, cache: AttemptCacheInspect, redaction_profile: string, };
+export type GetAgentRunResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project_agent_id: string, conversation_id: string, memory_settings_revision: string, captured_memory_settings: CapturedMemorySettingsInspect, run_id: string, status: AgentRunStatus, started_at: string, ended_at?: string, stop_reason?: StopReasonInspect, timeline?: Array<RunTimelineItemInspect>, unknown_calls?: Array<UnknownResearchCallInspect>, context: AgentRunContextInspect, decision: OptionalDecisionInspect, results?: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, plan?: Array<PlanStepInspect>, run_preview?: RunPreviewInspect, model_attempt: OptionalModelAttemptInspect, active_compaction: OptionalActiveCompactionInspect, compactions?: Array<OptionalActiveCompactionInspect>, reference_recovery: OptionalReferenceRecoveryInspect, original_result_retrieval: OptionalOriginalResultRetrievalInspect, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, evidence?: Array<AttemptEvidence>, items: Array<AgentRunStreamItemInspect>, usage: AgentRunUsageInspect, cache: AttemptCacheInspect, redaction_profile: string, };
 
 export type OriginalResultRetrievalDisposition = "kept_unknown" | "evidence_only" | "settled";
 
@@ -559,7 +561,7 @@ export type OptionalUnknownCreateSuccessorInspect = { "kind": "absent" } | { "ki
 
 export type SubrunStepInspect = { "kind": "text", text: string, } | { "kind": "chapter_read", chapter_id: string, title: string, } | { "kind": "keyword_search", query: string, matches: number, } | { "kind": "hybrid_search", question: string, passages: number, } | { "kind": "memory_read", title: string, } | { "kind": "memory_search", query: string, entries: number, };
 
-export type GetSubrunResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, subrun_id: string, title: string, brief: string, state: SubrunStateInspect, step_count: number, steps: Array<SubrunStepInspect>, answer?: string, };
+export type GetSubrunResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, subrun_id: string, title: string, brief: string, state: SubrunStateInspect, stop_reason?: StopReasonInspect, step_count: number, steps: Array<SubrunStepInspect>, answer?: string, };
 
 export type ProjectConversationCompleteness = "complete" | "truncated";
 
@@ -571,7 +573,7 @@ export type ListProjectConversationsResponse = { schema_id: string, correlation_
 
 export type GetProjectConversationRequest = { through_run_id?: string | null, };
 
-export type ProjectConversationRun = { run_id: string, conversation_id: string, versions?: Array<string>, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, ended_at?: string, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, plan?: Array<PlanStepInspect>, timeline?: Array<RunTimelineItemInspect>, unknown_calls?: Array<UnknownResearchCallInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
+export type ProjectConversationRun = { run_id: string, conversation_id: string, versions?: Array<string>, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, ended_at?: string, stop_reason?: StopReasonInspect, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, plan?: Array<PlanStepInspect>, timeline?: Array<RunTimelineItemInspect>, unknown_calls?: Array<UnknownResearchCallInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
 
 export type GetProjectConversationResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, conversation_id: string, completeness: ProjectConversationCompleteness, runs: Array<ProjectConversationRun>, newest_run: GetAgentRunResponse, branched_from?: ConversationBranchPoint, };
 

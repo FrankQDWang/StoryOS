@@ -139,6 +139,7 @@ async fn read(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str)
         .unwrap();
     AgentRunRecord {
         ended_at: None,
+        stop_reason: None,
         ..record
     }
 }

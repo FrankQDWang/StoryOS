@@ -83,6 +83,7 @@ async fn run_reads(
                 plan: record.plan,
                 unknown_create_successor: record.unknown_create_successor,
                 ended_at: record.ended_at,
+                stop_reason: record.stop_reason,
                 timeline: record.timeline.unwrap(),
                 unknown_calls: record.unknown_calls,
             },

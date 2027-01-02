@@ -54,13 +54,16 @@ const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
 const WITH_USES = { ...WITH_SKILLS, timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin",
   matches: 2 },
   { kind: "hybrid_search", state: "done", question: "谁在渡口等船？", passages: 1 },
+  { kind: "hybrid_search", state: "done", question: "谁有铜铃？", passages: 3, exact_terms: ["铜铃", "渡口"] },
+  { kind: "hybrid_search", state: "done", question: "谁不上船？", passages: 0, exact_terms: [] },
   { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" },
   { kind: "memory_read", state: "done", title: "铜铃" },
   { kind: "memory_search", state: "done", query: "铜铃", entries: 0 },
   { kind: "skill_load", state: "done", skill: "internal-comms" },
   { kind: "web_search", state: "done", query: "明代渡船", sources: [{ url: "https://example.org/boat", title: "渡船" }] },
   { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }]) };
-const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
+const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）",
+  "没能按意思搜索，只按词搜索了「铜铃、渡口」（3 处）", "没能按意思搜索「谁不上船？」（0 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
   "打开了网页「example.org、tide.example.net」"];
 // The Memory writes of the turn are one memory line after its results (ADR 0130).
@@ -861,12 +864,12 @@ it("folds the steps of a settled Run into one line with their counts above its r
         closed: [
           { line: "读了 1 章", open: "false", hidden: true, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "读了 1 章 · 搜索了 4 次", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 6 次", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
         ],
         opened: [
           { line: "读了 1 章", open: "true", hidden: false, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "读了 1 章 · 搜索了 4 次", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 6 次", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
         ],
         closedAgain: "false",
       });

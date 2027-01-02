@@ -5,6 +5,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::chapter_list::chapter_number_ranges;
 use crate::{
     ChapterPassages, EmbeddingRefusal, IndexedQuestion, IntakeRefusal, PassageTerms,
     TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation, ToolResultText, ToolSpec,
@@ -124,25 +125,16 @@ this result has only the passages that have the exact terms.";
 /// meaning. `None`: the index has the text of each Chapter. The line has the number of each of these
 /// Chapters in manuscript order, and a range for numbers that follow each other.
 fn chapters_without_vector(chapters: &[ChapterPassages], chapter_ids: &[String]) -> Option<String> {
-    let mut ranges: Vec<(i64, i64)> = Vec::new();
-    for chapter in (chapters.iter()).filter(|chapter| chapter_ids.contains(&chapter.chapter_id)) {
-        match ranges.last_mut() {
-            Some((_, last)) if *last > 0 && chapter.address == *last + 1 => *last += 1,
-            _ => ranges.push((chapter.address, chapter.address)),
-        }
-    }
-    let numbers: Vec<String> = (ranges.iter())
-        .map(|(first, last)| match first == last {
-            true => first.to_string(),
-            false => format!("{first}–{last}"),
-        })
-        .collect();
+    let numbers = chapter_number_ranges(
+        (chapters.iter())
+            .filter(|chapter| chapter_ids.contains(&chapter.chapter_id))
+            .map(|chapter| chapter.address),
+    );
     (!numbers.is_empty()).then(|| {
         format!(
             "The search by meaning did not examine all the text of the Chapters with these numbers, \
-             because the index does not have their current text yet: {}. Read them with \
-             read_chapter, or search them with search_manuscript.",
-            numbers.join(", ")
+             because the index does not have their current text yet: {numbers}. Read them with \
+             read_chapter, or search them with search_manuscript."
         )
     })
 }

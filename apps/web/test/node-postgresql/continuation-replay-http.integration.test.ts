@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, test } from "vitest";
+import { afterAll, beforeAll, onTestFinished, test } from "vitest";
 
 import { CONTINUATION_CASES, type WriterInput } from "../support/continuation-cases.ts";
 import { RELEASE_PACKAGE } from "../support/acceptance.ts";
@@ -153,8 +153,18 @@ async function command(...args: string[]): Promise<string[]> {
 test("a case with no web research does not have the research Tools, and the next case has them again", async () => {
   const { id, writer } = caseOf("self_contained_scene");
   const off: WriterInput = { ...writer, web_research: "off" };
+  // An earlier revision of the Registration is retired, and it stays retired.
+  const retired = crypto.randomUUID();
+  await queryStoryOSPostgres(`INSERT INTO storyos.tool_registration_revisions
+    (tool_registration_revision, registration_kind, server_url, server_name, protocol_revision, adapter_revision, lifecycle)
+    VALUES ('${retired}', 'mcp_remote', 'https://earlier.test', 'earlier', 'v', 'v', 'retired')`);
+  onTestFinished(async () => { await queryStoryOSPostgres(`DELETE FROM storyos.tool_registration_revisions WHERE tool_registration_revision = '${retired}'`); });
+  const states = () => queryStoryOSPostgres(`SELECT tool_registration_revision, lifecycle FROM storyos.tool_registration_revisions
+    WHERE registration_kind = 'mcp_remote' ORDER BY tool_registration_revision`);
+  await replay(id, writer);
+  const before = await states();
   const without = await replay(id, off);
-  assert.equal(await queryStoryOSPostgres("SELECT string_agg(DISTINCT lifecycle::text, ',') FROM storyos.tool_registration_revisions WHERE registration_kind = 'mcp_remote'"), "active");
+  assert.deepEqual([await states(), before.includes(`${retired}|retired`), before.includes("|active")], [before, true, true]);
   const after = await replay(id, writer);
   const research = ({ run }: AttemptRecord) => run!.configuration.tools.filter((tool) => tool.startsWith("web_"));
 

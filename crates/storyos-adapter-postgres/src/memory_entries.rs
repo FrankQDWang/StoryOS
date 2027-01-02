@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use storyos_application::ProjectScope;
 use storyos_core::{
     AgentRunKind, CurrentMemoryEntry, LastMemoryVersion, MemoryAuthorText, MemoryEntryOrigin,
-    MemoryEntryRead, MemoryEntryState, MemoryEntryType, MemoryFlagSource, MemoryIndexEntry,
-    MemoryReadFlag, MemorySourceReference, MemoryVersionWrite,
+    MemoryEntryRead, MemoryEntryState, MemoryEntryType, MemoryIndexEntry, MemoryReadFlag,
+    MemoryVersionWrite,
 };
 
 use crate::memory_entry_facts::ENTRY_FACTS;
@@ -284,16 +284,15 @@ pub(crate) async fn read_current_entry(
     let Some(row) = row else {
         return Ok(None);
     };
-    let flag = match (
-        row.get::<_, Option<String>>(8),
-        row.get::<_, Option<String>>(9),
-    ) {
-        (Some(reason), Some(source)) => Some(MemoryReadFlag {
-            reason,
-            source: flag_source(client, scope, &source).await?,
-        }),
-        _ => None,
-    };
+    let (sources, flag_source) = crate::memory_entry_sources::read_sources(
+        client,
+        scope,
+        row.get(0),
+        row.get::<_, Option<&str>>(9),
+    )
+    .await?;
+    let flag = (row.get::<_, Option<String>>(8).zip(flag_source))
+        .map(|(reason, source)| MemoryReadFlag { reason, source });
     let revision = memory_head(client, scope).await?;
     let intent = intents(client, scope, revision, reader)
         .await?
@@ -315,54 +314,10 @@ pub(crate) async fn read_current_entry(
             }),
             flag,
             intent,
+            sources,
         })
     })();
     read.map(Some)
-}
-
-/// The source of a flag now: a live Chapter with its address in the Chapter list, a Project
-/// Conversation of the Project, or a source that the Project does not have now.
-async fn flag_source(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    source: &str,
-) -> Result<MemoryFlagSource, Box<dyn std::error::Error + Send + Sync>> {
-    let source = serde_json::from_str::<MemorySourceReference>(source).ok();
-    Ok(match source {
-        Some(MemorySourceReference::Chapter { chapter_id }) => {
-            let chapters =
-                crate::create_agent_run::context::chapter_list_entries(client, scope).await?;
-            (chapters.into_iter())
-                .find(|chapter| chapter.chapter_id == chapter_id)
-                .map_or(MemoryFlagSource::Unavailable, |chapter| {
-                    MemoryFlagSource::Chapter {
-                        address: chapter.address,
-                        title: chapter.title,
-                    }
-                })
-        }
-        Some(MemorySourceReference::Conversation {
-            conversation_id, ..
-        }) => {
-            let found = client
-                .query_opt(
-                    "SELECT 1 FROM storyos.project_conversations
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                        AND conversation_id::text = $3",
-                    &[
-                        &scope.owner_user_id.as_ref(),
-                        &scope.project_id.as_ref(),
-                        &conversation_id,
-                    ],
-                )
-                .await?;
-            match found {
-                Some(_) => MemoryFlagSource::Conversation,
-                None => MemoryFlagSource::Unavailable,
-            }
-        }
-        None => MemoryFlagSource::Unavailable,
-    })
 }
 
 /// For each current entry of the Project, in number order: its identity, its number, and the time

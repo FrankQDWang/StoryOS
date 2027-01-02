@@ -48,7 +48,7 @@ const unknown = [{ ...UNKNOWN_CALL, decision_id: id(0xd06) }];
 
 type Row = {
   name: string;
-  run: { status: ShownRun["status"]; decision: object };
+  run: { status: ShownRun["status"]; decision: object; stop_reason?: ShownRun["stop_reason"] };
   /** The results of the Run `runId`. */
   results?: (runId: string) => readonly object[];
   unknownCalls?: readonly object[];
@@ -82,6 +82,19 @@ const ROWS: readonly Row[] = [
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
   { name: "stopped with no result after its Tool calls", run: { status: "waiting", decision: request("settled") },
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
+  // The result stays, and one line names the cause of the end (#2825). A Run with an unknown outcome waits.
+  ...([["completed", "not_sent", "后面的步骤没有完成：没有连上模型服务。"],
+    ["waiting", "no_complete_answer", "后面的步骤没有完成：没有收到完整的回答。"],
+    ["completed", "destination_refused", "后面的步骤没有完成：模型服务拒绝了请求。"],
+    ["completed", "output_limit", "后面的步骤没有完成：超过了单次长度上限。"]] as const).map(([status, reason, line]): Row => {
+    const shown = [status === "waiting" ? FOLDED : WORK, ...ARTIFACT, line];
+    return { name: `has an Artifact and stopped by ${reason}`, run: { status, decision: { kind: "absent" }, stop_reason: reason },
+      results: (runId) => [research(runId)], current: shown, history: shown };
+  }),
+  // The results are what the Run made, so a last step with no text is no failure of them.
+  { name: "has an Artifact and used its steps",
+    run: { status: "completed", decision: { kind: "absent" }, stop_reason: "step_limit" }, results: (runId) => [research(runId)],
+    current: [WORK, ...ARTIFACT], history: [WORK, ...ARTIFACT] },
   { name: "was cancelled during unknown calls", run: { status: "cancelled", decision: request("unknown", "failed") },
     unknownCalls: [{ ...UNKNOWN_CALL, decision_id: id(0xd02) }],
     current: [WORK, FAILED_LINE, UNKNOWN_LINE, CANCELLED_SENTENCE],

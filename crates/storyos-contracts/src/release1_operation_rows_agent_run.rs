@@ -24,8 +24,9 @@ use crate::release1_agent_run::{
     OptionalUnknownCreateSuccessorInspect, OriginalResultRetrievalDisposition, PassageTarget,
     ProjectionMode, ProposalCandidateTarget, ProseChangeLocationCurrent,
     ProseChangeLocationInspect, ProseChangeLocationOutcome, ReferenceRecoveryDisposition,
-    RunPreviewInspect, SkillPackageReference, SourceAvailability, TokenCountingProfileInspect,
-    ToolCallInspect, ToolCallOutcomeInspect, UnknownCreateSuccessorDisposition,
+    RunPreviewInspect, SkillPackageReference, SourceAvailability, StopReasonInspect,
+    TokenCountingProfileInspect, ToolCallInspect, ToolCallOutcomeInspect,
+    UnknownCreateSuccessorDisposition,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
@@ -155,6 +156,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         PlanStepStatusInspect::decl,
         SubrunEntryInspect::decl,
         SubrunStateInspect::decl,
+        StopReasonInspect::decl,
         RunTimelineItemInspect::decl,
         ContinuationInputMappingInspect::decl,
         ContinuationAdmissionInspect::decl,

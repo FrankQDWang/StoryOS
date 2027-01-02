@@ -381,18 +381,26 @@ impl Facts {
         rows: &[tokio_postgres::Row],
         mut senders: Senders,
     ) -> Result<(), CreateAgentRunError> {
+        let of_this_run = |row: &&tokio_postgres::Row| row.get::<_, i64>(/*idx*/ 0) == 1;
+        let last = (rows.iter().rfind(of_this_run)).map(|row| row.get::<_, &str>(/*idx*/ 1));
         for row in rows {
             let position = parsed(row.get(/*idx*/ 1))?;
             let payload: Value =
                 serde_json::from_str(row.get(/*idx*/ 2)).map_err(agent_run_parse_error)?;
             let record = storyos_core::decode_assembly_record(&payload).ok_or_else(damaged)?;
             let chapters = storyos_core::request_chapters(&record);
-            if row.get::<_, i64>(/*idx*/ 0) > 1 {
+            if !of_this_run(&row) {
                 self.earlier.push(EarlierText {
                     shown: chapters,
                     unshown: storyos_core::UnshownBlocks::default(),
                     by_place: true,
                 });
+                continue;
+            }
+            let sender = senders.remove(&position);
+            // A Steering Input that comes before a request opens the next RunStep, so the request never goes
+            // out. Only the last position can have a request that still waits.
+            if sender.is_none() && last != Some(row.get(/*idx*/ 1)) {
                 continue;
             }
             self.opening.push(OpeningFacts {
@@ -404,7 +412,7 @@ impl Facts {
                 self.scope.current_chapter =
                     (requirement.chapter_id).zip(requirement.chapter_revision_id);
             }
-            let request = senders.remove(&position).unwrap_or(AgentTraceRequest {
+            let request = sender.unwrap_or(AgentTraceRequest {
                 position,
                 attempt_id: None,
                 state: AgentTraceRequestState::Unknown,

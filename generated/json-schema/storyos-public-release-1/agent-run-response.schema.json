@@ -2694,12 +2694,35 @@
         }
       ]
     },
+    "StopReasonInspect": {
+      "description": "Why a Run or a Subrun ended with no final answer. `not_sent`: the last request did not leave\nStoryOS. `no_complete_answer`: a request left, and no complete answer came. `destination_refused`:\nthe model service refused the last request. `output_limit`: the response used all its output\ntokens. `step_limit`: the last RunStep gave no text. `no_text`: the answer of a Subrun is blank.\n`too_long`: the request was too long.",
+      "enum": [
+        "not_sent",
+        "no_complete_answer",
+        "destination_refused",
+        "output_limit",
+        "step_limit",
+        "no_text",
+        "too_long"
+      ],
+      "type": "string"
+    },
     "SubrunEntryInspect": {
       "additionalProperties": false,
       "description": "One Subrun Request of a Run, in the order of the `start_subrun` calls of the Run.",
       "properties": {
         "state": {
           "$ref": "#/$defs/SubrunStateInspect"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StopReasonInspect"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "subrun_id": {
           "format": "uuid",
@@ -2901,6 +2924,15 @@
           "additionalProperties": false,
           "description": "A `hybrid_search_manuscript` call and the count of the passages of its result.",
           "properties": {
+            "exact_terms": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "kind": {
               "const": "hybrid_search",
               "type": "string"
@@ -3301,6 +3333,16 @@
     },
     "status": {
       "$ref": "#/$defs/AgentRunStatus"
+    },
+    "stop_reason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StopReasonInspect"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "timeline": {
       "items": {
