@@ -77,13 +77,14 @@ export const refusesSubscription = (requests: readonly { rejection: string | nul
 
 /**
  * Why no attempt can follow this one, or `undefined`. It reads facts of the record only. `refused`: the provider refused the
- * subscription, or it refused a request for a limit and the Run did not complete. Then the text of the model is no cause of the stop.
+ * subscription, or it refused a request with an HTTP status or for a quota, and the Run did not complete. A refusal with the name of a
+ * condition, for example `input_too_long`, is an end of the attempt.
  */
 export function stopReason(record: AttemptRecord): { refused: boolean; reason: string } | undefined {
   const requests = modelRequests(record);
   if (refusesSubscription([...requests, ...record.embedding_requests])) return { refused: true, reason: "the provider refused the subscription" };
-  const limit = requests.find(({ rejection }) => rejection !== null && /^http_429|quota/iu.test(rejection));
-  if (limit !== undefined && record.run?.status !== "completed") return { refused: true, reason: `the provider refused a request: ${limit.rejection}` };
+  const refused = requests.find(({ rejection }) => rejection !== null && /^http_\d|quota/iu.test(rejection));
+  if (refused !== undefined && record.run?.status !== "completed") return { refused: true, reason: `the provider refused a request: ${refused.rejection}` };
   return record.run === null || ENDED.includes(record.run.status) ? undefined
     : { refused: false, reason: `its Run did not end: ${record.run.status}` };
 }
