@@ -536,7 +536,7 @@ async fn a_later_range_names_the_blocks_of_the_new_head() {
 async fn a_read_gets_no_text_of_another_chapter() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, harbor, fog, _) = project(&store, &admin, "3b7", 0x3ba0, &["Rain."]).await;
+    let (scope, harbor, fog, _) = project(&store, &admin, "3b7", 0x4c90, &["Rain."]).await;
     let input = UpdateChapterInput {
         volume_id: None,
         chapter_id: ChapterId::new(fog.as_str()),
@@ -544,7 +544,7 @@ async fn a_read_gets_no_text_of_another_chapter() {
         order: 2,
         expected_tree_revision: 4,
     };
-    let renamed = issued(&store, &scope, 0x3ba4, &UPDATE_CHAPTER, input).await;
+    let renamed = issued(&store, &scope, 0x4c94, &UPDATE_CHAPTER, input).await;
     update_chapter(&store, &renamed).await.unwrap();
 
     let mut read = Vec::new();
