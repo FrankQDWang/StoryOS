@@ -383,8 +383,8 @@ fn each_skill_source_class_roundtrips_with_its_persisted_name() {
     assert_eq!(decode_assembly_record(&payload), Some(record));
 }
 
-/// A later Run compares the shown Chapters by their Revision, so the record of them repeats no text of an
-/// open suggestion (ADR 0173).
+/// A later Run finds the text of a shown Chapter by its Revision, so the record repeats no text of an open
+/// suggestion (ADR 0173).
 #[test]
 fn the_shown_chapters_of_a_request_have_no_text_of_an_open_suggestion() {
     let mut record = assemble_current_passage_context(&complete_input());

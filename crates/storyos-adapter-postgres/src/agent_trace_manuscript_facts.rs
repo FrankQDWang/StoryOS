@@ -111,7 +111,8 @@ const CALLS: &str = "SELECT part.place, call.decision_position::text, call.call_
  ORDER BY part.place, call.decision_position, call.call_position, call.tool_call_id";
 
 // A Retrieve reconciles usage on its original Attempt (ADR 0057), so its own row is no request.
-const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_role,
+const ATTEMPTS: &str = concat!(
+    "SELECT attempt.decision_position::text, attempt.attempt_role,
        attempt.model_attempt_id::text,
        CASE WHEN attempt.payload ? 'rejection' THEN 'refused'
             WHEN attempt.payload ->> 'submission' = 'not_submitted'
@@ -131,8 +132,9 @@ const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_
                  'chapter_id', location.value -> 'chapter_id',
                  'base_revision_id', location.value -> 'base_authoritative_revision_id',
                  'block_id', location.value -> 'manuscript_block_id') ORDER BY location.place)::text
-          FROM jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
-                                    || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
+          FROM jsonb_array_elements(",
+    crate::prose_change_location_read::stored_locations!("attempt"),
+    ")
                WITH ORDINALITY AS location(value, place)) AS locations,
        ARRAY(SELECT item.place - 1
                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(attempt.payload -> 'items') = 'array'
@@ -151,7 +153,8 @@ const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_
    AND attempt.attempt_role IN ('compaction', 'rejected_create', 'decision', 'later_request', 'successor')
  ORDER BY attempt.decision_position, array_position(
        ARRAY['compaction', 'rejected_create', 'decision', 'later_request', 'successor'],
-       attempt.attempt_role::text)";
+       attempt.attempt_role::text)"
+);
 
 const RESEARCH: &str =
     "SELECT artifact.research_artifact_id::text, claim.number, cited.value ->> 'kind',

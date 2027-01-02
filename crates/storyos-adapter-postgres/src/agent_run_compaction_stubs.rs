@@ -23,7 +23,7 @@ pub(super) async fn later_record(
     let prior = crate::agent_run_prior_response::PriorResponse::load(
         client,
         claim,
-        crate::agent_run_prior_response::PriorKey::Attempt(&staged.prior_model_attempt_id),
+        &staged.prior_model_attempt_id,
     )
     .await?;
     let results = crate::run_tool_results::RunToolResults::load(client, claim).await?;

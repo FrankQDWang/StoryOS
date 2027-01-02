@@ -328,7 +328,7 @@ async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_go
     assert_eq!(counts(&run), (turns - 1, requests - 1));
 }
 
-/// The evidence reads the usage in the form that the store writes. The provider refuses the second request,
+/// The evidence reads the values that the store encodes for a usage and a cache use. The provider refuses the second request,
 /// and the Host sends it again: the refused request has its usage, and the next one answers the position.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -341,7 +341,8 @@ async fn the_evidence_reads_the_stored_usage_and_the_request_that_the_provider_r
     complete(&store, &admin, &fixture.scope, &run_id).await;
     let attempts: Vec<(String, String)> = (admin.query(
         "SELECT attempt_role, model_attempt_id::text FROM storyos.model_attempts
-          WHERE run_id = $1::text::uuid ORDER BY decision_position, model_attempt_id",
+          WHERE run_id = $1::text::uuid
+          ORDER BY decision_position, attempt_role = 'rejected_create' DESC",
         &[&run_id],
     ))
     .await
@@ -444,7 +445,7 @@ async fn the_evidence_names_the_snapshot_and_the_gap_that_a_research_result_cite
             "$SOURCE",
             SEARCH_TEXT,
             "snapshot",
-            "SELECT jsonb_agg(source_snapshot_id)::text FROM storyos.source_snapshots
+            "SELECT jsonb_agg(source_snapshot_id ORDER BY entry_position)::text FROM storyos.source_snapshots
               WHERE run_id = $1::text::uuid",
         ),
         (
@@ -453,7 +454,7 @@ async fn the_evidence_names_the_snapshot_and_the_gap_that_a_research_result_cite
             "$GAP",
             "Error fetching https://example.org/c: CRAWL_NOT_FOUND",
             "gap",
-            "SELECT jsonb_agg(source_gap_id)::text FROM storyos.source_gaps
+            "SELECT jsonb_agg(source_gap_id ORDER BY gap_position)::text FROM storyos.source_gaps
               WHERE run_id = $1::text::uuid",
         ),
     ] {

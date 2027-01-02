@@ -180,7 +180,8 @@ async fn read_operations(
 ) -> Result<Vec<ProposalOperationRecord>, ProjectReadError> {
     let rows = client
         .query(
-            "WITH RECURSIVE holder AS (
+            concat!(
+                "WITH RECURSIVE holder AS (
                -- Each Proposal with an Operation of this Proposal: this one, and its source or its Derived copies.
                SELECT DISTINCT other.proposal_id
                  FROM storyos.proposal_operations AS own
@@ -214,8 +215,9 @@ async fn read_operations(
                       item #>> '{outcome,revision_id}' AS revision_id, item ->> 'explanation' AS explanation,
                       item ->> 'candidate_text' AS candidate_text, attempt.run_id, attempt.decision_position, attempt.model_attempt_id, item_index
                  FROM storyos.model_attempts AS attempt,
-                      jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
-                                           || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
+                      jsonb_array_elements(",
+                crate::prose_change_location_read::stored_locations!("attempt"),
+                ")
                         WITH ORDINALITY AS located(item, item_index)
                 WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
                   AND attempt.run_id IN (SELECT run_id FROM run)
@@ -246,7 +248,8 @@ async fn read_operations(
               WHERE operation.owner_user_id = $1::text::uuid
                 AND operation.project_id = $2::text::uuid
                 AND operation.proposal_id = $3::text::uuid
-              ORDER BY operation.operation_id",
+              ORDER BY operation.operation_id"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
