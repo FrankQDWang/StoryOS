@@ -1012,7 +1012,7 @@ it("shows the row of a refused location and counts only the locations with a Pro
         rows: texts(".proposal-locations > p"), jumps: texts("button[data-proposal-location]").length })
         .toEqual({ sentence: ["这次修改涉及 1 个章节、2 处文字，具体建议在下方。"],
           rows: [LOCATION, " · 没有改的一处这段有待处理的建议，这次没有改。", " · 第2处修改Keep the narrator voice.",
-            " · 没有改的一处写建议时正文有了改动，这次没有改。", " · 没有改的一处写建议时正文有了改动，这次没有改。", " · 没有改的一处同组的另一处没能改，这一处也没有改。",
+            " · 没有改的一处这段正文在助手读过之后有了改动，这次没有改。", " · 没有改的一处这段正文在助手读过之后有了改动，这次没有改。", " · 没有改的一处同组的另一处没能改，这一处也没有改。",
             " · 没有改的一处这一处这次没有改。"], jumps: 2 });
     } finally {
       await panel.remove();
