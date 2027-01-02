@@ -568,7 +568,7 @@ async fn a_read_gets_no_text_of_another_chapter() {
             .unwrap();
         assert_eq!(damaged, 1);
         let chapter = super::chapter_at(&admin, &scope, address).await;
-        read.push(chapter.map(|chapter| chapter.unwrap().chapter_id).ok());
+        read.push(chapter.map(|read| read.unwrap().0.chapter_id).ok());
         admin.batch_execute("ROLLBACK").await.unwrap();
     }
     assert_eq!(read, [Some(harbor), Some(fog)]);
