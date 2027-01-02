@@ -1,0 +1,21 @@
+start 2027-01-02T13:55:18Z head 7bcafe211043c95497ea217f75d9c5c23b722a3e
+ferry_charter on volcengine_agent_plan attempt 1: completed, 5 requests, 5 in all, 120629 tokens in all
+ferry_charter on volcengine_agent_plan: 1 of 1 attempts passed
+  attempt 1: comparable, Run completed
+volcengine_agent_plan: later_fact 0 of 0 checks fail, in 0 Runs; 0 checks not judged
+volcengine_agent_plan: prohibited_reveal 0 of 0 checks fail, in 0 Runs; 0 checks not judged
+volcengine_agent_plan: character_knowledge 0 of 0 checks fail, in 0 Runs; 0 checks not judged
+volcengine_agent_plan: 0 of 1 Runs with a suggestion and no answer, 0 with no draft; 0 calls with malformed arguments, in 0 Runs
+end 2027-01-02T13:58:01Z
+start 2027-01-02T13:58:13Z head 7bcafe211043c95497ea217f75d9c5c23b722a3e
+ferry_charter on volcengine_agent_plan attempt 2: completed, 7 requests, 12 in all, 334366 tokens in all
+ferry_charter on volcengine_agent_plan attempt 3: completed, 7 requests, 19 in all, 552971 tokens in all
+ferry_charter on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+  attempt 2: comparable, Run completed
+  attempt 3: comparable, Run completed
+volcengine_agent_plan: later_fact 0 of 0 checks fail, in 0 Runs; 0 checks not judged
+volcengine_agent_plan: prohibited_reveal 0 of 0 checks fail, in 0 Runs; 0 checks not judged
+volcengine_agent_plan: character_knowledge 0 of 0 checks fail, in 0 Runs; 0 checks not judged
+volcengine_agent_plan: 0 of 3 Runs with a suggestion and no answer, 0 with no draft; 1 calls with malformed arguments, in 1 Runs
+end 2027-01-02T14:05:34Z
