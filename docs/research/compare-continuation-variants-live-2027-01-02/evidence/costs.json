@@ -1,0 +1,290 @@
+{
+ "differences": [],
+ "costs": {
+  "base": {
+   "commits": [
+    "fd1fe32ca28445747667cbc59868188d29f55185"
+   ],
+   "mapping_revisions": [
+    "storyos.volcengine-agent-plan.responses.create.v42-base"
+   ],
+   "runs": 36,
+   "completed": 36,
+   "refused_attempts": 0,
+   "tokens_of_refused_attempts": 0,
+   "milliseconds": {
+    "count": 36,
+    "median": 53788,
+    "p90": 120115,
+    "max": 365533
+   },
+   "first_paragraph_of_a_text": {
+    "count": 26,
+    "median": 49821.5,
+    "p90": 103726,
+    "max": 166468
+   },
+   "first_paragraph_of_a_message": {
+    "count": 26,
+    "median": 50250.5,
+    "p90": 113245,
+    "max": 219215
+   },
+   "request_with_its_tools_milliseconds": {
+    "count": 101,
+    "median": 7106,
+    "p90": 68969,
+    "max": 356915
+   },
+   "mean_of_a_run": {
+    "requests": 2.8055555555555554,
+    "tool_calls": 3.75,
+    "lookups": 2.1944444444444446,
+    "input_tokens": 48879.055555555555,
+    "cached_input_tokens": 26950.222222222223,
+    "output_tokens": 3541.1666666666665
+   },
+   "requests_by_role": {
+    "decision": 101
+   },
+   "rejected_requests": 0,
+   "requests_with_no_reported_usage": 0,
+   "requests_with_no_cache_report": 0,
+   "plan_units": 471.782,
+   "refused_calls": 5,
+   "runs_with_unnecessary_reads": 9,
+   "unnecessary_read_steps": 11,
+   "unnecessary_read_steps_with_no_known_cost": 0,
+   "unnecessary_read_milliseconds": 71700,
+   "unnecessary_read_input_tokens": 45649
+  },
+  "scene": {
+   "commits": [
+    "8c5b0a8d569800293a8202b299d220df2662c630"
+   ],
+   "mapping_revisions": [
+    "storyos.volcengine-agent-plan.responses.create.v42-scene"
+   ],
+   "runs": 36,
+   "completed": 36,
+   "refused_attempts": 1,
+   "tokens_of_refused_attempts": 0,
+   "milliseconds": {
+    "count": 36,
+    "median": 58533.5,
+    "p90": 107865,
+    "max": 133229
+   },
+   "first_paragraph_of_a_text": {
+    "count": 26,
+    "median": 49673.5,
+    "p90": 92380,
+    "max": 100877
+   },
+   "first_paragraph_of_a_message": {
+    "count": 31,
+    "median": 55967,
+    "p90": 103969,
+    "max": 132861
+   },
+   "request_with_its_tools_milliseconds": {
+    "count": 104,
+    "median": 7371,
+    "p90": 68563,
+    "max": 123128
+   },
+   "mean_of_a_run": {
+    "requests": 2.888888888888889,
+    "tool_calls": 3.3333333333333335,
+    "lookups": 1.6111111111111112,
+    "input_tokens": 50358.5,
+    "cached_input_tokens": 28384.222222222223,
+    "output_tokens": 2772.4166666666665
+   },
+   "requests_by_role": {
+    "decision": 104
+   },
+   "rejected_requests": 0,
+   "requests_with_no_reported_usage": 0,
+   "requests_with_no_cache_report": 0,
+   "plan_units": 478.17825,
+   "refused_calls": 8,
+   "runs_with_unnecessary_reads": 7,
+   "unnecessary_read_steps": 7,
+   "unnecessary_read_steps_with_no_known_cost": 0,
+   "unnecessary_read_milliseconds": 46460,
+   "unnecessary_read_input_tokens": 28035
+  },
+  "lookup": {
+   "commits": [
+    "1dff645a6bedddb22cc2383e4af91303662322b7"
+   ],
+   "mapping_revisions": [
+    "storyos.volcengine-agent-plan.responses.create.v42-lookup"
+   ],
+   "runs": 36,
+   "completed": 36,
+   "refused_attempts": 0,
+   "tokens_of_refused_attempts": 0,
+   "milliseconds": {
+    "count": 36,
+    "median": 64333,
+    "p90": 120010,
+    "max": 139932
+   },
+   "first_paragraph_of_a_text": {
+    "count": 27,
+    "median": 54348,
+    "p90": 95370,
+    "max": 112352
+   },
+   "first_paragraph_of_a_message": {
+    "count": 31,
+    "median": 61941,
+    "p90": 109331,
+    "max": 133487
+   },
+   "request_with_its_tools_milliseconds": {
+    "count": 108,
+    "median": 6362,
+    "p90": 64158,
+    "max": 131999
+   },
+   "mean_of_a_run": {
+    "requests": 3,
+    "tool_calls": 3.8055555555555554,
+    "lookups": 2.25,
+    "input_tokens": 54572.88888888889,
+    "cached_input_tokens": 33192,
+    "output_tokens": 2804.5
+   },
+   "requests_by_role": {
+    "decision": 108
+   },
+   "rejected_requests": 0,
+   "requests_with_no_reported_usage": 0,
+   "requests_with_no_cache_report": 0,
+   "plan_units": 516.3965,
+   "refused_calls": 4,
+   "runs_with_unnecessary_reads": 11,
+   "unnecessary_read_steps": 14,
+   "unnecessary_read_steps_with_no_known_cost": 0,
+   "unnecessary_read_milliseconds": 71507,
+   "unnecessary_read_input_tokens": 33960
+  },
+  "review": {
+   "commits": [
+    "1ecfe3f6fffc9c415d897a8a04287f393c587802"
+   ],
+   "mapping_revisions": [
+    "storyos.volcengine-agent-plan.responses.create.v42-review"
+   ],
+   "runs": 36,
+   "completed": 36,
+   "refused_attempts": 0,
+   "tokens_of_refused_attempts": 0,
+   "milliseconds": {
+    "count": 36,
+    "median": 56719,
+    "p90": 110199,
+    "max": 420784
+   },
+   "first_paragraph_of_a_text": {
+    "count": 26,
+    "median": 48085,
+    "p90": 99680,
+    "max": 121974
+   },
+   "first_paragraph_of_a_message": {
+    "count": 32,
+    "median": 49383,
+    "p90": 104475,
+    "max": 148217
+   },
+   "request_with_its_tools_milliseconds": {
+    "count": 104,
+    "median": 7677.5,
+    "p90": 66800,
+    "max": 389281
+   },
+   "mean_of_a_run": {
+    "requests": 2.888888888888889,
+    "tool_calls": 4,
+    "lookups": 2.3333333333333335,
+    "input_tokens": 55214.916666666664,
+    "cached_input_tokens": 33356.444444444445,
+    "output_tokens": 3605.777777777778
+   },
+   "requests_by_role": {
+    "decision": 104
+   },
+   "rejected_requests": 0,
+   "requests_with_no_reported_usage": 0,
+   "requests_with_no_cache_report": 0,
+   "plan_units": 529.38625,
+   "refused_calls": 6,
+   "runs_with_unnecessary_reads": 10,
+   "unnecessary_read_steps": 10,
+   "unnecessary_read_steps_with_no_known_cost": 0,
+   "unnecessary_read_milliseconds": 96936,
+   "unnecessary_read_input_tokens": 39136
+  },
+  "combined": {
+   "commits": [
+    "6236c3313f9b4022847637380dae0c0b07b7d0f4"
+   ],
+   "mapping_revisions": [
+    "storyos.volcengine-agent-plan.responses.create.v42"
+   ],
+   "runs": 36,
+   "completed": 36,
+   "refused_attempts": 0,
+   "tokens_of_refused_attempts": 0,
+   "milliseconds": {
+    "count": 36,
+    "median": 60245.5,
+    "p90": 122725,
+    "max": 160338
+   },
+   "first_paragraph_of_a_text": {
+    "count": 27,
+    "median": 50098,
+    "p90": 97533,
+    "max": 140678
+   },
+   "first_paragraph_of_a_message": {
+    "count": 26,
+    "median": 47641,
+    "p90": 97755,
+    "max": 126888
+   },
+   "request_with_its_tools_milliseconds": {
+    "count": 107,
+    "median": 8265,
+    "p90": 64447,
+    "max": 133686
+   },
+   "mean_of_a_run": {
+    "requests": 2.9722222222222223,
+    "tool_calls": 3.6944444444444446,
+    "lookups": 2.138888888888889,
+    "input_tokens": 64718.86111111111,
+    "cached_input_tokens": 38806.666666666664,
+    "output_tokens": 2600.722222222222
+   },
+   "requests_by_role": {
+    "decision": 107
+   },
+   "rejected_requests": 0,
+   "requests_with_no_reported_usage": 0,
+   "requests_with_no_cache_report": 0,
+   "plan_units": 605.87625,
+   "refused_calls": 0,
+   "runs_with_unnecessary_reads": 10,
+   "unnecessary_read_steps": 13,
+   "unnecessary_read_steps_with_no_known_cost": 0,
+   "unnecessary_read_milliseconds": 103908,
+   "unnecessary_read_input_tokens": 53924
+  }
+ }
+}

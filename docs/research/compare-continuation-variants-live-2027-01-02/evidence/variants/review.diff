@@ -1,0 +1,235 @@
+diff --git a/crates/storyos-adapter-volcengine-responses/src/chapter_list_wire_tests.rs b/crates/storyos-adapter-volcengine-responses/src/chapter_list_wire_tests.rs
+index 82c1008c9..126d36788 100644
+--- a/crates/storyos-adapter-volcengine-responses/src/chapter_list_wire_tests.rs
++++ b/crates/storyos-adapter-volcengine-responses/src/chapter_list_wire_tests.rs
+@@ -49,22 +49,6 @@ this conversation, and what the author did: replaced it, refused it, or did not
+ with a match gives a place that the author put on the other side: keep that result in a new call. \
+ A new call with one of the same words takes the place of a suggestion that is not decided.";
+ 
+-/// The exact text of `CONTINUE_SCENE_INSTRUCTION` (`continue_scene_wire.rs`).
+-const CONTINUE_SCENE: &str = "\
+-By default, when the author asks you to continue the story or to write the next scene, write the \
+-text at once and propose it with propose_edit, with no outline and no question for a confirmation, \
+-unless the author request, the Project instruction, or the instructions of a Skill ask to agree \
+-first. The author request decides where, when, and with whom the text starts. What it does not \
+-change comes from the state of the scene at the place where you continue: the viewpoint, the \
+-persons who are there, the last action, and where each object of the scene is. When the Working \
+-text gives this state, you do not need to read another Chapter for it. When it does not, for \
+-example because the Chapter is empty, read the end of the scene before it. Each person and each \
+-object stays as the manuscript left it until your text tells the change. When your text needs a \
+-fact that the Working text or a passage that you read only points at, for example where exactly an \
+-object is or if an event already occurred, read the passage that gives it, or leave that fact out. \
+-When the manuscript leaves a question open and the scene can go on with no answer, leave it open: \
+-do not invent an answer.";
+-
+ /// The exact text of `SEARCH_MANUSCRIPT_INSTRUCTION` (`wire.rs`).
+ const SEARCH_MANUSCRIPT: &str = "Call search_manuscript to find each place where an exact word or \
+ phrase occurs in the manuscript. For example, find the name of a character or a place. The query \
+@@ -73,16 +57,6 @@ Block that has the text, and then you can read the Blocks near a match with read
+ result of search_manuscript is the text of the manuscript at the time of the call, as the result \
+ of read_chapter is.";
+ 
+-/// The exact text of `SETTLED_FACT_INSTRUCTION` (`settled_fact_wire.rs`).
+-const SETTLED_FACT: &str = "\
+-When you look up one fact, for example where an object is or when an event was, stop when a result \
+-settles it: the text of a search result, or a passage that you read. Then do not look for that \
+-fact again with other words or in another Chapter, and do not read the Blocks near the match. Go \
+-on only when the fact stays open, when two passages do not agree, or when a result that you have \
+-shows one more passage about the same fact, after that passage and before the place of your new \
+-text. This rule is for one fact: when the author asks for each place, for a check of the \
+-manuscript, or for a replacement, look through all that the request needs.";
+-
+ /// A request of the current mapping with `context`.
+ fn current(context: Vec<storyos_application::RequestContextItem>) -> CreateRequest {
+     CreateRequest {
+@@ -150,11 +124,11 @@ async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_
+         ),
+         (
+             format!(
+-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
++                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}",
+                 instructions(body(without.clone()).await)
+             ),
+             format!(
+-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
++                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}",
+                 instructions(body(closing(without.clone())).await)
+             ),
+             instructions(body(summary(without)).await),
+@@ -226,12 +200,8 @@ async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragrap
+             names[names.len() - 7..].to_vec(),
+         ),
+         (
+-            format!(
+-                "{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
+-            ),
+-            format!(
+-                "{no_read}\n\n{READ_CHAPTER}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
+-            ),
++            format!("{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}"),
++            format!("{no_read}\n\n{READ_CHAPTER}\n\n{PROPOSE_REPLACEMENT}"),
+             vec![
+                 "read_chapter",
+                 "search_manuscript",
+diff --git a/crates/storyos-adapter-volcengine-responses/src/continue_scene_wire.rs b/crates/storyos-adapter-volcengine-responses/src/continue_scene_wire.rs
+deleted file mode 100644
+index 937e5402b..000000000
+--- a/crates/storyos-adapter-volcengine-responses/src/continue_scene_wire.rs
++++ /dev/null
+@@ -1,16 +0,0 @@
+-/// The paragraph of the current mapping for a request that can read the manuscript (issue 2784): a
+-/// continuation starts from the present state of its scene, with only the reads that it needs.
+-pub(crate) const CONTINUE_SCENE_INSTRUCTION: &str = "\
+-By default, when the author asks you to continue the story or to write the next scene, write the \
+-text at once and propose it with propose_edit, with no outline and no question for a confirmation, \
+-unless the author request, the Project instruction, or the instructions of a Skill ask to agree \
+-first. The author request decides where, when, and with whom the text starts. What it does not \
+-change comes from the state of the scene at the place where you continue: the viewpoint, the \
+-persons who are there, the last action, and where each object of the scene is. When the Working \
+-text gives this state, you do not need to read another Chapter for it. When it does not, for \
+-example because the Chapter is empty, read the end of the scene before it. Each person and each \
+-object stays as the manuscript left it until your text tells the change. When your text needs a \
+-fact that the Working text or a passage that you read only points at, for example where exactly an \
+-object is or if an event already occurred, read the passage that gives it, or leave that fact out. \
+-When the manuscript leaves a question open and the scene can go on with no answer, leave it open: \
+-do not invent an answer.";
+diff --git a/crates/storyos-adapter-volcengine-responses/src/lib.rs b/crates/storyos-adapter-volcengine-responses/src/lib.rs
+index de8273854..aaf201c84 100644
+--- a/crates/storyos-adapter-volcengine-responses/src/lib.rs
++++ b/crates/storyos-adapter-volcengine-responses/src/lib.rs
+@@ -1,13 +1,11 @@
+ //! The Model Provider Adapter of the Volcengine Agent Plan Responses route (ADR 0033, ADR 0039).
+ 
+ mod capture_wire;
+-mod continue_scene_wire;
+ mod embedding;
+ mod intent_wire;
+ mod pass_wire;
+ mod probe;
+ mod response;
+-mod settled_fact_wire;
+ mod stated_facts_wire;
+ mod step_limit_wire;
+ mod story_knowledge_wire;
+diff --git a/crates/storyos-adapter-volcengine-responses/src/settled_fact_wire.rs b/crates/storyos-adapter-volcengine-responses/src/settled_fact_wire.rs
+deleted file mode 100644
+index f834a75e0..000000000
+--- a/crates/storyos-adapter-volcengine-responses/src/settled_fact_wire.rs
++++ /dev/null
+@@ -1,10 +0,0 @@
+-/// The paragraph of the current mapping for a request that can read the manuscript (issue 2784): the
+-/// lookup of one fact ends at the passage that settles it.
+-pub(crate) const SETTLED_FACT_INSTRUCTION: &str = "\
+-When you look up one fact, for example where an object is or when an event was, stop when a result \
+-settles it: the text of a search result, or a passage that you read. Then do not look for that \
+-fact again with other words or in another Chapter, and do not read the Blocks near the match. Go \
+-on only when the fact stays open, when two passages do not agree, or when a result that you have \
+-shows one more passage about the same fact, after that passage and before the place of your new \
+-text. This rule is for one fact: when the author asks for each place, for a check of the \
+-manuscript, or for a replacement, look through all that the request needs.";
+diff --git a/crates/storyos-adapter-volcengine-responses/src/tool_loop_wire_tests.rs b/crates/storyos-adapter-volcengine-responses/src/tool_loop_wire_tests.rs
+index 9e3eec756..b65f0ff0b 100644
+--- a/crates/storyos-adapter-volcengine-responses/src/tool_loop_wire_tests.rs
++++ b/crates/storyos-adapter-volcengine-responses/src/tool_loop_wire_tests.rs
+@@ -322,7 +322,7 @@ text when the author accepts the suggestion. Do not speak of the text of a refus
+             paragraphs.contains(&answer),
+         ),
+         (
+-            "storyos.volcengine-agent-plan.responses.create.v42",
++            "storyos.volcengine-agent-plan.responses.create.v42-review",
+             &json!(
+                 "Ends your work on the request. The author gets the text of this response as the \
+                  answer, so write the complete final answer as text before this call."
+@@ -405,7 +405,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
+             &current_body["tools"][2],
+         ),
+         (
+-            "storyos.volcengine-agent-plan.responses.create.v42",
++            "storyos.volcengine-agent-plan.responses.create.v42-review",
+             &json!(format!(
+                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
+                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \
+diff --git a/crates/storyos-adapter-volcengine-responses/src/wire.rs b/crates/storyos-adapter-volcengine-responses/src/wire.rs
+index f693bf3f5..521e21f39 100644
+--- a/crates/storyos-adapter-volcengine-responses/src/wire.rs
++++ b/crates/storyos-adapter-volcengine-responses/src/wire.rs
+@@ -1,7 +1,5 @@
+ //! The exact request body of one Agent Plan Responses Create request.
+ 
+-use crate::continue_scene_wire::CONTINUE_SCENE_INSTRUCTION;
+-use crate::settled_fact_wire::SETTLED_FACT_INSTRUCTION;
+ use crate::stated_facts_wire::STATED_FACTS_INSTRUCTION;
+ use crate::story_knowledge_wire::{
+     HIDDEN_FACT_IN_MEMORY_INSTRUCTION, READ_HIDDEN_FACT_IN_MEMORY_INSTRUCTION,
+@@ -502,19 +500,11 @@ pub(crate) fn create_body(
+         true => format!("{instructions}\n\n{SEARCH_MANUSCRIPT_INSTRUCTION}"),
+         false => instructions,
+     };
+-    let instructions = match read_chapter {
+-        true => format!("{instructions}\n\n{SETTLED_FACT_INSTRUCTION}"),
+-        false => instructions,
+-    };
+     let instructions =
+         match read_chapter && declares(storyos_core::ToolOperation::ProposeReplacement) {
+             true => format!("{instructions}\n\n{PROPOSE_REPLACEMENT_INSTRUCTION}"),
+             false => instructions,
+         };
+-    let instructions = match read_chapter {
+-        true => format!("{instructions}\n\n{CONTINUE_SCENE_INSTRUCTION}"),
+-        false => instructions,
+-    };
+     let memory_index = request
+         .context
+         .iter()
+diff --git a/crates/storyos-core/src/model_registration_tests.rs b/crates/storyos-core/src/model_registration_tests.rs
+index 158dff1b0..48a5e1509 100644
+--- a/crates/storyos-core/src/model_registration_tests.rs
++++ b/crates/storyos-core/src/model_registration_tests.rs
+@@ -115,6 +115,7 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
+     // Each input revision with the Registration that it resolves to.
+     let resolved: Vec<_> = (1..=57)
+         .map(|number| format!("018f0000-0000-7001-8000-00000000fa{number:02}"))
++        .chain(["018f0000-0000-7001-8000-0000282600a4".to_owned()])
+         .filter_map(|revision| {
+             model_registration(&revision).map(|registration| (revision, registration))
+         })
+@@ -133,11 +134,14 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
+             vec![
+                 (revision("fa16"), &PROBE_FIXTURE_REGISTRATION),
+                 (revision("fa32"), &HOST_FAKE_TOOL_LOOP_REGISTRATION),
+-                (revision("fa57"), &AGENT_PLAN_REGISTRATION),
++                (
++                    "018f0000-0000-7001-8000-0000282600a4".to_owned(),
++                    &AGENT_PLAN_REGISTRATION
++                ),
+             ],
+             "doubao-seed-2-1-pro-260915",
+             "豆包 Seed 2.1 Pro",
+-            "storyos.volcengine-agent-plan.responses.create.v42",
++            "storyos.volcengine-agent-plan.responses.create.v42-review",
+             "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5",
+         )
+     );
+diff --git a/crates/storyos-core/src/tool_loop_profile.rs b/crates/storyos-core/src/tool_loop_profile.rs
+index 967a8dea9..57b8852b7 100644
+--- a/crates/storyos-core/src/tool_loop_profile.rs
++++ b/crates/storyos-core/src/tool_loop_profile.rs
+@@ -35,7 +35,8 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
+ /// paragraph of the facts that a new text states (issue 2785), the answer that speaks of a
+ /// suggestion after a `propose_edit` call (issue 2786), the paragraphs of what the reader and a
+ /// character know (issue 2783), and the two paragraphs of the place of a text (ADR 0178).
+-pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v42";
++pub const AGENT_PLAN_MAPPING_REVISION: &str =
++    "storyos.volcengine-agent-plan.responses.create.v42-review";
+ 
+ const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
+     evidence: "Stage 3 contract proof of the Contract-Faithful Fake Destination",
+@@ -93,7 +94,7 @@ pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistratio
+ /// authorizes no probe. A later provider version is a new Registration that the author approves
+ /// (ADR 0059). It replaces `fa55` with the mapping `v40`.
+ pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
+-    revision: "018f0000-0000-7001-8000-00000000fa57",
++    revision: "018f0000-0000-7001-8000-0000282600a4",
+     adapter: ModelAdapter::VolcengineAgentPlanResponses,
+     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
+     provider_model_id: "doubao-seed-2-1-pro-260915",

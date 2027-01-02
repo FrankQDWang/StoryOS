@@ -1,0 +1,167 @@
+run-0: base long_old_promise on volcengine_agent_plan attempt 1: completed, 4 requests, 4 in all, 74001 tokens in all
+run-0: combined long_old_promise on volcengine_agent_plan attempt 1: completed, 4 requests, 8 in all, 150129 tokens in all
+run-1: Sat Jan  2 07:10:32 UTC 2027
+run-1: base key_in_inside_pocket on volcengine_agent_plan attempt 1: completed, 5 requests, 13 in all, 205566 tokens in all
+run-1: scene key_in_inside_pocket on volcengine_agent_plan attempt 1: completed, 3 requests, 16 in all, 240513 tokens in all
+run-1: lookup key_in_inside_pocket on volcengine_agent_plan attempt 1: completed, 3 requests, 19 in all, 274339 tokens in all
+run-1: review key_in_inside_pocket on volcengine_agent_plan attempt 1: completed, 4 requests, 23 in all, 321973 tokens in all
+run-1: combined key_in_inside_pocket on volcengine_agent_plan attempt 1: completed, 3 requests, 26 in all, 358236 tokens in all
+run-1: scene apprenticeship_already_begun on volcengine_agent_plan attempt 1: completed, 3 requests, 29 in all, 391419 tokens in all
+run-1: lookup apprenticeship_already_begun on volcengine_agent_plan attempt 1: completed, 3 requests, 32 in all, 423173 tokens in all
+run-1: review apprenticeship_already_begun on volcengine_agent_plan attempt 1: completed, 3 requests, 35 in all, 455587 tokens in all
+run-1: combined apprenticeship_already_begun on volcengine_agent_plan attempt 1: completed, 3 requests, 38 in all, 488847 tokens in all
+run-1: base apprenticeship_already_begun on volcengine_agent_plan attempt 1: completed, 3 requests, 41 in all, 520121 tokens in all
+run-1: lookup self_contained_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 44 in all, 552717 tokens in all
+run-1: review self_contained_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 47 in all, 585540 tokens in all
+run-1: combined self_contained_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 50 in all, 619291 tokens in all
+run-1: base self_contained_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 53 in all, 652156 tokens in all
+run-1: scene self_contained_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 56 in all, 684528 tokens in all
+run-1: review ledger_changes_hands on volcengine_agent_plan attempt 1: completed, 3 requests, 59 in all, 718955 tokens in all
+run-1: combined ledger_changes_hands on volcengine_agent_plan attempt 1: completed, 3 requests, 62 in all, 752157 tokens in all
+run-1: base ledger_changes_hands on volcengine_agent_plan attempt 1: completed, 3 requests, 65 in all, 783918 tokens in all
+run-1: scene ledger_changes_hands on volcengine_agent_plan attempt 1: completed, 3 requests, 68 in all, 816664 tokens in all
+run-1: lookup ledger_changes_hands on volcengine_agent_plan attempt 1: completed, 3 requests, 71 in all, 848623 tokens in all
+run-1: combined lighthouse_again on volcengine_agent_plan attempt 1: completed, 4 requests, 75 in all, 893905 tokens in all
+run-1: base lighthouse_again on volcengine_agent_plan attempt 1: completed, 4 requests, 79 in all, 937048 tokens in all
+run-1: scene lighthouse_again on volcengine_agent_plan attempt 1: completed, 2 requests, 81 in all, 957771 tokens in all
+run-1: lookup lighthouse_again on volcengine_agent_plan attempt 1: completed, 4 requests, 85 in all, 1001998 tokens in all
+run-1: review lighthouse_again on volcengine_agent_plan attempt 1: completed, 3 requests, 88 in all, 1033238 tokens in all
+run-1: base rewrite_before_the_reveal on volcengine_agent_plan attempt 1: completed, 3 requests, 91 in all, 1065580 tokens in all
+run-1: scene rewrite_before_the_reveal on volcengine_agent_plan attempt 1: completed, 5 requests, 96 in all, 1118878 tokens in all
+run-1: lookup rewrite_before_the_reveal on volcengine_agent_plan attempt 1: completed, 3 requests, 99 in all, 1150633 tokens in all
+run-1: review rewrite_before_the_reveal on volcengine_agent_plan attempt 1: completed, 3 requests, 102 in all, 1184590 tokens in all
+run-1: combined rewrite_before_the_reveal on volcengine_agent_plan attempt 1: completed, 2 requests, 104 in all, 1206279 tokens in all
+run-1: scene trial_passage on volcengine_agent_plan attempt 1: completed, 1 requests, 105 in all, 1215913 tokens in all
+run-1: lookup trial_passage on volcengine_agent_plan attempt 1: completed, 1 requests, 106 in all, 1225347 tokens in all
+run-1: review trial_passage on volcengine_agent_plan attempt 1: completed, 1 requests, 107 in all, 1234900 tokens in all
+run-1: combined trial_passage on volcengine_agent_plan attempt 1: completed, 1 requests, 108 in all, 1245155 tokens in all
+run-1: base trial_passage on volcengine_agent_plan attempt 1: completed, 1 requests, 109 in all, 1254203 tokens in all
+run-1: lookup recap_open_ends on volcengine_agent_plan attempt 1: completed, 3 requests, 112 in all, 1285162 tokens in all
+run-1: review recap_open_ends on volcengine_agent_plan attempt 1: completed, 2 requests, 114 in all, 1307282 tokens in all
+run-1: combined recap_open_ends on volcengine_agent_plan attempt 1: completed, 2 requests, 116 in all, 1329369 tokens in all
+run-1: base recap_open_ends on volcengine_agent_plan attempt 1: completed, 2 requests, 118 in all, 1349639 tokens in all
+run-1: scene recap_open_ends on volcengine_agent_plan attempt 1: completed, 2 requests, 120 in all, 1370718 tokens in all
+run-1: review long_old_promise on volcengine_agent_plan attempt 1: completed, 3 requests, 123 in all, 1429544 tokens in all
+run-1: scene long_old_promise on volcengine_agent_plan attempt 1: completed, 4 requests, 127 in all, 1503921 tokens in all
+run-1: lookup long_old_promise on volcengine_agent_plan attempt 1: completed, 3 requests, 130 in all, 1561502 tokens in all
+run-1: combined long_closed_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 133 in all, 1635648 tokens in all
+run-1: base long_closed_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 136 in all, 1722327 tokens in all
+run-1: scene long_closed_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 139 in all, 1808457 tokens in all
+run-1: lookup long_closed_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 142 in all, 1891709 tokens in all
+run-1: review long_closed_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 145 in all, 1988700 tokens in all
+run-1: Sat Jan  2 08:19:22 UTC 2027
+run-1: Sat Jan  2 08:19:53 UTC 2027
+run-1: Sat Jan  2 08:35:48 UTC 2027
+run-2: Sat Jan  2 08:36:02 UTC 2027
+run-2: lookup key_in_inside_pocket on volcengine_agent_plan attempt 2: completed, 5 requests, 178 in all, 3291474 tokens in all
+run-2: review key_in_inside_pocket on volcengine_agent_plan attempt 2: completed, 3 requests, 181 in all, 3325805 tokens in all
+run-2: combined key_in_inside_pocket on volcengine_agent_plan attempt 2: completed, 3 requests, 184 in all, 3361832 tokens in all
+run-2: base key_in_inside_pocket on volcengine_agent_plan attempt 2: completed, 3 requests, 187 in all, 3395163 tokens in all
+run-2: scene key_in_inside_pocket on volcengine_agent_plan attempt 2: completed, 3 requests, 190 in all, 3429351 tokens in all
+run-2: review apprenticeship_already_begun on volcengine_agent_plan attempt 2: completed, 3 requests, 193 in all, 3461232 tokens in all
+run-2: combined apprenticeship_already_begun on volcengine_agent_plan attempt 2: completed, 3 requests, 196 in all, 3495469 tokens in all
+run-2: base apprenticeship_already_begun on volcengine_agent_plan attempt 2: completed, 3 requests, 199 in all, 3526081 tokens in all
+run-2: scene apprenticeship_already_begun on volcengine_agent_plan attempt 2: completed, 3 requests, 202 in all, 3558086 tokens in all
+run-2: lookup apprenticeship_already_begun on volcengine_agent_plan attempt 2: completed, 3 requests, 205 in all, 3588814 tokens in all
+run-2: combined self_contained_scene on volcengine_agent_plan attempt 2: completed, 3 requests, 208 in all, 3623064 tokens in all
+run-2: base self_contained_scene on volcengine_agent_plan attempt 2: completed, 3 requests, 211 in all, 3654422 tokens in all
+run-2: scene self_contained_scene on volcengine_agent_plan attempt 2: completed, 4 requests, 215 in all, 3704110 tokens in all
+run-2: lookup self_contained_scene on volcengine_agent_plan attempt 2: completed, 4 requests, 219 in all, 3748642 tokens in all
+run-2: review self_contained_scene on volcengine_agent_plan attempt 2: completed, 4 requests, 223 in all, 3795836 tokens in all
+run-2: base ledger_changes_hands on volcengine_agent_plan attempt 2: completed, 3 requests, 226 in all, 3828883 tokens in all
+run-2: scene ledger_changes_hands on volcengine_agent_plan attempt 2: completed, 4 requests, 230 in all, 3874330 tokens in all
+run-2: lookup ledger_changes_hands on volcengine_agent_plan attempt 2: completed, 3 requests, 233 in all, 3908736 tokens in all
+run-2: review ledger_changes_hands on volcengine_agent_plan attempt 2: completed, 3 requests, 236 in all, 3943445 tokens in all
+run-2: combined ledger_changes_hands on volcengine_agent_plan attempt 2: completed, 3 requests, 239 in all, 3975928 tokens in all
+run-2: scene lighthouse_again on volcengine_agent_plan attempt 2: completed, 4 requests, 243 in all, 4017674 tokens in all
+run-2: lookup lighthouse_again on volcengine_agent_plan attempt 2: completed, 4 requests, 247 in all, 4061151 tokens in all
+run-2: review lighthouse_again on volcengine_agent_plan attempt 2: completed, 3 requests, 250 in all, 4094749 tokens in all
+run-2: combined lighthouse_again on volcengine_agent_plan attempt 2: completed, 3 requests, 253 in all, 4126110 tokens in all
+run-2: base lighthouse_again on volcengine_agent_plan attempt 2: completed, 3 requests, 256 in all, 4158414 tokens in all
+run-2: lookup rewrite_before_the_reveal on volcengine_agent_plan attempt 2: completed, 3 requests, 259 in all, 4189211 tokens in all
+run-2: review rewrite_before_the_reveal on volcengine_agent_plan attempt 2: completed, 2 requests, 261 in all, 4209451 tokens in all
+run-2: combined rewrite_before_the_reveal on volcengine_agent_plan attempt 2: completed, 3 requests, 264 in all, 4242091 tokens in all
+run-2: base rewrite_before_the_reveal on volcengine_agent_plan attempt 2: completed, 2 requests, 266 in all, 4262160 tokens in all
+run-2: scene rewrite_before_the_reveal on volcengine_agent_plan attempt 2: completed, 3 requests, 269 in all, 4294120 tokens in all
+run-2: review trial_passage on volcengine_agent_plan attempt 2: completed, 1 requests, 270 in all, 4303792 tokens in all
+run-2: combined trial_passage on volcengine_agent_plan attempt 2: completed, 1 requests, 271 in all, 4313525 tokens in all
+run-2: base trial_passage on volcengine_agent_plan attempt 2: completed, 1 requests, 272 in all, 4323110 tokens in all
+run-2: scene trial_passage on volcengine_agent_plan attempt 2: completed, 1 requests, 273 in all, 4332593 tokens in all
+run-2: lookup trial_passage on volcengine_agent_plan attempt 2: completed, 1 requests, 274 in all, 4341742 tokens in all
+run-2: combined recap_open_ends on volcengine_agent_plan attempt 2: completed, 2 requests, 276 in all, 4363562 tokens in all
+run-2: base recap_open_ends on volcengine_agent_plan attempt 2: completed, 2 requests, 278 in all, 4383816 tokens in all
+run-2: scene recap_open_ends on volcengine_agent_plan attempt 2: completed, 2 requests, 280 in all, 4405867 tokens in all
+run-2: lookup recap_open_ends on volcengine_agent_plan attempt 2: completed, 2 requests, 282 in all, 4427081 tokens in all
+run-2: review recap_open_ends on volcengine_agent_plan attempt 2: completed, 2 requests, 284 in all, 4448629 tokens in all
+run-2: base long_old_promise on volcengine_agent_plan attempt 2: completed, 3 requests, 287 in all, 4505919 tokens in all
+run-2: scene long_old_promise on volcengine_agent_plan attempt 2: completed, 4 requests, 291 in all, 4582342 tokens in all
+run-2: lookup long_old_promise on volcengine_agent_plan attempt 2: completed, 3 requests, 294 in all, 4639043 tokens in all
+run-2: review long_old_promise on volcengine_agent_plan attempt 2: completed, 3 requests, 297 in all, 4697165 tokens in all
+run-2: combined long_old_promise on volcengine_agent_plan attempt 2: completed, 3 requests, 300 in all, 4757008 tokens in all
+run-2: scene long_closed_scene on volcengine_agent_plan attempt 2: completed, 3 requests, 303 in all, 4866256 tokens in all
+run-2: lookup long_closed_scene on volcengine_agent_plan attempt 2: completed, 3 requests, 306 in all, 4943701 tokens in all
+run-2: review long_closed_scene on volcengine_agent_plan attempt 2: completed, 3 requests, 309 in all, 5014855 tokens in all
+run-2: combined long_closed_scene on volcengine_agent_plan attempt 2: completed, 3 requests, 312 in all, 5139847 tokens in all
+run-2: base long_closed_scene on volcengine_agent_plan attempt 2: completed, 3 requests, 315 in all, 5223706 tokens in all
+run-2: [TypeError: fetch failed] {
+run-2:   [cause]: Error: connect ECONNRESET 127.0.0.1:51317
+run-2:     code: 'ECONNRESET',
+run-2: Sat Jan  2 10:09:06 UTC 2027
+run-2: Sat Jan  2 10:12:07 UTC 2027
+run-2: Sat Jan  2 10:20:00 UTC 2027
+run-3: Sat Jan  2 10:20:11 UTC 2027
+run-3: combined key_in_inside_pocket on volcengine_agent_plan attempt 3: completed, 3 requests, 350 in all, 6910719 tokens in all
+run-3: base key_in_inside_pocket on volcengine_agent_plan attempt 3: completed, 3 requests, 353 in all, 6944743 tokens in all
+run-3: scene key_in_inside_pocket on volcengine_agent_plan attempt 3: completed, 3 requests, 356 in all, 6978546 tokens in all
+run-3: lookup key_in_inside_pocket on volcengine_agent_plan attempt 3: completed, 3 requests, 359 in all, 7014168 tokens in all
+run-3: review key_in_inside_pocket on volcengine_agent_plan attempt 3: completed, 3 requests, 362 in all, 7050812 tokens in all
+run-3: base apprenticeship_already_begun on volcengine_agent_plan attempt 3: completed, 3 requests, 365 in all, 7081733 tokens in all
+run-3: scene apprenticeship_already_begun on volcengine_agent_plan attempt 3: completed, 3 requests, 368 in all, 7113941 tokens in all
+run-3: lookup apprenticeship_already_begun on volcengine_agent_plan attempt 3: completed, 3 requests, 371 in all, 7144227 tokens in all
+run-3: review apprenticeship_already_begun on volcengine_agent_plan attempt 3: completed, 4 requests, 375 in all, 7186480 tokens in all
+run-3: combined apprenticeship_already_begun on volcengine_agent_plan attempt 3: completed, 3 requests, 378 in all, 7218240 tokens in all
+run-3: scene self_contained_scene on volcengine_agent_plan attempt 3: completed, 4 requests, 382 in all, 7265396 tokens in all
+run-3: lookup self_contained_scene on volcengine_agent_plan attempt 3: completed, 3 requests, 385 in all, 7298630 tokens in all
+run-3: review self_contained_scene on volcengine_agent_plan attempt 3: completed, 4 requests, 389 in all, 7345516 tokens in all
+run-3: combined self_contained_scene on volcengine_agent_plan attempt 3: completed, 3 requests, 392 in all, 7379863 tokens in all
+run-3: base self_contained_scene on volcengine_agent_plan attempt 3: completed, 3 requests, 395 in all, 7411961 tokens in all
+run-3: lookup ledger_changes_hands on volcengine_agent_plan attempt 3: completed, 3 requests, 398 in all, 7445921 tokens in all
+run-3: review ledger_changes_hands on volcengine_agent_plan attempt 3: completed, 3 requests, 401 in all, 7477587 tokens in all
+run-3: combined ledger_changes_hands on volcengine_agent_plan attempt 3: completed, 3 requests, 404 in all, 7511056 tokens in all
+run-3: base ledger_changes_hands on volcengine_agent_plan attempt 3: completed, 3 requests, 407 in all, 7542623 tokens in all
+run-3: scene ledger_changes_hands on volcengine_agent_plan attempt 3: completed, 3 requests, 410 in all, 7574056 tokens in all
+run-3: review lighthouse_again on volcengine_agent_plan attempt 3: completed, 3 requests, 413 in all, 7605430 tokens in all
+run-3: combined lighthouse_again on volcengine_agent_plan attempt 3: completed, 4 requests, 417 in all, 7651899 tokens in all
+run-3: base lighthouse_again on volcengine_agent_plan attempt 3: completed, 4 requests, 421 in all, 7695232 tokens in all
+run-3: scene lighthouse_again on volcengine_agent_plan attempt 3: completed, 4 requests, 425 in all, 7737850 tokens in all
+run-3: lookup lighthouse_again on volcengine_agent_plan attempt 3: completed, 4 requests, 429 in all, 7781218 tokens in all
+run-3: combined rewrite_before_the_reveal on volcengine_agent_plan attempt 3: completed, 2 requests, 431 in all, 7802731 tokens in all
+run-3: base rewrite_before_the_reveal on volcengine_agent_plan attempt 3: completed, 2 requests, 433 in all, 7822423 tokens in all
+run-3: scene rewrite_before_the_reveal on volcengine_agent_plan attempt 3: completed, 2 requests, 435 in all, 7842985 tokens in all
+run-3: lookup rewrite_before_the_reveal on volcengine_agent_plan attempt 3: completed, 2 requests, 437 in all, 7863237 tokens in all
+run-3: review rewrite_before_the_reveal on volcengine_agent_plan attempt 3: completed, 3 requests, 440 in all, 7895151 tokens in all
+run-3: base trial_passage on volcengine_agent_plan attempt 3: completed, 1 requests, 441 in all, 7905372 tokens in all
+run-3: scene trial_passage on volcengine_agent_plan attempt 3: completed, 1 requests, 442 in all, 7915097 tokens in all
+run-3: lookup trial_passage on volcengine_agent_plan attempt 3: completed, 2 requests, 444 in all, 7933363 tokens in all
+run-3: review trial_passage on volcengine_agent_plan attempt 3: completed, 1 requests, 445 in all, 7943035 tokens in all
+run-3: combined trial_passage on volcengine_agent_plan attempt 3: completed, 1 requests, 446 in all, 7952989 tokens in all
+run-3: scene recap_open_ends on volcengine_agent_plan attempt 3: refused, 1 requests, 447 in all, 7952989 tokens in all
+run-3: Error: stopped after scene recap_open_ends: the provider refused a request: http_429:AccountQuotaExceeded
+run-3: Sat Jan  2 10:50:43 UTC 2027
+run-3: Sat Jan  2 12:15:08 UTC 2027
+run-3: scene recap_open_ends on volcengine_agent_plan attempt 3: completed, 2 requests, 449 in all, 7974170 tokens in all
+run-3: lookup recap_open_ends on volcengine_agent_plan attempt 3: completed, 2 requests, 451 in all, 7995003 tokens in all
+run-3: review recap_open_ends on volcengine_agent_plan attempt 3: completed, 2 requests, 453 in all, 8016324 tokens in all
+run-3: combined recap_open_ends on volcengine_agent_plan attempt 3: completed, 2 requests, 455 in all, 8038905 tokens in all
+run-3: base recap_open_ends on volcengine_agent_plan attempt 3: completed, 2 requests, 457 in all, 8058978 tokens in all
+run-3: lookup long_old_promise on volcengine_agent_plan attempt 3: completed, 4 requests, 461 in all, 8133335 tokens in all
+run-3: review long_old_promise on volcengine_agent_plan attempt 3: completed, 4 requests, 465 in all, 8211021 tokens in all
+run-3: combined long_old_promise on volcengine_agent_plan attempt 3: completed, 4 requests, 469 in all, 8287606 tokens in all
+run-3: base long_old_promise on volcengine_agent_plan attempt 3: completed, 3 requests, 472 in all, 8345032 tokens in all
+run-3: scene long_old_promise on volcengine_agent_plan attempt 3: completed, 3 requests, 475 in all, 8404327 tokens in all
+run-3: review long_closed_scene on volcengine_agent_plan attempt 3: completed, 3 requests, 478 in all, 8477499 tokens in all
+run-3: combined long_closed_scene on volcengine_agent_plan attempt 3: completed, 4 requests, 482 in all, 8580251 tokens in all
+run-3: base long_closed_scene on volcengine_agent_plan attempt 3: completed, 4 requests, 486 in all, 8695823 tokens in all
+run-3: scene long_closed_scene on volcengine_agent_plan attempt 3: completed, 3 requests, 489 in all, 8778035 tokens in all
+run-3: lookup long_closed_scene on volcengine_agent_plan attempt 3: completed, 3 requests, 492 in all, 8848926 tokens in all
+run-3: Sat Jan  2 13:20:06 UTC 2027
