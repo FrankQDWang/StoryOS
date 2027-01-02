@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import type { AttemptRecord, SentRequest, ToolCall } from "../support/continuation-record.ts";
-import { type Answer, EVENTS, type MemoryRecords, type Question, type Stage, USES, answerFaults, leaksOf, lossReport, memoryCosts, questionsOf,
+import { type Answer, EVENTS, type MemoryRecords, type Question, type Stage, USES, answerFaults, backgroundOutcomes, leaksOf, lossReport, memoryCosts, questionsOf,
 } from "../support/memory-losses.ts";
 import { CHAPTERS, LAST_CHAPTER, STARTED_SCENES } from "../support/memory-manuscript.ts";
 import type { EntryVersion, Observation, Operation, PartRecord } from "../support/memory-replay.ts";
@@ -151,6 +151,21 @@ test("the cost of each kind of work is apart, with the attempts that stopped", (
   assert.deepEqual({ ...Object.fromEntries(Object.entries(costs.background).map(([kind, cost]) => [kind, only(cost)])), continuation: only(costs.continuation), stopped: only(costs.stopped) },
     { memory_capture: [2, 2, 1000, 0.3, 1, 1000], memory_consolidation: [1, 1, 1000, 0.3, 0, 500], continuation: [1, 2, 2000, 0.6, 0, 30_000], stopped: [1, 1, 0, 0, 1, 0] });
   assert.equal(costs.background.memory_capture!.rejected_requests, 1);
+});
+
+test("the failed passes have their reasons, and a pass after a failed one is another try", () => {
+  const failed = (chapter: number, reason: string) => ({ ...pass(chapter, chapter, "failed", null), failure_reason: reason });
+  const refusedCall = (chapter: number, refusal: string) => ({ runs: [{ run_id: `writes-${chapter}`, kind: "memory_consolidation", parent_run_id: null, status: "completed",
+    milliseconds: 1, requests: [], tool_calls: [{ ...call(0, "apply_memory_operations", {}, ""), state: "refused", refusal }] }] });
+  const records: MemoryRecords = { position: null, scenes: [], chapters: [
+    part(1, { passes: [failed(1, "no_operation_call")], ...refusedCall(1, "malformed_arguments") }),
+    part(2, { passes: [failed(2, "no_operation_call")] }),
+    part(3, { passes: [failed(3, "output_limit")], captures: captured("failed")(3) }),
+    part(4, { passes: [pass(4, 4, "applied", [])] }), part(5, { passes: [pass(5, 5, "no_operation", [])] })] };
+  assert.deepEqual(backgroundOutcomes(records), { captures: { failed: 1, no_observation: 4 },
+    passes: { applied: 1, "failed: no_operation_call": 2, "failed: output_limit": 1, no_operation: 1 },
+    refused_calls_of_failed_passes: { malformed_arguments: 1 },
+    tries_after_a_failed_pass: { count: 3, failed_for_the_same_reason: 1, failed_for_another_reason: 1 } });
 });
 
 test("the manuscript keeps its labels apart, and no Chapter near a scene names its event", () => {

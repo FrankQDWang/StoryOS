@@ -26,7 +26,7 @@ import type { WriterInput } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, stopReason, tokensOf } from "./continuation-record.ts";
 import { ReplayServers, replayAttempt } from "./continuation-replay.ts";
 import { attemptDifferences } from "./continuation-report.ts";
-import { type Answer, type MemoryRecords, answerFaults, leaksOf, lossReport, memoryCosts, questionsOf, requestsOfRecord } from "./memory-losses.ts";
+import { type Answer, type MemoryRecords, answerFaults, backgroundOutcomes, leaksOf, lossReport, memoryCosts, questionsOf, requestsOfRecord } from "./memory-losses.ts";
 import { CHAPTERS, type Chapter, STARTED_SCENES } from "./memory-manuscript.ts";
 import { DAY_SECONDS, DIFFERENCES, type PartRecord, addChapter, letTimePass, replayPart, restoreDatabase, saveDatabase, startStory, storyOf } from "./memory-replay.ts";
 import { readJson, writeJson } from "./replay-continuation.ts";
@@ -156,11 +156,13 @@ function report(directory: string, manuscript: readonly Chapter[], note: (line: 
   if (faults.length > 0) throw new Error(`answers.json: ${faults.join("; ")}`);
   const { events, counts, not_executed } = lossReport(records, questions, answers);
   const costs = memoryCosts(records, stopped);
+  const background = backgroundOutcomes(records);
   writeJson(join(directory, "report.json"), { chapters: records.chapters.length, scenes: records.scenes.length,
-    unanswered_questions: questions.filter(({ id }) => !answers.some((answer) => answer.id === id)).map(({ id }) => id), counts, not_executed, differences_from_the_product: DIFFERENCES, costs, events }, "w");
+    unanswered_questions: questions.filter(({ id }) => !answers.some((answer) => answer.id === id)).map(({ id }) => id), counts, not_executed, differences_from_the_product: DIFFERENCES, background, costs, events }, "w");
   for (const [stage, count] of Object.entries(counts)) note(`${stage}: ${JSON.stringify(count)}`);
   note(`not executed: ${not_executed.join("; ")}`);
   note(`not as in the product: ${DIFFERENCES.join("; ")}`);
+  note(`background work: ${JSON.stringify(background)}`);
   for (const [kind, cost] of [...Object.entries(costs.background), ["continuation", costs.continuation], ["stopped", costs.stopped]] as const) note(`${kind}: ${JSON.stringify(cost)}`);
 }
 

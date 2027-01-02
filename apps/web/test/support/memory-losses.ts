@@ -352,5 +352,20 @@ export function memoryCosts(records: MemoryRecords, stopped: readonly (PartRecor
   };
 }
 
+/** How the background work ended. The replay does a failed pass again with the work of the next Chapter, so the pass after it is another try. */
+export function backgroundOutcomes(records: MemoryRecords) {
+  const parts = partsOf(records);
+  const passes = passesOf(records);
+  const ends = ({ outcome, failure_reason: reason }: { outcome: string | null; failure_reason: string | null }) => `${outcome ?? "not settled"}${reason === null ? "" : `: ${reason}`}`;
+  const failed = passes.filter(({ outcome }) => outcome === "failed");
+  const again = passes.flatMap((pass, index) => passes[index - 1]?.outcome === "failed" ? [{ pass, before: passes[index - 1]! }] : []);
+  const same = again.filter(({ pass, before }) => pass.outcome === "failed" && pass.failure_reason === before.failure_reason).length;
+  return { captures: tally(parts.flatMap(({ captures }) => captures.map(ends))), passes: tally(passes.map(ends)),
+    refused_calls_of_failed_passes: tally(parts.flatMap(({ runs }) => runs).filter(({ run_id: id }) => failed.some((pass) => pass.run_id === id))
+      .flatMap((run) => run.tool_calls.flatMap(({ refusal }) => refusal ?? []))),
+    tries_after_a_failed_pass: { count: again.length, failed_for_the_same_reason: same,
+      failed_for_another_reason: again.filter(({ pass }) => pass.outcome === "failed").length - same } };
+}
+
 export const requestsOfRecord = (record: PartRecord | AttemptRecord): SentRequest[] =>
   "part" in record ? record.runs.flatMap(({ requests }) => requests) : modelRequests(record);
