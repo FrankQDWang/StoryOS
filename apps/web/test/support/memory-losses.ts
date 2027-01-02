@@ -192,7 +192,10 @@ const RUN_STAGES = ["retrieval", "selection", "delivery", "source_check", "use"]
 type SceneRow = { scene: string; attempt: number; stages: Record<typeof RUN_STAGES[number], Stage>;
   /** The texts with the event that the Run opened, and how many of them a later request has. */
   opened: number; delivered: number;
-  /** A request before the draft has the source of the event from a manuscript Tool, also when the Memory had lost it. */
+  /**
+   * A request before the draft has the source of the event from a manuscript Tool, also when the Memory had lost it. A source that only
+   * a Subrun of the Run read counts here and in `source_check`.
+   */
   found_in_manuscript: boolean };
 type EventRow = { event: string; kind: string; chapter: number; gap: number; stages: Record<typeof STAGES[number], Stage>;
   /** The first stage of the Memory that lost the event. */
