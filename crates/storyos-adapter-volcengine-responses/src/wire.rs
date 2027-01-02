@@ -1,7 +1,5 @@
 //! The exact request body of one Agent Plan Responses Create request.
 
-use crate::continue_scene_wire::CONTINUE_SCENE_INSTRUCTION;
-use crate::settled_fact_wire::SETTLED_FACT_INSTRUCTION;
 use crate::stated_facts_wire::STATED_FACTS_INSTRUCTION;
 use crate::story_knowledge_wire::{
     HIDDEN_FACT_IN_MEMORY_INSTRUCTION, READ_HIDDEN_FACT_IN_MEMORY_INSTRUCTION,
@@ -502,19 +500,11 @@ pub(crate) fn create_body(
         true => format!("{instructions}\n\n{SEARCH_MANUSCRIPT_INSTRUCTION}"),
         false => instructions,
     };
-    let instructions = match read_chapter {
-        true => format!("{instructions}\n\n{SETTLED_FACT_INSTRUCTION}"),
-        false => instructions,
-    };
     let instructions =
         match read_chapter && declares(storyos_core::ToolOperation::ProposeReplacement) {
             true => format!("{instructions}\n\n{PROPOSE_REPLACEMENT_INSTRUCTION}"),
             false => instructions,
         };
-    let instructions = match read_chapter {
-        true => format!("{instructions}\n\n{CONTINUE_SCENE_INSTRUCTION}"),
-        false => instructions,
-    };
     let memory_index = request
         .context
         .iter()
