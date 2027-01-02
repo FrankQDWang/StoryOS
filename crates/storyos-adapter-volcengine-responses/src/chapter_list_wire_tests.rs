@@ -49,22 +49,6 @@ this conversation, and what the author did: replaced it, refused it, or did not 
 with a match gives a place that the author put on the other side: keep that result in a new call. \
 A new call with one of the same words takes the place of a suggestion that is not decided.";
 
-/// The exact text of `CONTINUE_SCENE_INSTRUCTION` (`continue_scene_wire.rs`).
-const CONTINUE_SCENE: &str = "\
-By default, when the author asks you to continue the story or to write the next scene, write the \
-text at once and propose it with propose_edit, with no outline and no question for a confirmation, \
-unless the author request, the Project instruction, or the instructions of a Skill ask to agree \
-first. The author request decides where, when, and with whom the text starts. What it does not \
-change comes from the state of the scene at the place where you continue: the viewpoint, the \
-persons who are there, the last action, and where each object of the scene is. When the Working \
-text gives this state, you do not need to read another Chapter for it. When it does not, for \
-example because the Chapter is empty, read the end of the scene before it. Each person and each \
-object stays as the manuscript left it until your text tells the change. When your text needs a \
-fact that the Working text or a passage that you read only points at, for example where exactly an \
-object is or if an event already occurred, read the passage that gives it, or leave that fact out. \
-When the manuscript leaves a question open and the scene can go on with no answer, leave it open: \
-do not invent an answer.";
-
 /// The exact text of `SEARCH_MANUSCRIPT_INSTRUCTION` (`wire.rs`).
 const SEARCH_MANUSCRIPT: &str = "Call search_manuscript to find each place where an exact word or \
 phrase occurs in the manuscript. For example, find the name of a character or a place. The query \
@@ -150,11 +134,11 @@ async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_
         ),
         (
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}",
                 instructions(body(without.clone()).await)
             ),
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}",
                 instructions(body(closing(without.clone())).await)
             ),
             instructions(body(summary(without)).await),
@@ -227,11 +211,9 @@ async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragrap
         ),
         (
             format!(
-                "{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
+                "{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}"
             ),
-            format!(
-                "{no_read}\n\n{READ_CHAPTER}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
-            ),
+            format!("{no_read}\n\n{READ_CHAPTER}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}"),
             vec![
                 "read_chapter",
                 "search_manuscript",

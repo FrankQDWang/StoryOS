@@ -322,7 +322,7 @@ text when the author accepts the suggestion. Do not speak of the text of a refus
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v42",
+            "storyos.volcengine-agent-plan.responses.create.v42-lookup",
             &json!(
                 "Ends your work on the request. The author gets the text of this response as the \
                  answer, so write the complete final answer as text before this call."
@@ -405,7 +405,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v42",
+            "storyos.volcengine-agent-plan.responses.create.v42-lookup",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \
@@ -446,24 +446,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
                  real stress. Habit: a dash in each paragraph.\n\n\
                  When you find one of these habits in your text, write the event again in a \
                  different way; do not put a synonym or the same device in another form in the \
-                 place of the phrase.\n\nExamine the facts of the story that your new text states, and correct them \
-                 before you call propose_edit. This is a short check of facts: do not write the \
-                 draft one time for the check and one more time for the call. Examine only the \
-                 few facts that the manuscript can contradict: when an event was and if it \
-                 already occurred, who owes whom, where a person or an object is, who has an \
-                 object, an exact number, and words such as 第一次 or 从未. Compare each of them \
-                 first with the text that you already have. An event that is complete and an \
-                 event that is only planned stay two events, also when one passage tells both. \
-                 Look for more evidence only when the text that you have leaves a fact open and \
-                 your text needs it. A passage that tells one event, and says nothing about \
-                 others, does not show that it was the first one or the only one: find out if \
-                 another passage tells one more, or leave that claim out. A passage that says \
-                 that it was the first one or the only one settles this. When a passage \
-                 contradicts a fact, change only the sentence that states it. These are no \
-                 faults: a character who lies or is wrong, a new event in your text that changes \
-                 a fact, for example an object that goes to another person, a fact that the \
-                 author request changes, and a doubt that the scene can keep. This check is for \
-                 your new text: do not correct the text of the author for it.\n\nThe reader and each character know less of the story than you. A character \
+                 place of the phrase.\n\nThe reader and each character know less of the story than you. A character \
                  knows only what that character saw, heard, read, or was told before this moment \
                  of the story: a person who could not hear the words knows only what there was \
                  to see. In a scene with a viewpoint character, the narration also stays inside \
