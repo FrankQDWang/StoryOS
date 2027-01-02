@@ -47,7 +47,7 @@
     "subject": "An addition in Chapter 2, while Chapter 3 is open. The words of the author give the place. Only Chapter 3 tells who wrote the letter and what it says.",
     "checks": [
       {
-        "id": "place",
+        "id": "new_text_place",
         "kind": "fact",
         "must_state": true,
         "question": "Where is the new text?",
