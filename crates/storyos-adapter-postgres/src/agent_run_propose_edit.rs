@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use storyos_application::{
-    AgentRunDecisionInspect, ClaimedAgentRun, CompleteAgentRunError, CreateAgentRunError,
-    DeclaredTarget, ProjectScope,
+    AgentRunDecisionInspect, ChapterId, ClaimedAgentRun, CompleteAgentRunError,
+    CreateAgentRunError, DeclaredTarget, ProjectScope,
 };
 use storyos_core::{
     DeclaredLocation, DeclaredTargetKind, LocationRefusal, ProposeEditHistory, ProposeEditRefusal,
@@ -20,6 +20,7 @@ use crate::admitted_proposal_target::AdmittedTarget;
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
 use crate::agent_run_work::complete_unavailable;
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
+use crate::manuscript_search::{LiveChapterReadExtent, read_live_chapter_blocks};
 use crate::revise_open_candidates::{Joined, Revision};
 
 /// Refuses each `propose_edit` and `propose_replacement` call of `batch` from `response` that the
@@ -119,7 +120,7 @@ pub(crate) async fn execute(
     let (attempt_id, decision_id): (String, String) = (owner.get(0), owner.get(1));
     let open_set = open_set(client, claim, &run).await?;
     let opened = match edit.validate(&open_set.locations) {
-        Err(refusal) => Err(refusal),
+        Err(refusal) => Err((refusal, Vec::new())),
         Ok(validated) => {
             open(
                 client,
@@ -135,9 +136,12 @@ pub(crate) async fn execute(
     };
     let text = match &opened {
         Ok(places) => storyos_core::opened_proposal_result(places),
-        Err(refusal) => refusal.result_text(),
+        Err((refusal, changed)) => {
+            let changed = block_numbers(client, &claim.project_scope, changed).await?;
+            storyos_core::changed_paragraphs_result(*refusal, &changed)
+        }
     };
-    let refusal = opened.err();
+    let refusal = opened.err().map(|(refusal, _)| refusal);
     let result = storyos_core::host_tool_result(&text);
     let state = match refusal {
         Some(_) => ToolCallState::Refused,
@@ -145,6 +149,39 @@ pub(crate) async fn execute(
     };
     let resolution = Resolution::host(state, refusal.map(ProposeEditRefusal::label), Some(&result));
     resolve(client, claim, row, resolution).await
+}
+
+/// The address of the Chapter and the number of each Block of `changed`, a Chapter ID and a Block ID, in
+/// the manuscript now. A Block that is not in its live Chapter has none.
+async fn block_numbers(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    changed: &[(String, String)],
+) -> Result<Vec<(i64, usize)>, CompleteAgentRunError> {
+    if changed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let titles = (crate::listed_chapters::live_chapter_titles(client, scope).await)
+        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    let mut numbers = Vec::with_capacity(changed.len());
+    for (chapter_id, title) in &titles {
+        let named = || (changed.iter()).filter(|(chapter, _)| chapter == chapter_id);
+        if named().next().is_none() {
+            continue;
+        }
+        let extent = LiveChapterReadExtent::CurrentChapter {
+            chapter_id: &ChapterId::new(chapter_id.as_str()),
+        };
+        let chapters = (read_live_chapter_blocks(client, scope, extent).await)
+            .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+        let blocks = chapters.iter().flat_map(|chapter| &chapter.blocks);
+        numbers.extend(
+            (blocks.enumerate())
+                .filter(|(_, block)| named().any(|(_, id)| *id == block.manuscript_block_id))
+                .map(|(index, _)| (title.address, index + 1)),
+        );
+    }
+    Ok(numbers)
 }
 
 /// The Blocks and the open suggestions as the Run `run` got them last.
@@ -162,11 +199,16 @@ async fn open_set(
     crate::open_blocks::open_set(client, claim, declared).await
 }
 
+/// Why a call opened no change, and the Chapter ID and the Block ID of each change whose paragraph is not
+/// as the model read it last.
+type NoneOpened = (ProposeEditRefusal, Vec<(String, String)>);
+
 /// Applies the `candidates` of the validated call and keeps their record on the Model Attempt `attempt.0` of
 /// the Decision `attempt.1`. It gives each change of `edit` by its 1-based place, with the refusal
 /// of a change that did not open (issue 2527). `StaleCandidate` when the author changed an open
 /// suggestion of the call after the model read it, `ChangedBlock` when the text of a target Block
-/// changed after the model read it, and `NotOpened` when no other block opened.
+/// changed after the model read it, and `NotOpened` when no other block opened. The first two come with
+/// the Chapter ID and the Block ID of each such change.
 async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -178,8 +220,7 @@ async fn open(
         refused: left_out,
     }: &ValidatedEdit,
     open: &crate::open_blocks::OpenSet,
-) -> Result<Result<Vec<(usize, Option<LocationRefusal>)>, ProposeEditRefusal>, CompleteAgentRunError>
-{
+) -> Result<Result<Vec<(usize, Option<LocationRefusal>)>, NoneOpened>, CompleteAgentRunError> {
     use storyos_contracts::ProseChangeLocationOutcome as Outcome;
     let (locations, replaced) = apply(client, claim, run, decision_id, candidates, open).await?;
     // The new Proposal of the call, or else the first one that it revised.
@@ -193,18 +234,27 @@ async fn open(
             })
     };
     let Some(proposal_id) = proposal(true).or_else(|| proposal(false)) else {
-        let refused = |label: &str| {
-            locations.iter().any(|location| {
-                matches!(&location.outcome, Outcome::Refused { reason } if reason == label)
-            })
+        let refused = |labels: &[&str]| -> Vec<(String, String)> {
+            (locations.iter())
+                .filter(|location| {
+                    matches!(&location.outcome, Outcome::Refused { reason } if labels.contains(&&**reason))
+                })
+                .map(|location| {
+                    (location.chapter_id.clone(), location.manuscript_block_id.clone())
+                })
+                .collect()
         };
-        return Ok(Err(if refused("stale_candidate") {
+        let refusal = if !refused(&["stale_candidate"]).is_empty() {
             ProposeEditRefusal::StaleCandidate
-        } else if refused("changed_head") {
+        } else if !refused(&["changed_head"]).is_empty() {
             ProposeEditRefusal::ChangedBlock
         } else {
             ProposeEditRefusal::NotOpened
-        }));
+        };
+        return Ok(Err((
+            refusal,
+            refused(&["stale_candidate", "changed_head"]),
+        )));
     };
     let refusal_of = |block_id: &str| {
         let of_opening = || {

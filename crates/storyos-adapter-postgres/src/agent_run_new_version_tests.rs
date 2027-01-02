@@ -23,6 +23,7 @@ use crate::shared_tests::command_sequence_support::{issued, stores};
 use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
+use crate::shared_tests::open_blocks::changed;
 use crate::shared_tests::test_leads::lead_prefix;
 use crate::statement_cache::Client;
 
@@ -91,13 +92,7 @@ async fn outcomes(admin: &Client, run_id: &str) -> Value {
 }
 
 fn stale() -> Value {
-    json!([
-        0,
-        "refused",
-        "stale_candidate",
-        "The Host refused this call because the open suggestion changed after this request read \
-         it, so no Proposal opened."
-    ])
+    changed(0, "stale_candidate", "Chapter 1, block 2")
 }
 
 /// Criteria 2 and 6: the new version of one of three suggestions of a Proposal leaves the other

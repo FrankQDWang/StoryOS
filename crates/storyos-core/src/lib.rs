@@ -922,8 +922,8 @@ mod propose_edit_preview;
 mod propose_edit_result;
 pub use propose_edit::{
     BlockChange, CHANGE_SPEC_REVISIONS, MAX_REFUSED_PROPOSE_EDIT_CALLS, PROPOSAL_WAITS_RESULT,
-    ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ValidatedEdit, propose_edit_parameters,
-    screen_proposed_edits,
+    ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ValidatedEdit, changed_paragraphs_result,
+    propose_edit_parameters, screen_proposed_edits,
 };
 pub use propose_edit_result::{LocationRefusal, opened_proposal_result};
 mod run_preview;

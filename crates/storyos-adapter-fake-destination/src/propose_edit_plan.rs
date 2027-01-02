@@ -45,6 +45,10 @@
 //! `SCRIPT:remove_block <block identity> [<block identity>...]` does the same with the empty
 //! candidate text, the removal of each named Block (ADR 0116).
 //!
+//! `SCRIPT:reread_changed` before one of these three scripts puts no `finish` call beside the call. When
+//! the Host refuses that call and its result names Blocks to read again, the next request gets one
+//! `read_chapter` call for each of them, and the request after the reads gets the call again.
+//!
 //! `SCRIPT:finish_later` in a message with no other script, or before the growth script, puts no
 //! `finish` call beside the call of the case with no script. The next request then gets only
 //! `finish`, so a test can hold the Worker at the dispatch of that second RunStep (ADR 0111).
@@ -62,6 +66,21 @@ use crate::prose_changes::{
 
 /// The script that moves the `finish` call of the case with no script to the next request.
 const FINISH_LATER: &str = "SCRIPT:finish_later";
+
+/// The script that reads each Block again that the result of a refused call names.
+const REREAD_CHANGED: &str = "SCRIPT:reread_changed";
+
+/// The script token `<chapter>:<block>-<block>` of each Block that the result `output` names as
+/// `Chapter <chapter>, block <block>`.
+fn named_blocks(output: &str) -> Vec<String> {
+    (output.split("Chapter ").skip(1))
+        .filter_map(|named| {
+            let (chapter, rest) = named.split_once(", block ")?;
+            let block: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            Some(format!("{chapter}:{block}-{block}"))
+        })
+        .collect()
+}
 
 /// The calls of one request, and whether a `finish` call follows them. `None` when the script
 /// does not apply.
@@ -115,7 +134,25 @@ pub(crate) fn calls(
                 explanation: "Preserve the narrator voice in the named Block.".to_owned(),
             })
             .collect();
-        let proposed = call(name, "_0_0".to_owned(), arguments(&changes, summary));
+        let proposed = call(name, format!("_{results}_0"), arguments(&changes, summary));
+        if message.contains(REREAD_CHANGED) {
+            let last = request.tool_outputs.last();
+            let calls = match (results, last.filter(|output| output.name == name)) {
+                (0, _) | (1, None) => vec![proposed],
+                (1, Some(refused)) => (named_blocks(&refused.output).iter().enumerate())
+                    .map(|(index, token)| {
+                        call(
+                            ToolOperation::ReadChapter.function_name(),
+                            format!("_again_{index}"),
+                            crate::read_chapter_plan::arguments(token),
+                        )
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let finish = calls.is_empty();
+            return exposed.then_some((calls, finish));
+        }
         return exposed.then(|| {
             (
                 (results == 0).then_some(proposed).into_iter().collect(),

@@ -1,8 +1,10 @@
 //! The open set of `propose_edit` (ADR 0117) with real PostgreSQL and the fake model of the tool
-//! loop profile. The Run works on Chapter A; Fog is the second Chapter. Test prefix leads `d7` and `d8`.
+//! loop profile. The Run works on Chapter A; Fog is the second Chapter. Test prefix leads `d7`, `d8`,
+//! `339`, `36f`, and `397`.
 
 use serde_json::{Value, json};
 use storyos_application::EditorSessionId;
+use storyos_core::{AuthorEditPrimitive, ProposalSelectionIntent};
 
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_propose_edit::{opened, propose_edit_calls};
@@ -11,7 +13,7 @@ use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, se
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::{replace_text, select};
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::open_blocks::{Fixture, opened_operations, refused};
+use crate::shared_tests::open_blocks::{Fixture, changed, opened_operations, refused};
 use crate::statement_cache::Client;
 
 const HELD: &str = "a block changed or another Proposal holds it";
@@ -153,15 +155,121 @@ async fn the_text_is_the_last_one_that_the_run_got_and_a_changed_block_gives_cha
         ));
     }
 
-    let changed = "it names a paragraph whose text changed after you read it in this conversation";
+    let changed = |position| changed(position, "changed_head", "Chapter 2, block 1");
     let expected = [
-        (vec![refused(1, "changed_head", changed)], vec![]),
-        (vec![refused(2, "changed_head", changed)], vec![]),
+        (vec![changed(1)], vec![]),
+        (vec![changed(2)], vec![]),
         (vec![opened(2)], vec![results[2].2.clone()]),
     ];
     for ((calls, operations, _), expected) in results.into_iter().zip(expected) {
         assert_eq!((calls, operations), expected);
     }
+}
+
+/// The message of a Run that reads the Chapter `chapter` and changes `block`. After a refusal, the Run
+/// reads only the Blocks that the result names, and then it makes the call again.
+fn change_again(chapter: u8, block: &str) -> String {
+    format!("SCRIPT:read_chapter {chapter}\nSCRIPT:reread_changed\nSCRIPT:propose_block {block}")
+}
+
+/// The Chapter and the range of each read of the Run, and its `propose_edit` calls.
+async fn reads_and_calls(admin: &Client, run_id: &str) -> (Vec<String>, Vec<Value>) {
+    let reads = admin
+        .query(
+            "SELECT concat_ws(' ', arguments ->> 'chapter', arguments ->> 'first_block',
+                              arguments ->> 'last_block')
+               FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND function_name = 'read_chapter'
+              ORDER BY decision_position, call_position",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    (
+        reads.iter().map(|row| row.get(/*idx*/ 0)).collect(),
+        propose_edit_calls(admin, run_id).await,
+    )
+}
+
+/// The Author, 2027-01-02: a refused call names the paragraph that the author changed after the read. The
+/// Run reads only this Block again, and its next call opens.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_read_of_only_the_named_block_lets_the_next_call_of_the_run_open() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "339", 0x36d0).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let run_id = fixture.run(&store, "36e", &change_again(2, &fog[0])).await;
+    let (a, fog_id) = (&fixture.chapter_a, &fixture.fog);
+    (fixture.open(&store, &admin, 0x36d6, (a, fog_id))).await;
+    let replace = AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: fog[0].clone(),
+        from: 0,
+        to: 3,
+        text: "Mist".to_owned(),
+    };
+    let edit = (fixture.edit(&store, &admin, (3, 0x36d7), fog_id, vec![replace])).await;
+    (fixture.complete_during(&store, &admin, &run_id, 2, edit)).await;
+
+    assert_eq!(
+        reads_and_calls(&admin, &run_id).await,
+        (
+            vec!["2".to_owned(), "2 1 1".to_owned()],
+            vec![changed(1, "changed_head", "Chapter 2, block 1"), opened(3)]
+        )
+    );
+}
+
+/// The same for an open suggestion that got a new version after the read.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_read_of_the_named_block_gives_the_new_version_to_the_next_call_of_the_run() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "36f", 0x38c0).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let on_fog = |script: &str| format!("SCRIPT:read_chapter 2\nSCRIPT:{script} {}", fog[1]);
+    let first = fixture.run(&store, "38d", &on_fog("propose_block")).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let other = fixture.run(&store, "38e", &on_fog("remove_block")).await;
+    let run_id = fixture.run(&store, "390", &change_again(2, &fog[1])).await;
+    (fixture.complete_with(&store, &admin, &run_id, 2, &other)).await;
+
+    let named = "Chapter 2, block 2";
+    assert_eq!(
+        reads_and_calls(&admin, &run_id).await,
+        (
+            vec!["2".to_owned(), "2 2 2".to_owned()],
+            vec![changed(1, "stale_candidate", named), opened(3)]
+        )
+    );
+}
+
+/// The same for an open suggestion that the author rejected after the read: the next call opens a new one.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_read_of_the_named_block_tells_the_run_that_its_suggestion_is_gone() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "397", 0x39a0).await;
+    let a = fixture.blocks(&admin, &fixture.chapter_a).await;
+    let message = format!("SCRIPT:propose_block {}", a[1]);
+    let first = fixture.run(&store, "391", &message).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let reject = ProposalSelectionIntent::Reject;
+    let reject = (fixture.decision(&store, &admin, &first, reject, 0x39a6)).await;
+    let run_id = fixture.run(&store, "396", &change_again(1, &a[1])).await;
+    (fixture.complete_during(&store, &admin, &run_id, 2, reject)).await;
+
+    let named = "Chapter 1, block 2";
+    assert_eq!(
+        reads_and_calls(&admin, &run_id).await,
+        (
+            vec!["1".to_owned(), "1 2 2".to_owned()],
+            vec![changed(1, "stale_candidate", named), opened(3)]
+        )
+    );
 }
 
 /// Criterion 4: a Block that a suggestion of another Run took after the request read it gives
@@ -221,11 +329,7 @@ async fn a_read_of_a_range_does_not_tell_the_suggestion_of_another_block() {
         (
             vec![refused(1, "not_opened", HELD)],
             vec![opened(1)],
-            vec![refused(
-                2,
-                "stale_candidate",
-                "the open suggestion changed after this request read it"
-            )],
+            vec![changed(2, "stale_candidate", "Chapter 2, block 2")],
         )
     );
 }

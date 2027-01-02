@@ -194,6 +194,34 @@ fn a_block_that_the_run_did_not_get_tells_the_model_to_read_its_chapter() {
     );
 }
 
+/// The Author, 2027-01-02: the result of a call for changed paragraphs names each one, and it tells the
+/// model to read only these again and then to make the call again.
+#[test]
+fn a_call_for_changed_paragraphs_tells_the_model_which_blocks_to_read_again() {
+    let changed = ProposeEditRefusal::ChangedBlock;
+    let reason = "The Host refused this call because it names a paragraph whose text changed after \
+                  you read it in this conversation, so no Proposal opened.";
+    assert_eq!(
+        [
+            changed_paragraphs_result(changed, &[(2, 1), (2, 5), (-1, 3)]),
+            changed_paragraphs_result(ProposeEditRefusal::StaleCandidate, &[(2, 1)]),
+            changed_paragraphs_result(changed, &[]),
+        ],
+        [
+            format!(
+                "{reason} Read these blocks again with read_chapter: Chapter 2, block 1; Chapter 2, \
+                 block 5; Chapter -1, block 3. Then make this call again, with your change on their \
+                 current text."
+            ),
+            "The Host refused this call because the open suggestion changed after this request read \
+             it, so no Proposal opened. Read these blocks again with read_chapter: Chapter 2, block \
+             1. Then make this call again, with your change on their current text."
+                .to_owned(),
+            reason.to_owned(),
+        ]
+    );
+}
+
 /// Issue 2651: a change that gives a block the text that it has is a decision about nothing. The removal of an empty
 /// block and one more paragraph are changes, and a new version of an open suggestion stays with each text.
 #[test]
