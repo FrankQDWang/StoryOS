@@ -35,7 +35,8 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// paragraph of the facts that a new text states (issue 2785), the answer that speaks of a
 /// suggestion after a `propose_edit` call (issue 2786), the paragraphs of what the reader and a
 /// character know (issue 2783), and the two paragraphs of the place of a text (ADR 0178).
-pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v42";
+pub const AGENT_PLAN_MAPPING_REVISION: &str =
+    "storyos.volcengine-agent-plan.responses.create.v42-base";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
     evidence: "Stage 3 contract proof of the Contract-Faithful Fake Destination",
@@ -93,7 +94,7 @@ pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistratio
 /// authorizes no probe. A later provider version is a new Registration that the author approves
 /// (ADR 0059). It replaces `fa55` with the mapping `v40`.
 pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa57",
+    revision: "018f0000-0000-7001-8000-0000282600a1",
     adapter: ModelAdapter::VolcengineAgentPlanResponses,
     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
     provider_model_id: "doubao-seed-2-1-pro-260915",

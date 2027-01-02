@@ -115,6 +115,7 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
     // Each input revision with the Registration that it resolves to.
     let resolved: Vec<_> = (1..=57)
         .map(|number| format!("018f0000-0000-7001-8000-00000000fa{number:02}"))
+        .chain(["018f0000-0000-7001-8000-0000282600a1".to_owned()])
         .filter_map(|revision| {
             model_registration(&revision).map(|registration| (revision, registration))
         })
@@ -133,11 +134,14 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
             vec![
                 (revision("fa16"), &PROBE_FIXTURE_REGISTRATION),
                 (revision("fa32"), &HOST_FAKE_TOOL_LOOP_REGISTRATION),
-                (revision("fa57"), &AGENT_PLAN_REGISTRATION),
+                (
+                    "018f0000-0000-7001-8000-0000282600a1".to_owned(),
+                    &AGENT_PLAN_REGISTRATION
+                ),
             ],
             "doubao-seed-2-1-pro-260915",
             "豆包 Seed 2.1 Pro",
-            "storyos.volcengine-agent-plan.responses.create.v42",
+            "storyos.volcengine-agent-plan.responses.create.v42-base",
             "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5",
         )
     );
