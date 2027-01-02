@@ -277,7 +277,6 @@ impl ProjectCommand for CreateAgentRunInput {
             receipt_id: &envelope.ids.receipt_id,
             decision_position: "0",
             passage_targets: self.passage_targets.as_deref(),
-            limited_blocks: &[],
             selection_references: references,
             place: storyos_core::GivenPlace::Request(insertion_point.as_ref()),
             skill_requirements: &skill_requirements,

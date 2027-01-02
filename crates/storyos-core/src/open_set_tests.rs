@@ -13,7 +13,6 @@ fn target(
         block_text: (kind != DeclaredTargetKind::PendingCandidate)
             .then(|| format!("Text of {block_id}.")),
         kind,
-        limited: None,
     }
 }
 
@@ -78,7 +77,7 @@ fn a_got_chapter_gives_each_block_in_block_order_and_keeps_a_joinable_block_at_i
             got("fog", "r9", &["f1", "f2"]),
             got("a", "r1", &["a1", "a2", "a3"]),
         ],
-        &LastGot::default(),
+        &[],
     );
 
     assert_eq!(
@@ -102,11 +101,7 @@ fn a_later_revision_of_a_chapter_replaces_the_base_of_its_request_targets() {
     ];
 
     assert_eq!(
-        open_set(
-            &request,
-            &[got("a", "r2", &["a2", "a1"])],
-            &LastGot::default()
-        ),
+        open_set(&request, &[got("a", "r2", &["a2", "a1"])], &[]),
         [
             chapter_block("a", "a2", "r2"),
             chapter_block("a", "a1", "r2")
@@ -119,19 +114,16 @@ fn with_no_got_chapter_the_open_set_is_the_request() {
     let candidate = target("a", "a1", "c1", DeclaredTargetKind::PendingCandidate);
     let request = [candidate.clone(), chapter_block("b", "b1", "r2")];
 
-    assert_eq!(open_set(&request, &[], &LastGot::default()), request);
+    assert_eq!(open_set(&request, &[], &[]), request);
 }
 
 #[test]
 fn a_block_with_an_open_suggestion_keeps_the_base_of_its_proposal_in_the_open_set() {
     let chapter = got("a", "r2", &["a1", "a2"]);
-    let last = LastGot {
-        open_candidates: vec![suggestion("a", "a2", "Fog.")],
-        ..LastGot::default()
-    };
+    let candidates = [suggestion("a", "a2", "Fog.")];
 
     assert_eq!(
-        open_set(&[], &[chapter], &last),
+        open_set(&[], &[chapter], &candidates),
         [
             chapter_block("a", "a1", "r2"),
             target("a", "a2", "earlier", DeclaredTargetKind::PendingCandidate),
@@ -155,7 +147,6 @@ fn the_last_read_that_tells_the_open_suggestions_of_a_chapter_gives_them() {
         decision_position: 1,
         chapters: vec![told("Fog.")],
         open_candidates: Vec::new(),
-        limited_blocks: Vec::new(),
     };
 
     assert_eq!(
@@ -168,7 +159,6 @@ fn the_last_read_that_tells_the_open_suggestions_of_a_chapter_gives_them() {
             revisions: BTreeMap::from([("a".to_owned(), "r2".to_owned())]),
             shown: vec![told("Fog."), told("Mist."), shown("a", "r2")],
             open_candidates: vec![suggestion("a", "a2", "Mist.")],
-            ..LastGot::default()
         }
     );
 }
@@ -227,7 +217,6 @@ fn the_newer_of_a_request_and_a_read_gives_a_referenced_suggestion() {
         decision_position,
         chapters: vec![shown("a", "r1")],
         open_candidates: vec![suggestion("fog", "f1", text)],
-        limited_blocks: Vec::new(),
     };
     let read = GotChapters::ToolResult {
         decision_position: 0,
@@ -267,13 +256,11 @@ fn the_last_revision_of_each_chapter_follows_the_order_of_the_run() {
             decision_position: 1,
             chapters: vec![shown("a", "a1"), shown("fog", "f1")],
             open_candidates: Vec::new(),
-            limited_blocks: Vec::new(),
         },
         GotChapters::Request {
             decision_position: 2,
             chapters: vec![shown("a", "a3")],
             open_candidates: Vec::new(),
-            limited_blocks: Vec::new(),
         },
     ];
 
@@ -314,51 +301,4 @@ fn an_open_set_over_the_item_limit_validates_one_change() {
     one.base_authoritative_revision_id = "r1".to_owned();
 
     assert_eq!(crate::prose_change_refusal(&open, &[one]), None);
-}
-
-/// A request at a Writing Boundary shows the Blocks a1 and a2, and only a part of a2. A call cannot change
-/// a3. The result of a later read shows a2 whole, and the next request shows the part again.
-#[test]
-fn a_call_changes_only_the_shown_blocks_of_a_chapter_with_a_writing_boundary() {
-    let part = LimitedBlock {
-        chapter_id: "a".to_owned(),
-        manuscript_block_id: "a2".to_owned(),
-        hidden_before: String::new(),
-        hidden_after: " of a2.".to_owned(),
-    };
-    let request = |decision_position, part: &LimitedBlock| GotChapters::Request {
-        decision_position,
-        chapters: vec![ShownChapter {
-            read_blocks: Some(vec!["a1".to_owned(), "a2".to_owned()]),
-            ..shown("a", "r1")
-        }],
-        open_candidates: Vec::new(),
-        limited_blocks: vec![part.clone()],
-    };
-    let read = GotChapters::ToolResult {
-        decision_position: 0,
-        call_position: 0,
-        chapters: vec![ShownChapter {
-            read_blocks: Some(vec!["a2".to_owned()]),
-            ..shown("a", "r1")
-        }],
-    };
-    let limited = |facts| -> Vec<(String, Option<LimitedBlock>)> {
-        let blocks = [got("a", "r1", &["a1", "a2", "a3"])];
-        (open_set(&[], &blocks, &last_got(facts)).into_iter())
-            .map(|location| (location.block_id, location.limited))
-            .collect()
-    };
-    let (first, second) = ("a1".to_owned(), "a2".to_owned());
-    let in_part = [(first.clone(), None), (second.clone(), Some(part.clone()))];
-
-    assert_eq!(limited(vec![request(0, &part)]), in_part);
-    assert_eq!(
-        limited(vec![request(0, &part), read.clone()]),
-        [(first, None), (second, None)]
-    );
-    assert_eq!(
-        limited(vec![request(0, &part), read, request(1, &part)]),
-        in_part
-    );
 }

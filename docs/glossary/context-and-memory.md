@@ -73,7 +73,7 @@ One exact text range that the author adds to one assistant message. It is a rang
 _Avoid_: Caret target, focused candidate, attachment, quote mode
 
 **Insertion Point**:
-The place in the manuscript where the text of a request of the author goes: the caret that an act of the author gave, in one Revision of the Current Chapter, or the end of that Chapter when there is no such caret. Each RunStep resolves the point of its Run again, so the point moves with the edits of the author. A Subrun keeps the point of the RunStep that started it. A Steering Input does not change it. It selects no edit target ([ADR 0178](../adr/0178-limit-each-request-to-the-text-before-the-caret-of-the-author.md)).
+The place in the manuscript where the text of a request of the author goes: the caret that an act of the author gave, in one Revision of the Current Chapter, or the end of that Chapter when there is no such caret. Each RunStep resolves the point of its Run again, so the point moves with the edits of the author. A Steering Input does not change it. It selects no edit target ([ADR 0178](../adr/0178-limit-each-request-to-the-text-before-the-caret-of-the-author.md)).
 _Avoid_: Caret target, cursor, Working Target, tool address
 
 **Permitted Prefix**:
@@ -81,7 +81,7 @@ The manuscript text before an Insertion Point in manuscript order: each earlier 
 _Avoid_: Earlier Chapters by number, previous context
 
 **Writing Scope**:
-The manuscript text that one piece of work can use, resolved from the Insertion Point and the manuscript order and stored in the Operation Requirement. With manuscript text after the point, it is the Writing Boundary. With no text after the point, and for a Whole-Book Review, it is the whole manuscript. The exact text of each Selection Reference and each paragraph that the message names by number come in addition, and the text around them does not. A Subrun keeps the scope of the RunStep that started it.
+The manuscript text that one piece of work can use, resolved from the Insertion Point and the manuscript order and stored in the Operation Requirement. With manuscript text after the point, it is the Writing Boundary. With no text after the point, and for a Whole-Book Review, it is the whole manuscript. The exact text of each Selection Reference comes in addition, and the text around it does not.
 _Avoid_: Working Target, search filter, Instruction about spoilers
 
 **Writing Boundary**:

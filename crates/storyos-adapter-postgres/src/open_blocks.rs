@@ -81,7 +81,7 @@ pub(crate) async fn open_set(
     shown.retain(|read| got.revisions.contains_key(&read.chapter_id));
     let blocks = last_texts(client, &claim.project_scope, &shown).await?;
     Ok(OpenSet {
-        locations: storyos_core::open_set(&request, &blocks, &got),
+        locations: storyos_core::open_set(&request, &blocks, &got.open_candidates),
         candidates: got.open_candidates,
     })
 }
@@ -271,9 +271,6 @@ async fn got_facts(
             decision_position: position(row.get(/*idx*/ 0))?,
             chapters: (record.as_ref())
                 .map(storyos_core::request_chapters)
-                .unwrap_or_default(),
-            limited_blocks: (record.as_ref())
-                .map(|record| record.operation_requirement.limited_blocks.clone())
                 .unwrap_or_default(),
             open_candidates: record
                 .and_then(|record| record.operation_requirement.open_candidates)

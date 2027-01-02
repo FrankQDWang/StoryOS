@@ -16,8 +16,7 @@ use super::{context, place, read, sequence_error, supersession, write};
 use crate::agent_run_continued_reads::continued_reads;
 use crate::command_sequence::unavailable;
 use crate::listed_chapters::WorkingChapters;
-use crate::memory_entries::{NEWEST_MEMORY_REVISION, memory_head};
-use crate::memory_index::read_memory_index;
+use crate::memory_entries::{NEWEST_MEMORY_REVISION, memory_head, read_memory_index};
 use crate::project_destination_binding::{binding_offers, insert_destination_binding};
 use crate::project_embedding_binding::{embedding_plan, insert_embedding_binding};
 use crate::project_research_binding::{ResearchPlan, insert_research_binding, research_plan};
@@ -303,7 +302,7 @@ fn follow_put_back(
             candidate_text: &candidate.candidate_text,
         })
         .collect();
-    storyos_core::follow_current_candidates(&mut followed, &current, &[]);
+    storyos_core::follow_current_candidates(&mut followed, &current);
     followed
         .into_iter()
         .map(|admitted| admitted.reference)

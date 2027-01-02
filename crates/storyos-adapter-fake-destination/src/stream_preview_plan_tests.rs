@@ -49,7 +49,6 @@ fn decision(message: &str) -> DestinationRequest {
             block_id: "b1".to_owned(),
             base_revision_id: "r1".to_owned(),
             collection: false,
-            extent: storyos_core::BlockExtent::Whole,
             kind: DeclaredTargetKind::ChapterBlock,
             block_text: "The tide came in.".to_owned(),
         }],

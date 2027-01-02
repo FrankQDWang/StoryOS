@@ -319,7 +319,7 @@ suggestion, so do not say that the text is already changed. Do not repeat the \
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v39",
+            "storyos.volcengine-agent-plan.responses.create.v38",
             &json!(
                 "Ends your work on the request. The author gets the text of this response as the \
                  answer, so write the complete final answer as text before this call."
@@ -402,7 +402,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v39",
+            "storyos.volcengine-agent-plan.responses.create.v38",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \

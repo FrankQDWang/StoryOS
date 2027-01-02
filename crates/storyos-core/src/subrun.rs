@@ -7,9 +7,7 @@ use crate::assemble_context::{
     SelectedProjection, TOKEN_COUNTING_ALGORITHM_REVISION, TOKEN_COUNTING_PROFILE_REVISION,
     count_context_item_tokens,
 };
-use crate::{
-    BoundInstruction, ChapterListEntry, MemoryIndexEntry, ToolResultCandidate, WritingScope,
-};
+use crate::{BoundInstruction, ChapterListEntry, MemoryIndexEntry, ToolResultCandidate};
 
 /// The classes of the items of the first RunStep of a Subrun. Each later RunStep keeps them.
 const SUBRUN_INPUT_CLASSES: [ContextSourceClass; 4] = [
@@ -29,8 +27,6 @@ pub struct SubrunAssembly<'a> {
     pub project_id: &'a str,
     pub destination_identity: &'a str,
     pub brief: &'a str,
-    /// The Writing Scope of the RunStep of the parent Run that starts the Subrun.
-    pub writing_scope: Option<&'a WritingScope>,
     pub instruction: Option<&'a BoundInstruction>,
     pub chapters: &'a [ChapterListEntry],
     /// The Memory revision that the parent Run pinned, or `None` when it has no Memory use.
@@ -76,8 +72,7 @@ pub fn assemble_subrun_context(input: &SubrunAssembly<'_>) -> CurrentPassageAsse
             memory_revision: None,
             changed_chapters: Vec::new(),
             continued_changed_chapters: Vec::new(),
-            limited_blocks: Vec::new(),
-            writing_scope: input.writing_scope.cloned(),
+            writing_scope: None,
             instruction: InstructionBindingInput::Absent,
             destination_identity: input.destination_identity.to_owned(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,
@@ -111,8 +106,7 @@ pub fn assemble_subrun_context(input: &SubrunAssembly<'_>) -> CurrentPassageAsse
 }
 
 /// The Context Assembly of a later RunStep of a Subrun: the items of the first RunStep, which the
-/// RunStep `before` keeps, and the result of each resolved call of the Subrun (ADR 0085). The Writing Scope
-/// stays too.
+/// RunStep `before` keeps, and the result of each resolved call of the Subrun (ADR 0085).
 pub fn next_subrun_context(
     before: &CurrentPassageAssemblyRecord,
     operation_requirement_id: String,

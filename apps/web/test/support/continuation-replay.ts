@@ -9,8 +9,8 @@ import type { AuthorEditPrimitive, CreateAgentRunRequest, GetAgentRunResponse,
 import { authorEditRequest } from "./acceptance.ts";
 import { type Configuration, type Position, type ResolvedPosition, type Snapshot, type WriterInput, pinnedConfiguration,
   resolvePosition, snapshotDifferences } from "./continuation-cases.ts";
-import { type AttemptRecord, type Destination, ENDED, type EmbeddingRequest, type OtherRun, type ReplayedRun, type SentPosition,
-  type SentRequest, destinationSettings, refusesSubscription } from "./continuation-record.ts";
+import { type AttemptRecord, type Destination, ENDED, type EmbeddingRequest, type OtherRun, type ReplayedRun, type SentRequest,
+  type WorkingTarget, destinationSettings, refusesSubscription } from "./continuation-record.ts";
 import { BINDING, TestProject, TestServer, addVolume, createProject, inspectRun, runRequest, runWorker, seedMemoryEntry,
   setCurrentChapterInput, settleRun } from "./http-harness.ts";
 import { type ExtraEnv, queryStoryOSPostgres } from "./node-integration.ts";
@@ -154,15 +154,13 @@ export async function readSnapshot(project: TestProject, conversationId?: string
     passage_index: await passageIndex(project) };
 }
 
-/** The fields of the request that carry the position: a caret is the Insertion Point, and a selection is the Working Target. */
-function sentPosition(position: Position, at: ResolvedPosition): SentPosition {
+/** The Working Target that carries the position. This is the one place to change when the request form gets a caret. */
+function workingTarget(position: Position, at: ResolvedPosition): WorkingTarget {
+  if (position.kind === "caret") return { kind: "current_chapter", chapter_id: at.chapter_id };
   const point = ({ block_id: id, offset }: ResolvedPosition["start"]) => ({ manuscript_block_id: id, offset });
-  const base = { base_authoritative_revision_id: at.revision_id, coordinate_profile: "storyos.editor.utf16-code-unit.v1" } as const;
-  if (position.kind === "caret") {
-    return { working_target: { kind: "current_chapter", chapter_id: at.chapter_id }, insertion_point: { ...base, point: point(at.start) } };
-  }
-  return { working_target: { kind: "selection_references", source_chapter_id: at.chapter_id,
-    references: [{ kind: "chapter_text", chapter_id: at.chapter_id, ...base, start: point(at.start), end: point(at.end) }] } };
+  return { kind: "selection_references", source_chapter_id: at.chapter_id, references: [{ kind: "chapter_text",
+    chapter_id: at.chapter_id, base_authoritative_revision_id: at.revision_id,
+    coordinate_profile: "storyos.editor.utf16-code-unit.v1", start: point(at.start), end: point(at.end) }] };
 }
 
 /** The last candidate text of each Block that the Run proposed, and its answer. */
@@ -268,12 +266,12 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
 
   const snapshot = await readSnapshot(project, conversationId);
   const position = resolvePosition(writer.position, snapshot) ?? null;
-  const sent = position === null ? null : sentPosition(writer.position, position);
+  const target = position === null ? null : workingTarget(writer.position, position);
   let run: ReplayedRun | null = null;
-  if (sent !== null && snapshotDifferences(writer, snapshot).length === 0) {
+  if (target !== null && snapshotDifferences(writer, snapshot).length === 0) {
     const { runId } = await admit(served, { command_schema: "storyos.command.create-agent-run.request.v2", create_agent_run_input: {
       conversation: conversationId === undefined ? { kind: "new" } : { kind: "existing", conversation_id: conversationId },
-      author_message: { text: writer.request }, ...sent, instruction: { kind: "absent" }, cause: { kind: "author_request" },
+      author_message: { text: writer.request }, working_target: target, instruction: { kind: "absent" }, cause: { kind: "author_request" },
       reasoning_effort: pinnedConfiguration(writer).reasoning_effort, ...BINDING, correlation_id: served.key() } });
     // After the admission, a failure of a pass does not lose the record of the requests that left.
     await settleRun(served.baseUrl, served, runId, ({ status }) => ENDED.includes(status), () => pass(real))
@@ -282,7 +280,7 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   }
   // The work of this Project also stays held during the passes of a later attempt.
   await holdMemoryWork(project);
-  return { case: id, attempt, destination, snapshot, position, sent_position: sent, request: writer.request, run,
+  return { case: id, attempt, destination, snapshot, position, sent_position: target, request: writer.request, run,
     other_runs: await otherRuns(project, [...runIds, ...run === null ? [] : [run.run_id]]),
     embedding_requests: await embeddingRequests(project),
     logs: { server: serving.stderr.slice(logged), worker: workerLogs.join("") } };

@@ -309,9 +309,8 @@ test.each(["deleted", "foreign", "stale", "missing_block", "over_budget", "open_
     } else if (boundary === "missing_block") {
       setup.target.targets[1]!.manuscript_block_ids = [id(`${ns}73`)];
     }
-    const third = setup.target.targets[1]!;
     if (boundary === "open_suggestion") await admitPassages(started.baseUrl, setup.fetchImpl, setup.projectId, setup.chapterId,
-      `SCRIPT:propose_block ${third.chapter_id}:${third.manuscript_block_ids[0]!}`, id(`${ns}64`), undefined, true, { ...setup.target, targets: [third] });
+      "Revise these passages: keep the voice.", id(`${ns}64`), undefined, true, { ...setup.target, targets: [setup.target.targets[1]!] });
     const run = await admitPassages(started.baseUrl, setup.fetchImpl, setup.projectId, setup.chapterId,
       "Revise these passages: keep the voice.", id(`${ns}63`), undefined, true, setup.target);
     if (boundary === "open_suggestion") {

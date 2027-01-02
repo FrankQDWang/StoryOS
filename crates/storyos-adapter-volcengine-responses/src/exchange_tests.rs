@@ -137,7 +137,6 @@ fn target() -> DeclaredTarget {
         block_id: BLOCK.to_owned(),
         base_revision_id: "018f0000-0000-7001-8000-0000000000a1".to_owned(),
         collection: false,
-        extent: storyos_core::BlockExtent::Whole,
         kind: storyos_core::DeclaredTargetKind::ChapterBlock,
         block_text: "The rain fell hard on the old roof.".to_owned(),
     }

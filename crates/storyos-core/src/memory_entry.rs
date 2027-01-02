@@ -2,8 +2,6 @@
 //! and the pin of the Memory revision of a Run. A Memory Entry is Data-only Context. No rule of
 //! the Host reads its text as an instruction or as a permission.
 
-use crate::{AgentRunKind, WritingScope};
-
 /// The type of a Memory Entry. The order of the variants is the order of the groups of the
 /// Memory Index (ADR 0094).
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -71,40 +69,6 @@ impl MemoryEntryOrigin {
 /// An entry of another type has no part.
 pub fn memory_author_part(entry_type: MemoryEntryType, origin: MemoryEntryOrigin) -> bool {
     entry_type == MemoryEntryType::Character && origin == MemoryEntryOrigin::AuthorRequest
-}
-
-impl AgentRunKind {
-    /// Whether the work can use each Memory Entry. With text after the Insertion Point, or with no scope,
-    /// a Run of the author and its Subrun cannot: no record proves which text an entry had.
-    pub fn uses_all_memory(self, scope: Option<&WritingScope>) -> bool {
-        match self {
-            Self::MemoryCapture | Self::MemoryConsolidation | Self::IntentPass => true,
-            Self::Author | Self::Subrun => match scope {
-                Some(WritingScope::NoLaterText { .. } | WritingScope::WholeBookReview) => true,
-                Some(WritingScope::PermittedPrefix { .. }) | None => false,
-            },
-        }
-    }
-
-    /// Whether the work gets the Tools that read the Memory, when the settings of the author permit its use.
-    /// `index_listed` tells if the request has a Memory Index. With only a part of the Memory and no entry
-    /// in the Index, each call gives nothing.
-    pub fn has_memory_tools(self, scope: Option<&WritingScope>, index_listed: bool) -> bool {
-        self.uses_all_memory(scope) || index_listed
-    }
-
-    /// Whether the work can use this Memory Entry. A writing preference that the author asked for is a
-    /// rule of the author, as the Project Instruction is, so it always stays.
-    pub fn uses_memory_entry(
-        self,
-        scope: Option<&WritingScope>,
-        entry_type: MemoryEntryType,
-        origin: MemoryEntryOrigin,
-    ) -> bool {
-        self.uses_all_memory(scope)
-            || (origin == MemoryEntryOrigin::AuthorRequest
-                && entry_type == MemoryEntryType::WritingPreference)
-    }
 }
 
 /// The state of one version of a Memory Entry. A `Deleted` version keeps the title and the

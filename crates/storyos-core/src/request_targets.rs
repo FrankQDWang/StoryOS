@@ -2,22 +2,14 @@
 //! A message that names paragraphs also gives context. Neither one chooses the Blocks that a call
 //! can change.
 
-use crate::{BlockExtent, DeclaredTargetKind, PassageContextTarget};
+use crate::{DeclaredTargetKind, PassageContextTarget};
 
 /// Whether the section `Target blocks` of a request lists a declared target. The target has the
 /// Chapter `chapter_id` and the kind `kind`. The section lists each Block of the Current Chapter
 /// `current_chapter_id` and each open suggestion. Another Block of another Chapter stays in the
 /// open set of the call, and the request shows it as context.
-/// A request at a Writing Boundary also lists each Block that the author names in a later Chapter.
-pub fn listed_target(
-    chapter_id: &str,
-    kind: DeclaredTargetKind,
-    extent: BlockExtent,
-    current_chapter_id: &str,
-) -> bool {
-    chapter_id == current_chapter_id
-        || kind == DeclaredTargetKind::PendingCandidate
-        || extent != BlockExtent::Whole
+pub fn listed_target(chapter_id: &str, kind: DeclaredTargetKind, current_chapter_id: &str) -> bool {
+    chapter_id == current_chapter_id || kind == DeclaredTargetKind::PendingCandidate
 }
 
 /// The passage targets of a request whose message names paragraphs. The target of the Current

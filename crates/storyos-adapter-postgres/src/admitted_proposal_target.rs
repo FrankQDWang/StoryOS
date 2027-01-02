@@ -51,15 +51,6 @@ pub(crate) async fn active_record(
     Ok(storyos_core::decode_assembly_record(&payload))
 }
 
-/// The Writing Scope of the active decision of the Run.
-pub(crate) async fn step_scope(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-) -> Result<Option<storyos_core::WritingScope>, CompleteAgentRunError> {
-    let record = active_record(client, claim).await?;
-    Ok(record.and_then(|record| record.operation_requirement.writing_scope))
-}
-
 pub(crate) async fn load_admitted_targets(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

@@ -105,7 +105,30 @@ pub fn parse_ordinary_passage_request(
                 } else {
                     return Err(());
                 };
-                let (first, last, from_end) = positions(&remainder).ok_or(())?;
+                let lower = remainder.to_ascii_lowercase();
+                let from_end = lower.contains("last ") || lower.contains('后');
+                let first_range = lower.contains("first ") || lower.contains('前') || from_end;
+                let words = lower.replace(['第', '前', '后', '段', '至', '-', '到'], " ");
+                let tokens: Vec<_> = words.split_whitespace().collect();
+                if tokens.iter().any(|word| {
+                    word.bytes().all(|byte| byte.is_ascii_digit()) && number(word).is_none()
+                }) {
+                    return Err(());
+                }
+                let numbers: Vec<_> = tokens
+                    .into_iter()
+                    .filter(|word| !first_range || *word != "first")
+                    .filter_map(number)
+                    .collect();
+                let (first, last) = match numbers.as_slice() {
+                    [] if lower.contains("first paragraph") || lower.contains("last paragraph") => {
+                        (1, 1)
+                    }
+                    [count] if first_range => (1, *count),
+                    [position] => (*position, *position),
+                    [first, last] if !first_range => (*first, *last),
+                    _ => return Err(()),
+                };
                 if first == 0 || last < first || last > ORDINARY_REFERENCE_POSITION_LIMIT {
                     return Err(());
                 }
@@ -120,111 +143,6 @@ pub fn parse_ordinary_passage_request(
     )
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Word {
-    /// `第`, which makes the number after it an ordinal.
-    Di,
-    Duan,
-    /// `倒数`, which counts the number after `第` from the end.
-    Backward,
-    /// `前` and `后`.
-    Before,
-    After,
-    Last,
-    Paragraph,
-    Paragraphs,
-    Number(usize),
-    /// `first` to `fifth`.
-    Ordinal(usize),
-    Dash,
-    To,
-    Other,
-}
-
-/// The first and the last paragraph that `clause` names, and whether they count from the end. A number names a
-/// paragraph only in an ordinal form, so a count, as in `写成 3 段`, names nothing. Two named places name nothing.
-fn positions(clause: &str) -> Option<(usize, usize, bool)> {
-    let words = words(clause);
-    let mut found = None;
-    let mut at = 0;
-    while at < words.len() {
-        let Some((place, length)) = named(&words[at..]) else {
-            at += 1;
-            continue;
-        };
-        if found.replace(place).is_some() {
-            return None;
-        }
-        at += length;
-    }
-    found
-}
-
-/// The place that the start of `words` names, and the count of its words.
-fn named(words: &[Word]) -> Option<((usize, usize, bool), usize)> {
-    use Word::{
-        After, Backward, Before, Dash, Di, Duan, Last, Number, Ordinal, Paragraph, Paragraphs, To,
-    };
-    Some(match *words {
-        [Di, Number(first), Duan, Dash, Di, Number(last), Duan, ..] => ((first, last, false), 7),
-        [Backward, Di, ..] => {
-            let ((first, last, _), length) = named(&words[1..])?;
-            ((first, last, true), length + 1)
-        }
-        [Di, Number(first), Dash, Di, Number(last), Duan, ..] => ((first, last, false), 6),
-        [Di, Number(first), Dash, Number(last), Duan, ..] => ((first, last, false), 5),
-        [Di, Number(one), Duan, ..] => ((one, one, false), 3),
-        [Before, Number(count), Duan, ..] => ((1, count, false), 3),
-        [After, Number(count), Duan, ..] => ((1, count, true), 3),
-        [Ordinal(1), Number(count), Paragraph | Paragraphs, ..] => ((1, count, false), 3),
-        [Last, Number(count), Paragraph | Paragraphs, ..] => ((1, count, true), 3),
-        [Last, Paragraph, ..] => ((1, 1, true), 2),
-        [Ordinal(one), Paragraph, ..] => ((one, one, false), 2),
-        [
-            Paragraph | Paragraphs,
-            Number(first),
-            Dash,
-            Number(last),
-            ..,
-        ]
-        | [Paragraphs, Number(first), To, Number(last), ..] => ((first, last, false), 4),
-        // "paragraph 2 to 3 sentences" names one paragraph.
-        [Paragraph, Number(one), ..] => ((one, one, false), 2),
-        _ => return None,
-    })
-}
-
-fn words(clause: &str) -> Vec<Word> {
-    let mut text = clause.to_ascii_lowercase();
-    // These words have `前` or `后` and name no place.
-    for other in ["然后", "之后", "以后", "之前", "以前", "目前"] {
-        text = text.replace(other, " , ");
-    }
-    for mark in ["倒数", "第", "段", "前", "后", "至", "到", "-"] {
-        text = text.replace(mark, &format!(" {mark} "));
-    }
-    (text.split_whitespace())
-        .map(|token| match token {
-            "倒数" => Word::Backward,
-            "第" => Word::Di,
-            "段" => Word::Duan,
-            "前" => Word::Before,
-            "后" => Word::After,
-            "至" | "到" | "-" => Word::Dash,
-            "to" | "through" => Word::To,
-            "last" => Word::Last,
-            "first" => Word::Ordinal(1),
-            "second" => Word::Ordinal(2),
-            "third" => Word::Ordinal(3),
-            "fourth" => Word::Ordinal(4),
-            "fifth" => Word::Ordinal(5),
-            _ if token.starts_with("paragraphs") => Word::Paragraphs,
-            _ if token.starts_with("paragraph") => Word::Paragraph,
-            _ => number(token).map_or(Word::Other, Word::Number),
-        })
-        .collect()
-}
-
 fn number(word: &str) -> Option<usize> {
     match word.trim_matches(['.', ',', '。', '的']) {
         "first" | "one" | "一" => Some(1),
@@ -235,7 +153,3 @@ fn number(word: &str) -> Option<usize> {
         value => value.parse().ok(),
     }
 }
-
-#[cfg(test)]
-#[path = "ordinary_passage_request_tests.rs"]
-mod tests;

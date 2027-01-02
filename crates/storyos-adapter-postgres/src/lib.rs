@@ -226,7 +226,6 @@ mod memory_delete_marks;
 mod memory_entries;
 mod memory_entry_facts;
 mod memory_entry_list;
-mod memory_index;
 mod memory_observation_return;
 mod memory_work_due;
 mod memory_work_schedule;
@@ -289,7 +288,6 @@ mod update_project_instruction;
 mod update_volume;
 mod validation_history;
 mod withdraw_proposal;
-mod writing_boundary_context;
 
 use std::sync::Arc;
 use std::time::Duration;
