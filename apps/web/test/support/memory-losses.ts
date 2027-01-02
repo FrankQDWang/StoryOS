@@ -94,7 +94,7 @@ const byId = (answers: readonly Answer[]): Answers => new Map(answers.map((answe
 const named = (answers: Answers, id: string, items: number) =>
   items === 0 ? [] : answers.get(id)?.yes.map(({ key }) => key);
 
-/** The way of one event through the Memory, as far as the answers give it. Each list of versions is the items of one question. */
+/** The way of one event through the Memory, from the answers that there are now. Each list of versions is the items of one question. */
 function wayOf(records: MemoryRecords, event: StoryEvent, answers: Answers) {
   const observations = observationsOf(records, event);
   const observed = named(answers, `observed:${event.id}`, observations.length);
