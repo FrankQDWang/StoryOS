@@ -43,11 +43,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 4,
-      "block": 2,
-      "offset": 40,
-      "text_before": "上一圈温热的油渍。"
+      "kind": "current_chapter",
+      "chapter": 4
     },
     "request": "接着往下写这一场，写到贺青回家见到二叔。"
   },

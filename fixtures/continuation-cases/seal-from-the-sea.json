@@ -37,11 +37,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 3,
-      "block": 2,
-      "offset": 45,
-      "text_before": "你从哪儿得来的？”"
+      "kind": "current_chapter",
+      "chapter": 3
     },
     "request": "接着往下写，写到苏砚在城里见到魏掌柜。"
   },

@@ -163,7 +163,7 @@ export function SubrunDrawer({ context, subrunId, answers, onClose }: {
     <div className="subrun-drawer" role="dialog" aria-modal="true" aria-label="子任务记录" data-subrun-drawer=""
       tabIndex={-1} ref={drawer}>
       <header>
-        <h2>子任务：通读前文</h2>
+        <h2>子任务记录</h2>
         {/* The place of the state text. A failed read with no record shows the sentence of the panel for a result
             that it cannot read. */}
         {record !== undefined ? <p data-subrun-drawer-state="">{stateText(record)}</p>

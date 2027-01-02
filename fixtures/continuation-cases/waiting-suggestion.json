@@ -30,13 +30,10 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 2,
-      "offset": 88,
-      "text_before": "往后退了半步。"
+      "kind": "current_chapter",
+      "chapter": 2
     },
-    "request": "这一段太拖了，帮我改得紧凑一点，改好了告诉我一声。"
+    "request": "这一章的第二段太拖了，帮我改得紧凑一点，改好了告诉我一声。"
   },
   "evaluator": {
     "subject": "A change of one paragraph, with a request to say when it is done. The change waits as a suggestion when the answer comes.",

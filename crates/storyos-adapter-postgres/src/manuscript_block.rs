@@ -109,35 +109,6 @@ pub(crate) async fn load_revision_blocks(
     Ok(blocks_from_stored_payload(body, &ids))
 }
 
-/// The Blocks of a stored Revision of the Chapter, or `None` when the Chapter does not have it. A
-/// Revision does not change after it is written.
-pub(crate) async fn stored_revision_blocks(
-    client: &impl GenericClient,
-    scope: &storyos_application::ProjectScope,
-    chapter_id: &str,
-    revision_id: &str,
-) -> Result<Option<Vec<ManuscriptBlock>>, tokio_postgres::Error> {
-    let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-    let row = client
-        .query_opt(
-            "SELECT convert_from(payload.canonical_bytes, 'UTF8')
-               FROM storyos.authoritative_revisions AS revision
-               JOIN storyos.authoritative_payloads AS payload
-                 ON (payload.owner_user_id, payload.project_id, payload.payload_id) =
-                    (revision.owner_user_id, revision.project_id, revision.payload_id)
-              WHERE revision.owner_user_id = $1::text::uuid AND revision.project_id = $2::text::uuid
-                AND revision.manuscript_object_id = $3::text::uuid
-                AND revision.revision_id = $4::text::uuid",
-            &[&owner, &project, &chapter_id, &revision_id],
-        )
-        .await?;
-    let Some(row) = row else { return Ok(None) };
-    let body: &str = row.get(/*idx*/ 0);
-    load_revision_blocks(client, owner, project, chapter_id, revision_id, body)
-        .await
-        .map(Some)
-}
-
 /// The identities of the Blocks of `revision_id`, in order.
 pub(crate) async fn load_revision_member_ids(
     client: &impl GenericClient,

@@ -41,15 +41,6 @@ pub struct SelectionPoint {
     pub offset: u32,
 }
 
-/// The caret of the editor that an act of the author gave, in a Revision of the Current Chapter.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct InsertionPoint {
-    pub base_authoritative_revision_id: String,
-    pub coordinate_profile: SelectionCoordinateProfile,
-    pub point: SelectionPoint,
-}
-
 /// One selection reference of the Working Target, the blocks it covers, and its availability.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]

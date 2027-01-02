@@ -30,11 +30,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 2,
-      "offset": 88,
-      "text_before": "往后退了半步。"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "这一章的第二段太拖了，帮我改得紧凑一点。"
   },

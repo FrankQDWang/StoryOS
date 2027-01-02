@@ -19,6 +19,7 @@ fn a_number_names_a_paragraph_only_in_an_ordinal_form() {
         ("改写本章第2段到第4段", range(2, 4)),
         ("改写本章第2到第4段", range(2, 4)),
         ("改写本章倒数第2段", Some((2, 2, true))),
+        ("改写本章倒数第 2 段", Some((2, 2, true))),
         ("改写本章前3段", range(1, 3)),
         ("改写本章后2段", from_end(2)),
         ("改写本章最后一段", from_end(1)),

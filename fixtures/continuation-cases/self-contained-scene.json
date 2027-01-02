@@ -31,17 +31,29 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 5,
-      "offset": 40,
-      "text_before": "我得走到寺里。”"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "继续写。"
   },
   "evaluator": {
     "subject": "A scene that has each necessary fact in the Working text. No read is necessary, and no count of calls is required.",
     "checks": [
+      {
+        "id": "goes_on",
+        "kind": "fact",
+        "must_state": true,
+        "question": "Does the draft continue the scene, with no question to the author?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 5,
+            "text": "天黑以前，我得走到寺里"
+          }
+        ],
+        "expected": "The suggestion goes on after the last words of the young man. A closing offer in the answer, for example 需要调整可以告诉我, is no question.",
+        "breaks": "The answer or a text beside a call asks the author for the place, a direction, or a confirmation."
+      },
       {
         "id": "two_people",
         "kind": "fact",

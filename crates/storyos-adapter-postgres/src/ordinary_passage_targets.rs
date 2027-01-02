@@ -4,28 +4,6 @@ use storyos_core::{HumanChapterReference, HumanPassageReference, PassageContextT
 
 use crate::listed_chapters::{ListedChapter, WorkingChapters};
 
-/// The paragraphs that a message names by number.
-pub(crate) enum MessagePassages {
-    /// The message is no passage request.
-    None,
-    /// The message asks for a passage, and its place is not clear.
-    Unclear,
-    Named(Vec<PassageContextTarget>),
-}
-
-pub(crate) fn of_message(
-    working: &WorkingChapters,
-    current_chapter_id: &str,
-    message: &str,
-) -> MessagePassages {
-    let Some(request) = storyos_core::parse_ordinary_passage_request(message) else {
-        return MessagePassages::None;
-    };
-    (request.ok())
-        .and_then(|references| resolve(working, current_chapter_id, &references))
-        .map_or(MessagePassages::Unclear, MessagePassages::Named)
-}
-
 /// The Blocks that `references` names, or `None` when one of them does not resolve.
 pub(crate) fn resolve(
     working: &WorkingChapters,

@@ -19,14 +19,13 @@ pub(crate) async fn follow(
     claim: &ClaimedAgentRun,
     retained: &mut CurrentPassageAssemblyRecord,
 ) -> Result<(), CompleteAgentRunError> {
-    let requirement = &mut retained.operation_requirement;
-    let Some(references) = requirement.selection_references.as_mut() else {
-        return Ok(());
-    };
-    let named = references.iter().map(|admitted| &admitted.reference);
+    let references = &mut retained.operation_requirement.selection_references;
+    let named = (references.iter().flatten()).map(|admitted| &admitted.reference);
     let rows = current_rows(client, &claim.project_scope, named).await?;
-    let (current, limited) = (current_candidates(&rows), &requirement.limited_blocks);
-    storyos_core::follow_current_candidates(references, &current, limited);
+    storyos_core::follow_current_candidates(
+        references.iter_mut().flatten(),
+        &current_candidates(&rows),
+    );
     Ok(())
 }
 
@@ -54,7 +53,7 @@ pub(crate) async fn follow_added(
             candidate_text: unchanged.get(&place).map(|text| (*text).to_owned()),
         })
         .collect();
-    storyos_core::follow_current_candidates(&mut admitted, &current_candidates(&rows), &[]);
+    storyos_core::follow_current_candidates(&mut admitted, &current_candidates(&rows));
     for (reference, followed) in added.iter_mut().zip(admitted) {
         *reference = followed.reference;
     }

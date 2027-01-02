@@ -1,7 +1,6 @@
 use storyos_core::{
-    GivenPlace, ManuscriptBlock, ManuscriptBlockKind, PassageContextTarget, SelectionReference,
-    TextPoint, WritingScope, count_stored_texts, parse_ordinary_passage_request,
-    stored_chapter_payload,
+    ManuscriptBlock, ManuscriptBlockKind, PassageContextTarget, SelectionReference, TextPoint,
+    count_stored_texts, parse_ordinary_passage_request, stored_chapter_payload,
 };
 
 use super::{ListedChapter, WorkingChapters, read_listed_chapters};
@@ -299,41 +298,4 @@ async fn only_a_passage_upgrades_another_chapter_in_the_old_form() {
     }
 
     assert_eq!(observed, [(vec![], 0), (vec!["渡口".to_owned()], 2)]);
-}
-
-/// The list of the Chapters gives a Chapter in the old form the length 0 (see above), and its text is
-/// manuscript text that follows the Current Chapter.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_later_chapter_in_the_old_form_is_later_text() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let (scope, first) = assisted_chapter(&store, "e1f").await;
-    let volume_id = volume_of(&admin, &first).await;
-    let old = titled_chapter(&store, &scope, "e1f5", &volume_id, "Chapter B", 3).await;
-    begin(&admin).await;
-    let mut observed = Vec::new();
-    for text in ["渡口", ""] {
-        store_text(&admin, &old, text, 0).await;
-        let working = WorkingChapters::read(&admin, &scope, &first, "", None, None)
-            .await
-            .unwrap();
-        let resolved = crate::insertion_point::writing_scope(
-            &admin,
-            &scope,
-            &working,
-            working.chapter(&first),
-            GivenPlace::Request(None),
-        )
-        .await
-        .unwrap();
-        observed.push((
-            working.chapter(&old).unwrap().entry.length,
-            matches!(resolved, Some(WritingScope::PermittedPrefix { .. })),
-            matches!(resolved, Some(WritingScope::NoLaterText { .. })),
-        ));
-    }
-    admin.batch_execute("ROLLBACK").await.unwrap();
-
-    assert_eq!(observed, [(0, true, false), (0, false, true)]);
 }

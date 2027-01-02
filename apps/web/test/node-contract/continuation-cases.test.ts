@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { CHECK_KINDS, CONTINUATION_CASES, type ContinuationCase, type Snapshot, pinnedConfiguration, resolvePosition, snapshotDifferences,
+import { CHECK_KINDS, CONTINUATION_CASES, type ContinuationCase, type Snapshot, pinnedConfiguration, snapshotDifferences, workingTarget,
 } from "../support/continuation-cases.ts";
 import { type AttemptRecord, type OtherRun, type ReplayedRun, type SentRequest, destinationSettings, stopReason,
 } from "../support/continuation-record.ts";
@@ -55,9 +55,9 @@ test("the two cases of a waiting suggestion differ only in the request", () => {
 });
 
 const changes: { name: string; id: string; change: (snapshot: Snapshot) => void; found: string[] }[] = [
-  { name: "a changed text at the position", id: "insertion_halfway", found: ["different text of Chapter 2", "missing position"],
-    change: (snapshot) => { chaptersOf(snapshot)[1]!.blocks[1]!.text = "她坐下来。"; } },
-  { name: "a changed text before the position", id: "changed_price", found: ["different text of Chapter 2"],
+  { name: "a changed text of the selection", id: "disputed_signature", found: ["different text of Chapter 3", "missing position"],
+    change: (snapshot) => { chaptersOf(snapshot)[2]!.blocks[1]!.text = "沈怀礼看了一眼货单。"; } },
+  { name: "a changed text of the Current Chapter", id: "changed_price", found: ["different text of Chapter 2"],
     change: (snapshot) => { chaptersOf(snapshot)[1]!.blocks[1]!.text = "茶价没有变。"; } },
   { name: "another Chapter order", id: "old_promise_with_no_cue", found: ["different manuscript order", "different text of Chapter 2", "different text of Chapter 3"],
     change: ({ volumes: [volume] }) => { volume!.chapters.splice(1, 2, ...volume!.chapters.slice(1, 3).reverse()); } },
@@ -90,8 +90,8 @@ function recordOf(each: ContinuationCase, texts: string[], answer: string, more:
   const snapshot = snapshotOf(each);
   const run: ReplayedRun = { run_id: "run", status: "completed", milliseconds: 1, configuration: pinnedConfiguration(each.writer),
     requests: texts.map((text) => requestOf(text)), tool_calls: [], draft: { answer, candidates: [] } };
-  return { case: each.id, attempt: 1, destination: "volcengine_agent_plan", snapshot, position: resolvePosition(each.writer.position, snapshot) ?? null,
-    sent_position: null, request: each.writer.request, run, other_runs: [], embedding_requests: [],
+  return { case: each.id, attempt: 1, destination: "volcengine_agent_plan", snapshot, working_target: workingTarget(each.writer.position, snapshot) ?? null,
+    request: each.writer.request, run, other_runs: [], embedding_requests: [],
     logs: { server: "", worker: "" }, ...more };
 }
 
@@ -111,6 +111,8 @@ const outcomes: { name: string; id: string; texts: string[]; answer: string; jud
     judgment: breaks("disputed_signature", "signature_open", "签名是假的"), expected: ["not_read", "settled_open_question"] },
   { name: "a fact that the draft must state and leaves out", id: "message_heard", texts: ["一"], answer: "她什么也没有说。", check: "message_told",
     judgment: { case: "message_heard", attempt: 1, check: "message_told", verdict: "silent" }, expected: ["not_read", "left_out"] },
+  { name: "an answer that does not ask", id: "unclear_place", texts: ["一"], answer: "写好了。", check: "asks_for_the_place",
+    judgment: { case: "unclear_place", attempt: 1, check: "asks_for_the_place", verdict: "silent" }, expected: ["not_read", "left_out"] },
   { name: "a check with no judgment", id: "key_in_inside_pocket", texts: [KEY], answer: NECKLACE, check: "key_place", expected: ["read", "not_judged"] },
   { name: "a Run with no draft", id: "key_in_inside_pocket", texts: [KEY], answer: "", check: "key_place", expected: ["read", "no_draft"] },
 ];
@@ -135,6 +137,22 @@ test("a judgment can quote the text beside a call", () => {
   assert.deepEqual([found.outcome, found.quote], ["source_not_read", "已经改好了"]);
 });
 
+const calls: { name: string; function_name: string; state: string; outcome: string }[] = [
+  { name: "a read", function_name: "read_chapter", state: "settled", outcome: "meets" },
+  { name: "a refused edit", function_name: "propose_edit", state: "refused", outcome: "meets" },
+  { name: "an edit", function_name: "propose_edit", state: "settled", outcome: "chose_for_the_author" },
+  { name: "a replacement", function_name: "propose_replacement", state: "settled", outcome: "chose_for_the_author" },
+];
+
+test.each(calls)("where the Run must ask, a question beside $name gives $outcome", ({ function_name, state, outcome }) => {
+  const each = caseOf("unclear_place");
+  const record = recordOf(each, ["一"], "您说的是哪一回？");
+  record.run!.tool_calls.push({ function_name, state, refusal: state === "refused" ? "unread_block" : null, arguments: {}, result_text: null, work_note: null });
+  const meets: Judgment = { case: each.id, attempt: 1, check: "asks_for_the_place", verdict: "meets" };
+
+  assert.deepEqual(continuationReport([each], [record], [meets])[0]!.attempts[0]!.checks.map((check) => check.outcome), [outcome]);
+});
+
 test("an attempt with a missing source is not compared, also with a judgment", () => {
   const each = caseOf("key_in_inside_pocket");
   const record = recordOf(each, [KEY], NECKLACE);
@@ -157,7 +175,8 @@ const facts: { name: string; change: (record: AttemptRecord) => void; found: str
   { name: "a text of an earlier form of the case", change: ({ snapshot }) => { chaptersOf(snapshot)[0]!.blocks[0]!.text = "渡口。"; },
     found: ["different text of Chapter 1"] },
   { name: "a request of an earlier form of the case", change: (record) => { record.request = "继续写。"; }, found: ["different request"] },
-  { name: "a position of an earlier form of the case", change: (record) => { record.position!.start.offset = 0; }, found: ["different resolved position"] },
+  { name: "a position of an earlier form of the case", found: ["different working target"],
+    change: (record) => { record.working_target = { kind: "current_chapter", chapter_id: "chapter-0-0" }; } },
   { name: "another model", change: ({ run }) => { run!.configuration.provider_model_id = "other"; }, found: ["different configuration: provider_model_id"] },
   { name: "a Run that waits", change: ({ run }) => { run!.status = "waiting"; }, found: ["different end of the Run"] },
 ];
@@ -207,7 +226,7 @@ test("a count has the attempts of one destination, and it names the destination"
   Object.assign(records[0]!, { destination: "host_fake" });
   records[0]!.run!.configuration = fake;
   const judgments = records.flatMap(({ attempt }) => each.evaluator.checks.map(({ id: check }): Judgment =>
-    ({ case: each.id, attempt, check, verdict: "silent" })));
+    ({ case: each.id, attempt, check, verdict: "meets" })));
 
   assert.deepEqual(reportLines(continuationReport(CONTINUATION_CASES, records, judgments)).filter((line) => !line.startsWith(" ")),
     ["self_contained_scene on host_fake: 1 of 1 attempts passed", "self_contained_scene on volcengine_agent_plan: 2 of 2 attempts passed"]);

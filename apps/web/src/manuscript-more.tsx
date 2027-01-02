@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import type { InsertionPoint } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { HistoryMove } from "./chapter-edit-history.ts";
 import type { KeptCaret } from "./kept-caret.ts";
 import { MAC } from "./manuscript-tiptap-adapter.ts";
@@ -21,8 +20,6 @@ export interface HistoryControls {
   /** The selection with its open card. The card gives its text away, so its end keeps none. */
   takeCard?(): KeptCaret | undefined;
   showCaret?(caret: KeptCaret): void;
-  /** The caret that an act of the author gave, for a request. */
-  insertionPoint?(): InsertionPoint | undefined;
 }
 
 const KEYS = MAC ? { undo: "⌘Z", redo: "⇧⌘Z" } : { undo: "Ctrl+Z", redo: "Ctrl+Shift+Z" };

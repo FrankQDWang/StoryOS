@@ -23,11 +23,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 1,
-      "block": 3,
-      "offset": 48,
-      "text_before": "把帽子往桌上一放。"
+      "kind": "current_chapter",
+      "chapter": 1
     },
     "request": "接着写这一场。让周全当着茶馆里的人，把那句谎话再说一遍。"
   },
