@@ -149,12 +149,11 @@ pub(crate) const EARLIER_MAPPING: &str = "storyos.volcengine-agent-plan.response
 /// or Memory item and no Tool output.
 pub(crate) fn tool_loop_instructions() -> String {
     format!(
-        "{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}",
+        "{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}",
         crate::wire::TOOL_LOOP_INSTRUCTIONS,
         crate::step_limit_wire::author_limit_paragraph(storyos_core::MAX_RUN_STEPS),
         crate::wire::TOOL_LOOP_RULES_INSTRUCTIONS,
         crate::wire::WRITING_RULES_INSTRUCTION,
-        crate::stated_facts_wire::STATED_FACTS_INSTRUCTION,
         crate::story_knowledge_wire::STORY_KNOWLEDGE_INSTRUCTION,
         crate::text_place_wire::TEXT_PLACE_INSTRUCTION,
         crate::wire::READ_TOOL_RESULT_INSTRUCTION,
