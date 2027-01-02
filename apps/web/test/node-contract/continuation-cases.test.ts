@@ -47,8 +47,8 @@ test("the scene of the old promise has no two characters in sequence of the word
 });
 
 const changes: { name: string; id: string; change: (snapshot: Snapshot) => void; found: string[] }[] = [
-  { name: "a changed text of the selection", id: "waiting_suggestion", found: ["different text of Chapter 2", "missing position"],
-    change: (snapshot) => { chaptersOf(snapshot)[1]!.blocks[1]!.text = "“表是我外公的。”"; } },
+  { name: "a changed text of the selection", id: "disputed_signature", found: ["different text of Chapter 3", "missing position"],
+    change: (snapshot) => { chaptersOf(snapshot)[2]!.blocks[1]!.text = "沈怀礼看了一眼货单。"; } },
   { name: "a changed text of the Current Chapter", id: "changed_price", found: ["different text of Chapter 2"],
     change: (snapshot) => { chaptersOf(snapshot)[1]!.blocks[1]!.text = "茶价没有变。"; } },
   { name: "another Chapter order", id: "old_promise_with_no_cue", found: ["different manuscript order", "different text of Chapter 2", "different text of Chapter 3"],
