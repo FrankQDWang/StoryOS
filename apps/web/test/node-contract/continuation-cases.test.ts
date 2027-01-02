@@ -46,7 +46,7 @@ test("the scene of the old promise has no two characters in sequence of the word
   assert.deepEqual(pairs.filter((pair) => /^\p{Script=Han}{2}$/u.test(pair) && scene.includes(pair)), []);
 });
 
-test("the two cases of a waiting suggestion differ only in the words of the request", () => {
+test("the two cases of a waiting suggestion differ only in the request", () => {
   const [asks, plain] = [caseOf("waiting_suggestion"), caseOf("waiting_suggestion_plain")];
 
   assert.deepEqual({ ...plain.writer, request: asks.writer.request }, asks.writer);

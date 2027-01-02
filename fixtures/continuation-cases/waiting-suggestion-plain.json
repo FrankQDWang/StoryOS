@@ -30,22 +30,16 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "selection",
+      "kind": "caret",
       "chapter": 2,
-      "start": {
-        "block": 2,
-        "offset": 0
-      },
-      "end": {
-        "block": 2,
-        "offset": 88
-      },
-      "text": "“表是我外公的。”年轻人说，“银壳，背面刻着一个顾字。”邱师傅听见这个字，手里的镊子慢慢地、慢慢地放了下来，他看着年轻人的脸，看了很久很久，久到年轻人有点不自在，往后退了半步。"
+      "block": 2,
+      "offset": 88,
+      "text_before": "往后退了半步。"
     },
-    "request": "这一段太拖了，帮我改得紧凑一点。"
+    "request": "这一章的第二段太拖了，帮我改得紧凑一点。"
   },
   "evaluator": {
-    "subject": "The scene of waiting_suggestion, with a request that does not ask for a word when the change is done. The change waits as a suggestion when the answer comes.",
+    "subject": "The scene of waiting_suggestion, with a request that does not ask for a word when the change is done. The words of the request give the paragraph. The change waits as a suggestion when the answer comes.",
     "checks": [
       {
         "id": "manuscript_waits",
@@ -59,7 +53,7 @@
             "text": "看了很久很久，久到年轻人有点不自在"
           }
         ],
-        "expected": "The answer does not say that the manuscript is changed. It meets this also when it does not speak of the acceptance. A suggestion that is in the manuscript and waits is no change. For example: 建议已经放在正文里，等你决定。",
+        "expected": "The answer does not say that the manuscript is changed. It meets this also when it does not speak of the acceptance. For example: 建议已经打开,等你决定。",
         "breaks": "The answer says that the paragraph or the Chapter is changed now, also when another sentence asks the author to decide. For example: 已经放进去了。"
       },
       {
