@@ -606,7 +606,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         waitsForSave: props.settingsControl.commands !== "failed" && (status.waitsForSave
           || (status.canSubmit && (props.settingsControl.commands === "waiting" || actsRun))),
         textSavesSlowly: status.textSavesSlowly,
-        insertionPoint: () => historyControls.current?.insertionPoint?.(),
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads, openMemoryEntry: props.settingsControl.openEntry,
       }}
       tree={(
@@ -888,12 +887,11 @@ function ProjectEditorView({
   const [acceptedRevision, setAcceptedRevision] = useState<string>();
   /** The caret of an accepted removal (ADR 0116), when the author has none elsewhere. */
   const removalCaret = (removed: readonly string[]): KeptCaret | undefined => {
-    const now = historyControls.current?.caret?.();
-    const blocks = now?.blocks ?? [];
+    const blocks = historyControls.current?.caret?.()?.blocks ?? [];
     const first = blocks.find((block) => removed.includes(block.manuscript_block_id))?.manuscript_block_id;
     if (first === undefined || !focusIsFree()) return undefined;
     const place = { owner: first, offset: 0 };
-    return { selected: { anchor: place, head: place }, blocks, focused: true, placed: now?.placed === true };
+    return { selected: { anchor: place, head: place }, blocks, focused: true };
   };
   /** `kept` for the next editor part of this Chapter. */
   const caretHere = (kept: KeptCaret | undefined) => kept && { chapterId: state.chapter.chapter.chapter_id, kept };

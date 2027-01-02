@@ -211,7 +211,6 @@ mod editor_session_acknowledgement;
 mod embedding_attempt;
 mod export_work;
 mod get_proposal;
-mod insertion_point;
 mod intent_pass;
 mod list_projects;
 mod listed_chapters;

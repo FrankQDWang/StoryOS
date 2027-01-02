@@ -31,32 +31,29 @@ pub(super) fn requested_run(
     let input = &body.create_agent_run_input;
     let form = input.form().ok_or_else(invalid_request_shape)?;
     let reasoning_effort = admit_reasoning_effort(&destination, input.reasoning_effort.as_deref())?;
-    let (conversation, author_message, working_target, insertion_point, skill_selections) =
-        match form {
-            contracts::CreateAgentRunForm::Version {
-                conversation_id,
-                run_id,
-            } => {
-                return Ok(RequestedRun::Version(VersionRequest {
-                    conversation_id: canonical_uuid(conversation_id)?,
-                    run_id: canonical_uuid(run_id)?,
-                    reasoning_effort,
-                }));
-            }
-            contracts::CreateAgentRunForm::Message {
-                conversation,
-                author_message,
-                working_target,
-                insertion_point,
-                skill_selections,
-            } => (
-                conversation,
-                author_message,
-                working_target,
-                insertion_point,
-                skill_selections,
-            ),
-        };
+    let (conversation, author_message, working_target, skill_selections) = match form {
+        contracts::CreateAgentRunForm::Version {
+            conversation_id,
+            run_id,
+        } => {
+            return Ok(RequestedRun::Version(VersionRequest {
+                conversation_id: canonical_uuid(conversation_id)?,
+                run_id: canonical_uuid(run_id)?,
+                reasoning_effort,
+            }));
+        }
+        contracts::CreateAgentRunForm::Message {
+            conversation,
+            author_message,
+            working_target,
+            skill_selections,
+        } => (
+            conversation,
+            author_message,
+            working_target,
+            skill_selections,
+        ),
+    };
     let (conversation, conversation_id, place) = match conversation {
         contracts::MessageConversation::New => (
             ConversationSelection::New,
@@ -95,7 +92,6 @@ pub(super) fn requested_run(
             place,
             author_message,
             working_target,
-            insertion_point,
             skill_selections,
             reasoning_effort,
         },
@@ -106,9 +102,9 @@ pub(super) fn requested_run(
     .map(|input| RequestedRun::Message(Box::new(input)))
 }
 
-/// The input of a version: the message, the Working Target, the Insertion Point, and the Skill
-/// selections of the first version of the turn, and the Reasoning Effort of the request. A missing
-/// Conversation and a Run outside it get the refusal of Core.
+/// The input of a version: the message, the Working Target, and the Skill selections of the first
+/// version of the turn, and the Reasoning Effort of the request. A missing Conversation and a Run
+/// outside it get the refusal of Core.
 pub(super) async fn version_input(
     store: &storyos_adapter_postgres::PostgresProjectReader,
     scope: &storyos_application::ProjectScope,
@@ -150,7 +146,6 @@ fn stored_turn_input(
     let Some(contracts::CreateAgentRunForm::Message {
         author_message,
         working_target,
-        insertion_point,
         skill_selections,
         ..
     }) = request.create_agent_run_input.form()
@@ -168,7 +163,6 @@ fn stored_turn_input(
             },
             author_message,
             working_target,
-            insertion_point,
             skill_selections,
             reasoning_effort: version.reasoning_effort,
         },
@@ -194,7 +188,6 @@ struct RunMessage<'a> {
     place: RunPlace,
     author_message: &'a contracts::AuthorMessage,
     working_target: &'a contracts::AssistanceWorkingTarget,
-    insertion_point: Option<&'a contracts::InsertionPoint>,
     skill_selections: Option<&'a [contracts::SkillPackageReference]>,
     reasoning_effort: Option<storyos_core::ReasoningEffort>,
 }
@@ -245,9 +238,6 @@ fn run_input(
         }
     };
     valid_uuid(chapter_id)?;
-    let insertion_point = (message.insertion_point)
-        .map(|point| super::selection_references::insertion_point(chapter_id, point))
-        .transpose()?;
     let skill_selections = super::skill_selections::resolve(message.skill_selections)?;
     Ok(CreateAgentRunInput {
         conversation: message.conversation,
@@ -255,7 +245,6 @@ fn run_input(
         chapter_id: chapter_id.clone(),
         passage_targets,
         selection_references,
-        insertion_point,
         run_id: Uuid::now_v7().to_string(),
         conversation_id: message.conversation_id,
         project_agent_id: Uuid::now_v7().to_string(),

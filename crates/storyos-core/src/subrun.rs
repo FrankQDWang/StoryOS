@@ -72,7 +72,6 @@ pub fn assemble_subrun_context(input: &SubrunAssembly<'_>) -> CurrentPassageAsse
             memory_revision: None,
             changed_chapters: Vec::new(),
             continued_changed_chapters: Vec::new(),
-            writing_scope: None,
             instruction: InstructionBindingInput::Absent,
             destination_identity: input.destination_identity.to_owned(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,

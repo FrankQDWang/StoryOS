@@ -37,7 +37,6 @@ fn requirement(input: &CurrentPassageAssembly) -> OperationRequirementRecord {
         memory_revision: None,
         changed_chapters: Vec::new(),
         continued_changed_chapters: Vec::new(),
-        writing_scope: None,
         instruction: input.instruction.clone(),
         destination_identity: input.destination_identity.clone(),
         item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,
@@ -341,8 +340,7 @@ fn blocks_a_working_target_without_an_exact_revision() {
 
 #[test]
 fn persisted_assembly_record_roundtrips() {
-    let mut record = assemble_current_passage_context(&complete_input());
-    record.operation_requirement.writing_scope = Some(crate::WritingScope::WholeBookReview);
+    let record = assemble_current_passage_context(&complete_input());
     assert_eq!(
         decode_assembly_record(&encode_assembly_record(&record)).expect("payload"),
         record

@@ -284,7 +284,6 @@ pub(crate) async fn advance(
             receipt_id: &input.receipt_id,
             decision_position: &position,
             passage_targets: requirement.passage_targets.as_deref(),
-            place: storyos_core::GivenPlace::StepBefore(requirement.writing_scope.as_ref()),
             skill_requirements: requirement
                 .skill_requirements
                 .as_deref()

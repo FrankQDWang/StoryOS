@@ -200,9 +200,6 @@ pub struct OperationRequirementRecord {
     /// The same, with the reads of the earlier Runs too whose responses the request can continue.
     /// `changed_chapters_of` gives the Chapters of a request.
     pub continued_changed_chapters: Vec<i64>,
-    /// The manuscript text that a Run of the author can use. Each RunStep resolves it again. A record
-    /// from before it, a background Run, and a Run whose Chapter left the manuscript have none.
-    pub writing_scope: Option<super::WritingScope>,
     pub instruction: InstructionBindingInput,
     pub destination_identity: String,
     pub item_token_limit: u64,
@@ -368,7 +365,6 @@ pub fn assemble_current_passage_context(
             memory_revision: None,
             changed_chapters: Vec::new(),
             continued_changed_chapters: Vec::new(),
-            writing_scope: None,
             instruction: input.instruction.clone(),
             destination_identity: input.destination_identity.clone(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,

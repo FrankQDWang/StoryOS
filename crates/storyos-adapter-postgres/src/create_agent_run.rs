@@ -251,15 +251,6 @@ impl ProjectCommand for CreateAgentRunInput {
         {
             return Err(refused(CreateAgentRunRefusal::WorkingTargetUnavailable));
         }
-        let insertion_point = match &self.insertion_point {
-            Some(point) => Some(
-                crate::insertion_point::follow(client, scope, working, point)
-                    .await
-                    .map_err(sequence_error)?
-                    .ok_or_else(|| refused(CreateAgentRunRefusal::InvalidChapterJoin))?,
-            ),
-            None => None,
-        };
         // `earlier_skills` is empty when no Run comes before the new Run. A branch carries the
         // Skills of the path that ends at its branch point (ADR 0137).
         let earlier = (reads.earlier_skills.iter())
@@ -278,7 +269,6 @@ impl ProjectCommand for CreateAgentRunInput {
             decision_position: "0",
             passage_targets: self.passage_targets.as_deref(),
             selection_references: references,
-            place: storyos_core::GivenPlace::Request(insertion_point.as_ref()),
             skill_requirements: &skill_requirements,
             memory_revision: reads.memory_revision,
             tool_results: None,

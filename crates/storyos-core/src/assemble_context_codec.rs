@@ -76,18 +76,10 @@ pub fn encode_assembly_record(record: &CurrentPassageAssemblyRecord) -> serde_js
     if let Some(revision) = record.operation_requirement.memory_revision {
         payload["operation_requirement"]["memory_revision"] = serde_json::json!(revision);
     }
-    // The Chapters of the Working text with no prose, for the comparison of a later Run (ADR 0173). A part of
-    // a Block is no read of it.
-    let limited_blocks = &record.operation_requirement.limited_blocks;
-    let is_whole = |block_id: &String| {
-        !(limited_blocks.iter())
-            .any(|limited| limited.is_part() && limited.manuscript_block_id == *block_id)
-    };
+    // The Chapters of the Working text with no prose, for the comparison of a later Run (ADR 0173).
     let shown: Vec<crate::ShownChapter> = (crate::request_chapters(record).into_iter())
         .map(|chapter| crate::ShownChapter {
             open_candidates: None,
-            read_blocks: (chapter.read_blocks)
-                .map(|blocks| blocks.into_iter().filter(is_whole).collect()),
             ..chapter
         })
         .collect();
@@ -107,9 +99,6 @@ pub fn encode_assembly_record(record: &CurrentPassageAssemblyRecord) -> serde_js
         if !chapters.is_empty() {
             payload["operation_requirement"][name] = serde_json::json!(chapters);
         }
-    }
-    if let Some(writing_scope) = &record.operation_requirement.writing_scope {
-        payload["operation_requirement"]["writing_scope"] = serde_json::json!(writing_scope);
     }
     if let Some(resolution) = record.operation_requirement.ordinary_resolution {
         payload["operation_requirement"]["ordinary_resolution"] = serde_json::json!({
@@ -234,11 +223,6 @@ pub fn decode_assembly_record(value: &serde_json::Value) -> Option<CurrentPassag
             continued_changed_chapters: decode_addresses(
                 requirement.get("continued_changed_chapters"),
             )?,
-            writing_scope: requirement
-                .get("writing_scope")
-                .map(|value| serde_json::from_value(value.clone()))
-                .transpose()
-                .ok()?,
             ordinary_resolution: match requirement.get("ordinary_resolution") {
                 Some(value) if value["profile_revision"] == crate::ORDINARY_PASSAGE_PROFILE => {
                     Some(serde_json::from_value(value["disposition"].clone()).ok()?)

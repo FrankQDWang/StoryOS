@@ -182,7 +182,6 @@ pub fn assemble_memory_capture_context(
             memory_revision: None,
             changed_chapters: Vec::new(),
             continued_changed_chapters: Vec::new(),
-            writing_scope: None,
             instruction: InstructionBindingInput::Absent,
             destination_identity: input.destination_identity.clone(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,

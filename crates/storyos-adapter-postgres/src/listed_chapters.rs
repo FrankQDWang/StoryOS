@@ -23,8 +23,6 @@ pub(crate) struct ListedChapter {
     pub(crate) blocks: Vec<ManuscriptBlock>,
     /// The stored text of a head in the old form that `WorkingChapters::upgrade` gives its Block.
     old_form: Option<String>,
-    /// The character count of a text in the old form, which the `length` of the entry does not have.
-    pub(crate) old_form_length: u64,
 }
 
 /// The Chapters and the reserved Blocks of the Project, for the working text of a RunStep.
@@ -105,7 +103,6 @@ impl WorkingChapters {
                         .await
                         .map_err(agent_run_database_error)?;
                 chapter.entry.length = character_count(&chapter.blocks);
-                chapter.old_form_length = 0;
             }
         }
         Ok(())
@@ -195,8 +192,7 @@ async fn read_chapters(
         "SELECT live.volume_id, live.chapter_id, live.volume_title, live.title, live.revision_id,
                 counted.characters,
                 CASE WHEN named.text OR counted.characters IS NULL THEN live.stored END,
-                CASE WHEN named.text OR counted.characters IS NULL THEN live.member_ids END,
-                CASE WHEN counted.old_form THEN char_length(live.stored)::bigint ELSE 0 END
+                CASE WHEN named.text OR counted.characters IS NULL THEN live.member_ids END
            FROM ({CHAPTER_BLOCKS_SELECT_FROM_WHERE} {condition} OFFSET 0
                 ) AS live(volume_id, chapter_id, stored, member_ids, volume_title, title,
                           revision_id, volume_order, chapter_order)
@@ -217,9 +213,7 @@ async fn read_chapters(
                         THEN parsed.payload->'blocks' END) WITH ORDINALITY AS block(value, place)
                 HAVING array_agg(block.value->>'manuscript_block_id' ORDER BY block.place)
                        = live.member_ids)
-              END::bigint AS characters,
-              ltrim(live.stored, E' \\t\\n\\r') NOT LIKE '{{%'
-                AND cardinality(live.member_ids) <> 1 AS old_form OFFSET 0) AS counted
+              END::bigint AS characters OFFSET 0) AS counted
           ORDER BY live.volume_order, live.chapter_order"
     );
     let format = serde_json::json!({
@@ -267,7 +261,6 @@ async fn read_chapters(
                 },
                 head_revision_id: row.get(/*idx*/ 4),
                 old_form: stored.filter(|_| blocks.is_empty()),
-                old_form_length: row.get::<_, i64>(/*idx*/ 8).unsigned_abs(),
                 blocks,
             })
         })
