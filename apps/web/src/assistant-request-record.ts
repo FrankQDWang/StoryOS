@@ -7,9 +7,10 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
-  CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
+  CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, MODEL_SETTINGS_CHANGED_SENTENCE, NO_CREDENTIAL_SENTENCE,
+  PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, refusesAgain, runResults,
-  settledRun, keptRun, stoppedWithoutResult, failedCallLines, type ShownRun,
+  settledRun, keptRun, stoppedWithoutResult, stopSentence, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView, turnBefore } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -331,7 +332,7 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
 }
 
 export function resultText(run: ShownRun): string | undefined {
-  if (stoppedWithoutResult(run)) return NO_RESULT_SENTENCE;
+  if (stoppedWithoutResult(run)) return stopSentence(run);
   switch (run.decision.kind) {
     case "advisory":
       return run.decision.text;
@@ -355,6 +356,11 @@ export function resultText(run: ShownRun): string | undefined {
           return PREVIOUS_REQUEST_UNRESOLVED_SENTENCE;
         case "research_tool_unavailable":
           return RESEARCH_TOOL_UNAVAILABLE_SENTENCE;
+        case "destination_credential_unavailable":
+          return NO_CREDENTIAL_SENTENCE;
+        case "model_use_binding_stale":
+        case "model_registration_drift":
+          return MODEL_SETTINGS_CHANGED_SENTENCE;
         default:
           return "本次请求未能执行。";
       }
@@ -408,6 +414,7 @@ function openedExchange(row: ProjectConversationRun, conversationId: string)
     // The Receipt time of the Run is its start time.
     started_at: row.created_at,
     ...(row.ended_at === undefined ? {} : { ended_at: row.ended_at }),
+    ...(row.stop_reason === undefined ? {} : { stop_reason: row.stop_reason }),
     ...(row.timeline === undefined ? {} : { timeline: row.timeline }),
     ...(row.unknown_calls === undefined ? {} : { unknown_calls: row.unknown_calls }),
   };

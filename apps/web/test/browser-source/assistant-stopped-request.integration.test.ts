@@ -9,6 +9,8 @@ import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenar
 
 const RUN = "018f0000-0000-7001-8000-000000000c61";
 const ATTEMPT = "018f0000-0000-7001-8000-000000000c62";
+const NO_COMPLETE_ANSWER = "请求已经发出，但没有收到完整的回答，正文没有改动。请重新发送。";
+const SETTINGS_CHANGED = "等待期间模型设置有了更新，请求没有发出，正文没有改动。请重新发送。";
 const NO_RESULT = "没有收到这次的结果，正文没有改动。请重新发送。";
 
 const retrieval = {
@@ -26,17 +28,33 @@ const successor = (disposition: string) => ({
 });
 
 it.each([
-  ["an unknown outcome that waits", { status: "waiting", original_result_retrieval: retrieval }, NO_RESULT, true],
-  ["a paused successor", { status: "paused", original_result_retrieval: retrieval,
-    unknown_create_successor: { ...successor("paused"), pause_reason: "budget_insufficient" } }, NO_RESULT, true],
+  ["an unknown outcome that waits", { status: "waiting", stop_reason: "no_complete_answer", original_result_retrieval: retrieval },
+    NO_COMPLETE_ANSWER, true],
+  ["a paused successor", { status: "paused", stop_reason: "no_complete_answer", original_result_retrieval: retrieval,
+    unknown_create_successor: { ...successor("paused"), pause_reason: "budget_insufficient" } },
+  NO_COMPLETE_ANSWER, true],
   // A continuation whose ToolCall effect is unknown pauses before its fence (ADR 0088).
-  ["a paused continuation successor", { status: "paused", original_result_retrieval: retrieval,
+  ["a paused continuation successor", { status: "paused", stop_reason: "no_complete_answer", original_result_retrieval: retrieval,
     unknown_create_successor: { ...successor("paused"), pause_reason: "unresolved_effect",
-      predecessor_fenced: false, allowance_consumed: false } }, NO_RESULT, true],
+      predecessor_fenced: false, allowance_consumed: false } }, NO_COMPLETE_ANSWER, true],
+  // No record proves the cause of a cut response below its output limit.
   ["a successor with no result", { status: "completed", original_result_retrieval: retrieval,
     unknown_create_successor: successor("dispatched") }, NO_RESULT, true],
   // A `finish` call with an empty answer gives the Run no result (ADR 0111).
   ["a completed Run with no result", { status: "completed" }, NO_RESULT, true],
+  ["a request that did not leave StoryOS", { status: "completed", stop_reason: "not_sent" }, "没有连上模型服务，请求没有发出，正文没有改动。请稍后重新发送。", true],
+  ["a successor that the model destination refused", { status: "completed", stop_reason: "destination_refused",
+    original_result_retrieval: retrieval, unknown_create_successor: successor("dispatched") },
+  "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。", true],
+  ["a response that used all its output tokens", { status: "completed", stop_reason: "output_limit" },
+    "这次的思考和回答超过了单次长度上限，没有写完，正文没有改动。请把要求拆小后重新发送。", true],
+  ["a last step with no text", { status: "completed", stop_reason: "step_limit" }, "步数已用完，没有给出回答，正文没有改动。请把要求拆小后重新发送。", true],
+  ["a request with no model service key", { status: "refused",
+    decision: { kind: "execution_refused", capability: "destination_credential_unavailable" } }, "没有可用的模型服务密钥，请求没有发出，正文没有改动。", true],
+  ["a request that waited during a change of the model binding", { status: "refused",
+    decision: { kind: "execution_refused", capability: "model_use_binding_stale" } }, SETTINGS_CHANGED, true],
+  ["a request that waited during a change of the Model Registration", { status: "refused",
+    decision: { kind: "execution_refused", capability: "model_registration_drift" } }, SETTINGS_CHANGED, true],
   // The Server gave this refusal before #2656. An old record keeps its sentence.
   ["a request after one with no result", { status: "refused",
     decision: { kind: "execution_refused", capability: "expiry_rebuild_unknown_create" } },

@@ -56,6 +56,10 @@ pub struct SubrunEntryInspect {
     pub subrun_id: String,
     pub title: String,
     pub state: SubrunStateInspect,
+    // The proved cause of the state `no_result`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stop_reason: Option<crate::StopReasonInspect>,
 }
 
 /// One entry of the RunSteps of a Subrun. No entry has a Chapter text, a passage text, or a
@@ -90,6 +94,10 @@ pub struct GetSubrunResponse {
     pub title: String,
     pub brief: String,
     pub state: SubrunStateInspect,
+    // The proved cause of the state `no_result`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stop_reason: Option<crate::StopReasonInspect>,
     pub step_count: u32,
     pub steps: Vec<SubrunStepInspect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

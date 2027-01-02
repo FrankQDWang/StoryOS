@@ -110,6 +110,8 @@ pub struct AgentRunRecord {
     pub started_at: String,
     /// The stored time of the settlement that ended the Run, as UTC text, when it has one.
     pub ended_at: Option<String>,
+    /// The proved cause of an end with no final answer. Only the Run read has it.
+    pub stop_reason: Option<storyos_core::StopReason>,
     pub context: AgentRunContext,
     pub decision: AgentRunDecisionInspect,
     /// Each result of the Run in the order in which the model made it. Only the Run read has it.
@@ -464,6 +466,7 @@ pub struct SubrunEntry {
     pub subrun_id: String,
     pub title: String,
     pub state: storyos_core::SubrunState,
+    pub stop_reason: Option<storyos_core::StopReason>,
 }
 
 /// The record of one Subrun (ADR 0103). `step_count` is the count of its RunSteps that
@@ -474,6 +477,7 @@ pub struct SubrunRecord {
     pub title: String,
     pub brief: String,
     pub state: storyos_core::SubrunState,
+    pub stop_reason: Option<storyos_core::StopReason>,
     pub step_count: u32,
     pub steps: Vec<storyos_core::SubrunStep>,
     pub answer: Option<String>,

@@ -9,8 +9,8 @@ use storyos_application::{
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
     ADVISORY_TEXT, AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, AgentRunStatus, CallValidationRefusal,
-    DeploymentDestination, IntakeRefusal, NativeStreamItem, RESEARCH_TOOL_OFFER, StreamItemRole,
-    StreamItemState, ToolChoice,
+    DeploymentDestination, IntakeRefusal, NativeStreamItem, RESEARCH_TOOL_OFFER, StopReason,
+    StreamItemRole, StreamItemState, ToolChoice,
 };
 
 use crate::shared_tests::agent_run_finish_rule::{
@@ -463,10 +463,20 @@ async fn the_last_of_24_run_steps_gives_its_text_as_the_final_answer_and_execute
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let cases = [
-        (["2d7", "2d8"], "SCRIPT:never_finish", json!(LIMIT_ANSWER)),
-        (["2d9", "2da"], "SCRIPT:never_finish_quietly", Value::Null),
+        (
+            ["2d7", "2d8"],
+            "SCRIPT:never_finish",
+            json!(LIMIT_ANSWER),
+            None,
+        ),
+        (
+            ["2d9", "2da"],
+            "SCRIPT:never_finish_quietly",
+            Value::Null,
+            Some(StopReason::StepLimit),
+        ),
     ];
-    for (prefixes, message, expected_answer) in cases {
+    for (prefixes, message, expected_answer, stop_reason) in cases {
         let (scope, _, _, run_id) =
             tool_loop_run(&store, &admin, prefixes, message, None, false).await;
         let steps = steps(&admin, &run_id).await;
@@ -491,12 +501,14 @@ async fn the_last_of_24_run_steps_gives_its_text_as_the_final_answer_and_execute
                 (calls.len(), calls.last().map(|call| call[0].clone())),
                 record.status,
                 answer,
+                record.stop_reason,
             ),
             (
                 expected_choices,
                 (46, Some(json!(22))),
                 AgentRunStatus::Completed,
-                expected_answer
+                expected_answer,
+                stop_reason,
             ),
             "{message}"
         );

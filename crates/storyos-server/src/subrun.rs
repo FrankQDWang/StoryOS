@@ -48,6 +48,7 @@ pub(super) async fn read_subrun(
         title: record.title,
         brief: record.brief,
         state: subrun_state(record.state),
+        stop_reason: (record.stop_reason).map(super::agent_run_shown::stop_reason),
         step_count: record.step_count,
         steps: record.steps.into_iter().map(subrun_step).collect(),
         answer: record.answer,

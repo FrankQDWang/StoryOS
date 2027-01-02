@@ -7,11 +7,13 @@ use storyos_application::{
     CallPlace, CreateAgentRunError, PlacedSubrun, ProjectScope, SubrunEntry, SubrunRecord,
 };
 use storyos_core::{
-    HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC,
-    SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC, StoredManuscriptCall,
+    AgentRunKind, HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC,
+    READ_MEMORY_ENTRY_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC,
+    StoredManuscriptCall,
 };
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
+use crate::stop_reason::{blank_finish, stop_facts, stop_reason};
 use crate::subrun::{subrun_end, subrun_end_columns};
 
 // A private read of one text must use the same selection as the Subrun panel.
@@ -38,7 +40,9 @@ pub(crate) async fn load_entries(
             concat!(
                 "SELECT request.subrun_run_id::text, request.title, ",
                 subrun_end_columns!(),
-                ", call.decision_position::text, call.call_position::text FROM storyos.subrun_requests AS request
+                ", call.decision_position::text, call.call_position::text, ",
+                stop_facts!("subrun", blank_finish!("subrun")),
+                " FROM storyos.subrun_requests AS request
                   JOIN storyos.tool_calls AS call
                     ON (call.owner_user_id, call.project_id, call.tool_call_id) =
                        (request.owner_user_id, request.project_id, request.parent_tool_call_id)
@@ -60,10 +64,12 @@ pub(crate) async fn load_entries(
         .map_err(agent_run_database_error)?;
     let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
+        let end = subrun_end(row, 2).ok_or_else(damaged)?;
         let entry = SubrunEntry {
             subrun_id: row.get(/*idx*/ 0),
             title: row.get(/*idx*/ 1),
-            state: storyos_core::subrun_state(subrun_end(row, 2).ok_or_else(damaged)?),
+            state: storyos_core::subrun_state(end),
+            stop_reason: stop_reason(AgentRunKind::Subrun, end.status, row.get(/*idx*/ 7))?,
         };
         entries.push(PlacedSubrun {
             place: CallPlace {
@@ -100,7 +106,9 @@ pub(crate) async fn read(
                       AND attempt.attempt_role IN ('decision', 'successor')
                       AND attempt.dispatch_state = 'settled'
                       -- A request that was not submitted or that was rejected has no response.
-                      AND NOT attempt.payload ?| array['submission', 'rejection'])
+                      AND NOT attempt.payload ?| array['submission', 'rejection']), ",
+                stop_facts!("subrun", blank_finish!("subrun")),
+                "
                   FROM storyos.subrun_requests AS request
                   JOIN storyos.agent_runs AS subrun
                     ON (subrun.owner_user_id, subrun.project_id, subrun.run_id) =
@@ -180,6 +188,7 @@ pub(crate) async fn read(
         title: row.get(/*idx*/ 0),
         brief: row.get(/*idx*/ 1),
         state,
+        stop_reason: stop_reason(AgentRunKind::Subrun, end.status, row.get(/*idx*/ 6))?,
         step_count: u32::try_from(row.get::<_, i64>(/*idx*/ 5)).map_err(agent_run_parse_error)?,
         steps: storyos_core::subrun_steps(&texts, &calls),
         // Only a `completed` Subrun has its final answer.

@@ -55,6 +55,11 @@ pub enum ToolUseInspect {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         passages: Option<u32>,
+        // The exact terms of the call when the search by meaning was not available, so the result has
+        // only the passages with these terms. The list can be empty. No field for each other call.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        exact_terms: Option<Vec<String>>,
     },
     /// A `read_memory_entry` call. The title is the title at the time of the read, and the entry
     /// is the entry that the read gave.

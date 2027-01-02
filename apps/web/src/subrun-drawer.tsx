@@ -6,6 +6,7 @@ import {
   type SubrunStepInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "./answer-text.tsx";
+import { noConclusion } from "./assistant-run-outcome.ts";
 import { FIRST_WAIT_MS, LAST_WAIT_MS, failureOf } from "./run-watch.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
@@ -16,10 +17,10 @@ const SUBRUN_MAX_RUN_STEPS = 12;
  * The state text of the drawer. A working Subrun names its RunStep in work: `step_count` has only the RunSteps with a
  * settled response, so the RunStep in work is the next one.
  */
-function stateText({ state, step_count: count }: GetSubrunResponse): string {
+function stateText({ state, step_count: count, stop_reason: reason }: GetSubrunResponse): string {
   if (state === "working") return `进行中 · 第 ${Math.min(count + 1, SUBRUN_MAX_RUN_STEPS)} 步`;
   if (state === "completed") return `已完成 · ${count} 步`;
-  return state === "no_result" ? "没有结论" : "已停止";
+  return state === "no_result" ? noConclusion(reason) : "已停止";
 }
 
 /** The lines of the steps: `chapter_read` entries that follow one another are one line. */

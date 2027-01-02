@@ -23,7 +23,8 @@ pub(super) async fn load_agent_run(
     };
     let row = client
         .query_opt(
-            "SELECT run.project_agent_id::text, run.conversation_id::text,
+            concat!(
+                "SELECT run.project_agent_id::text, run.conversation_id::text,
                     run.memory_settings_revision::text, run.run_id::text, run.status,
                     run.settlement::text,
                     attempt.model_attempt_id::text, attempt.destination_attempt_id::text,
@@ -38,7 +39,9 @@ pub(super) async fn load_agent_run(
                     settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,
                     registration.model_kind,
                     to_char(receipt.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
+                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), ",
+                crate::stop_reason::stop_facts!("run"),
+                "
                FROM storyos.agent_runs AS run
                JOIN storyos.model_registration_revisions AS registration
                  ON registration.model_registration_revision = run.model_registration_revision
@@ -59,7 +62,8 @@ pub(super) async fn load_agent_run(
                 AND run.project_id = $2::text::uuid
                 AND run.run_id = $3::text::uuid
                 -- A background Run is not a Run of the author (ADR 0094).
-                AND run.run_kind = $5",
+                AND run.run_kind = $5"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
@@ -172,6 +176,10 @@ pub(super) async fn load_agent_run(
         status,
         started_at: row.get(/*idx*/ 18),
         ended_at: row.get(/*idx*/ 19),
+        stop_reason: match requested_attempt {
+            None => crate::stop_reason::stop_reason(AgentRunKind::Author, status, row.get(20))?,
+            Some(_) => None,
+        },
         context: storyos_application::AgentRunContext {
             joinable_block_ids: payload
                 .as_ref()
