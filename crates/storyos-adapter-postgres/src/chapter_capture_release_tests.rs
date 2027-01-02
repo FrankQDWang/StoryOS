@@ -85,14 +85,12 @@ async fn backlog(prefix: &str, base: u16, texts: &[[String; 2]]) -> (Fixture, Ve
         .unwrap()
         .get(0);
     let mut chapters = vec![chapter_a];
-    for (index, title) in (0..).zip(["Chapter B", "Chapter C", "Chapter D", "Chapter E"]) {
-        if chapters.len() == texts.len() {
-            break;
-        }
+    let titles = ["Chapter B", "Chapter C", "Chapter D", "Chapter E"];
+    for (index, title) in (0..).zip(&titles[..texts.len() - 1]) {
         let input = CreateChapterInput {
             identity: None,
             volume_id: volume_id.clone(),
-            title: title.to_owned(),
+            title: (*title).to_owned(),
             placement: CreateChapterPlacement::Append,
             expected_tree_revision: 3 + u64::from(index),
         };
