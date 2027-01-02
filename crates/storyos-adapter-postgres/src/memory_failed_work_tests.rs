@@ -1,6 +1,7 @@
 //! Failed Memory work (S7-E1, the delivery continuation `S7-EVD-003`): the destination rejects each
 //! request of a capture and of a pass. The author still commits an edit, and a Run of the author
-//! completes with the Memory Index of the entries of the time before. The lead of this test is `a1`.
+//! reads the new text of the Chapter, gives a draft, and completes with the Memory Index of the
+//! entries of the time before. The lead of this test is `a1`.
 
 use crate::statement_cache::Client;
 use serde_json::json;
@@ -11,10 +12,12 @@ use storyos_application::{
     RejectionCondition,
 };
 
+use crate::shared_tests::agent_run_load_skill::calls;
+use crate::shared_tests::agent_run_propose_edit::proposal_records;
 use crate::shared_tests::agent_run_read_chapter::project;
 use crate::shared_tests::agent_run_write_memory::first_index;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::chapter_list_context::replace_text;
+use crate::shared_tests::chapter_list_context::{head, replace_text};
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::memory_capture::{run_to_end, start};
 use crate::shared_tests::memory_capture_loop::{record, script, settlement};
@@ -87,7 +90,7 @@ async fn status(admin: &Client, run_id: &str) -> String {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn with_failed_memory_work_an_edit_commits_and_a_run_has_the_index_of_before() {
+async fn with_failed_memory_work_an_edit_a_direct_read_and_a_draft_go_on() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_a, _, session) =
@@ -122,14 +125,18 @@ async fn with_failed_memory_work_an_edit_commits_and_a_run_has_the_index_of_befo
     )
     .await;
     let committed = store.apply_author_edit(&edit).await.unwrap();
+    let block = head(&admin, &chapter_a).await.1;
+    let message = format!("SCRIPT:read_chapter 1\nSCRIPT:propose_block {block}");
     let run = crate::shared_tests::memory_conflict_flag_show::run(
         &store,
         &admin,
         (&scope, &chapter_a),
         "a11",
-        "继续写。",
+        &message,
     )
     .await;
+    let read = calls(&admin, &run).await[1][0].clone();
+    let draft = &proposal_records(&admin, &run).await[0]["revisions"][0];
 
     assert_eq!(
         (
@@ -142,6 +149,8 @@ async fn with_failed_memory_work_an_edit_commits_and_a_run_has_the_index_of_befo
             status(&admin, &run).await,
             first_index(&admin, &run).await,
             flag_lines(&admin, &scope).await,
+            (&read[0], read[3].as_str().unwrap().ends_with("Wei ran.")),
+            (&draft[0], &draft[2]),
         ),
         (
             json!(["refused", "settled", "failed", "destination_refused", []]),
@@ -153,6 +162,8 @@ async fn with_failed_memory_work_an_edit_commits_and_a_run_has_the_index_of_befo
                 "{\"type\":\"character\"}\n{\"author_part\":true,\"description\":\"述。\",\"id\":1,\"title\":\"林舟\"}"
             ]),
             lines_before,
+            (&json!("read_chapter"), true),
+            (&json!("ready"), &json!("open")),
         )
     );
 }

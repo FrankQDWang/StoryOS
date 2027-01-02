@@ -23,6 +23,9 @@ pub const SUBMIT_RESEARCH_TOOL_SPEC: ToolSpec = ToolSpec {
 pub(crate) const DESCRIPTION: &str = "Records the result of web research for the author: a \
 summary and the claims, each with its citations. A tool_sources tag after a tool_result lists the \
 id of each source and each gap of that result. A gap is a requested page that is not available. \
+Each source has its kind and its date. A search_result is an excerpt from a search, and a page is \
+an opened page. A claim says only what the text of its source says: an excerpt, or an introduction \
+of a Chapter that the page does not show, is no read of that Chapter. \
 Give at least one claim. Each claim cites at least one id from a tool_sources tag: a source that \
 the claim uses, or a gap that the claim reports. Copy each id exactly. When the results do not \
 answer the request, say so in the summary, and cite the gaps. A Run records one research result.";
@@ -97,7 +100,7 @@ sees it with its sources. Do not call submit_research again in this Run.";
 
 /// Why the Host refused one `submit_research` call. The result gives the reason, and no Artifact
 /// is written.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SubmitResearchRefusal {
     Synthesis(SynthesisRefusal),
     /// An earlier call of the same response is a `submit_research` call.
@@ -108,7 +111,7 @@ pub enum SubmitResearchRefusal {
 
 impl SubmitResearchRefusal {
     /// The stable label of the refusal, for the `refusal` of the ToolCall row.
-    pub fn label(self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
             Self::Synthesis(refusal) => refusal.as_str(),
             Self::SecondInResponse => "second_submit_research_in_response",
@@ -116,13 +119,13 @@ impl SubmitResearchRefusal {
         }
     }
 
-    /// The result of the refused call: the reason in one sentence.
-    pub fn result(self) -> ToolResultText {
+    /// The result of the refused call: the reason in one sentence, and the citations that are in no tag.
+    pub fn result(&self) -> ToolResultText {
         let reason = match self {
             Self::Synthesis(SynthesisRefusal::NoClaim) => "the research result has no claim",
             Self::Synthesis(SynthesisRefusal::EmptyText) => "the summary or a claim text is blank",
             Self::Synthesis(SynthesisRefusal::UncitedClaim) => "a claim has no citation",
-            Self::Synthesis(SynthesisRefusal::UncapturedCitation) => {
+            Self::Synthesis(SynthesisRefusal::UncapturedCitation(_)) => {
                 "a citation is not the id of a source or a gap in a tool_sources tag of this Run"
             }
             Self::Synthesis(SynthesisRefusal::OtherScopeCitation) => {
@@ -136,10 +139,34 @@ impl SubmitResearchRefusal {
                 "this Run already recorded its research result, and one Run records one"
             }
         };
-        crate::host_tool_result(&format!(
+        let text = format!(
             "The Host refused this call because {reason}, so StoryOS recorded no research result."
-        ))
+        );
+        crate::host_tool_result(&match self {
+            Self::Synthesis(SynthesisRefusal::UncapturedCitation(ids)) => with_ids(&text, ids),
+            Self::Synthesis(_) | Self::SecondInResponse | Self::ArtifactRecorded => text,
+        })
     }
+}
+
+/// `text` and the ids that fit in the result limit, in their order, and the count of the others.
+fn with_ids(text: &str, ids: &[String]) -> String {
+    let result = |named: &[String]| {
+        let others = match ids.len() - named.len() {
+            0 => None,
+            count => Some(format!("{count} not shown here")),
+        };
+        let parts: Vec<&str> = (named.iter().chain(&others)).map(String::as_str).collect();
+        format!("{text} Citations in no tag: {}.", parts.join(", "))
+    };
+    let mut named: Vec<String> = Vec::new();
+    for id in ids {
+        named.push(format!("{id:?}"));
+        if result(&named).len() > SUBMIT_RESEARCH_TOOL_SPEC.result_text_max_bytes {
+            named.pop();
+        }
+    }
+    result(&named)
 }
 
 #[cfg(test)]

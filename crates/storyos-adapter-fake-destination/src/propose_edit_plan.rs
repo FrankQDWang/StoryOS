@@ -10,6 +10,7 @@
 //! - `SCRIPT:propose_two_candidates`: one call that revises each referenced candidate.
 //! - `SCRIPT:propose_refused_once`: the first call names a block that is not a target, alone,
 //!   and the next call is correct.
+//! - `SCRIPT:propose_refused_twice`: the same with two such calls before the correct one.
 //! - `SCRIPT:propose_always_refused`: five calls that name a block that is not a target, then
 //!   only `finish`.
 //! - `SCRIPT:propose_twice`: two correct calls in one response.
@@ -45,6 +46,10 @@
 //! `SCRIPT:remove_block <block identity> [<block identity>...]` does the same with the empty
 //! candidate text, the removal of each named Block (ADR 0116).
 //!
+//! `SCRIPT:reread_changed` before one of these three scripts puts no `finish` call beside the call, and it
+//! makes the call again after each refusal, until the refusal of the limit. When the result of the refusal
+//! names Blocks to read again, the next request first gets one `read_chapter` call for each of them.
+//!
 //! `SCRIPT:finish_later` in a message with no other script, or before the growth script, puts no
 //! `finish` call beside the call of the case with no script. The next request then gets only
 //! `finish`, so a test can hold the Worker at the dispatch of that second RunStep (ADR 0111).
@@ -62,6 +67,21 @@ use crate::prose_changes::{
 
 /// The script that moves the `finish` call of the case with no script to the next request.
 const FINISH_LATER: &str = "SCRIPT:finish_later";
+
+/// The script that reads each Block again that the result of a refused call names.
+const REREAD_CHANGED: &str = "SCRIPT:reread_changed";
+
+/// The script token `<chapter>:<block>-<block>` of each Block that the result `output` names as
+/// `Chapter <chapter>, block <block>`.
+fn named_blocks(output: &str) -> Vec<String> {
+    (output.split("Chapter ").skip(1))
+        .filter_map(|named| {
+            let (chapter, rest) = named.split_once(", block ")?;
+            let block: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            Some(format!("{chapter}:{block}-{block}"))
+        })
+        .collect()
+}
 
 /// The calls of one request, and whether a `finish` call follows them. `None` when the script
 /// does not apply.
@@ -115,7 +135,28 @@ pub(crate) fn calls(
                 explanation: "Preserve the narrator voice in the named Block.".to_owned(),
             })
             .collect();
-        let proposed = call(name, "_0_0".to_owned(), arguments(&changes, summary));
+        let proposed = call(name, format!("_{results}_0"), arguments(&changes, summary));
+        if message.contains(REREAD_CHANGED) {
+            let last = (request.tool_outputs.last()).filter(|output| output.name == name);
+            let opened = last.is_some_and(|last| !last.output.contains("no Proposal opened"));
+            let reads: Vec<_> = (last.iter().flat_map(|last| named_blocks(&last.output)))
+                .enumerate()
+                .map(|(index, token)| {
+                    call(
+                        ToolOperation::ReadChapter.function_name(),
+                        format!("_again_{results}_{index}"),
+                        crate::read_chapter_plan::arguments(&token),
+                    )
+                })
+                .collect();
+            let calls = match opened {
+                true => Vec::new(),
+                false if reads.is_empty() => vec![proposed],
+                false => reads,
+            };
+            let finish = calls.is_empty();
+            return exposed.then_some((calls, finish));
+        }
         return exposed.then(|| {
             (
                 (results == 0).then_some(proposed).into_iter().collect(),
@@ -192,6 +233,8 @@ pub(crate) fn calls(
     Some(match (script, results) {
         (Some("propose_refused_once"), 0) => (vec![undeclared(0)], false),
         (Some("propose_refused_once"), 1) => (vec![correct(0)], true),
+        (Some("propose_refused_twice"), 0 | 1) => (vec![undeclared(0)], false),
+        (Some("propose_refused_twice"), 2) => (vec![correct(0)], true),
         (Some("propose_always_refused"), 0..5) => (vec![undeclared(0)], false),
         (Some("propose_twice"), 0) => (vec![correct(0), correct(1)], true),
         (Some("propose_again"), 0 | 1) => (vec![correct(0)], false),
@@ -224,6 +267,7 @@ pub(crate) fn calls(
         (
             Some(
                 "propose_refused_once"
+                | "propose_refused_twice"
                 | "propose_always_refused"
                 | "propose_twice"
                 | "propose_again"

@@ -23,8 +23,12 @@ use crate::shared_tests::command_sequence_support::{issued, stores};
 use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
+use crate::shared_tests::open_blocks::changed;
 use crate::shared_tests::test_leads::lead_prefix;
 use crate::statement_cache::Client;
+
+/// The script whose Run makes its call again after a refusal and a read of the Blocks that it names.
+const CHANGE_AGAIN: &str = "reread_changed SCRIPT:propose_block";
 
 const AGAIN: &str = " Keep the voice consistent.";
 
@@ -91,13 +95,7 @@ async fn outcomes(admin: &Client, run_id: &str) -> Value {
 }
 
 fn stale() -> Value {
-    json!([
-        0,
-        "refused",
-        "stale_candidate",
-        "The Host refused this call because the open suggestion changed after this request read \
-         it, so no Proposal opened."
-    ])
+    changed(0, "stale_candidate", "Chapter 1, block 2")
 }
 
 /// Criteria 2 and 6: the new version of one of three suggestions of a Proposal leaves the other
@@ -338,9 +336,9 @@ async fn a_change_of_the_author_on_the_suggestion_during_the_request_stays_and_r
     );
 }
 
-/// Criterion 4: when the author changes one of two suggestions of a Proposal after the request read
-/// them, a call that changes both gives the other one its new version, and the text of the author
-/// stays.
+/// Criterion 4: the author changes one of two suggestions of a Proposal after the Run read them, and the Host
+/// refuses the whole call one time. When the author changes it again after the new read, the next call
+/// gives the other one its new version, and the text of the author stays.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_stale_suggestion_does_not_refuse_the_new_version_of_another_one_of_its_proposal() {
@@ -349,16 +347,20 @@ async fn a_stale_suggestion_does_not_refuse_the_new_version_of_another_one_of_it
     let mut fixture = Fixture::chapter(&store, &admin, 0xc08, TOOL_LOOP).await;
     fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1, 2, 3]).await;
     let reference = fixture.candidates(&admin).await.remove(0);
-    let prefix = CandidateChange::Prefix("Still, ");
-    let edit = (fixture.candidate_edit(&store, &admin, &reference, 2, prefix)).await;
-    let message = change(&fixture, "propose_block", &[1, 2]);
+    let prefix = || CandidateChange::Prefix("Still, ");
+    let edit = (fixture.candidate_edit(&store, &admin, &reference, 2, prefix())).await;
+    let message = change(&fixture, CHANGE_AGAIN, &[1, 2]);
+    // The suggestions of the first request are the ones of the admission.
     let run_id = fixture.admit(&store, 2, &message, Vec::new()).await;
+    store.apply_author_edit(&edit).await.unwrap();
+    let reference = fixture.candidates(&admin).await.remove(0);
+    let edit = (fixture.candidate_edit(&store, &admin, &reference, 3, prefix())).await;
     let action = AuthorAction::Edit(Box::new(edit));
-    let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
+    let author = AuthorAt::new(&store, Moment::DuringRequest(3), action);
     (settle(&store, &admin, &fixture.scope, &run_id, &author).await).unwrap();
 
     let first = PROSE_CHANGE_TEXT;
-    let stays = waits(1, &format!("Still, {first}"));
+    let stays = waits(1, &format!("Still, Still, {first}"));
     let version = waits(2, &format!("{first}{AGAIN}"));
     let reasons = json_of(
         &admin,
@@ -377,9 +379,10 @@ async fn a_stale_suggestion_does_not_refuse_the_new_version_of_another_one_of_it
         (
             json!(["refused", "revised"]),
             json!(["stale_candidate"]),
-            json!([[3, [stays, version, waits(3, first)]]]),
+            json!([[4, [stays, version, waits(3, first)]]]),
         )
     );
+    assert_eq!(propose_edit_calls(&admin, &run_id).await[0], stale());
 }
 
 /// The author stops a Run after its Proposal opened. The next message in the Conversation gets the
@@ -704,8 +707,9 @@ async fn a_block_does_not_join_a_suggestion_that_no_reference_names() {
 }
 
 /// The author edits the joined Block during a call that grows one Proposal and changes a suggestion
-/// of another one. The growth does not apply: the joined Block says that it changed, and the
-/// suggestion that nobody changed says that its group was refused. The other suggestion changes.
+/// of another one. An earlier call of the Run was refused for a changed suggestion, so the other suggestion
+/// changes. The growth does not apply: the joined Block says that it changed, and the suggestion that nobody
+/// changed says that its group was refused.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_growth_that_a_changed_block_refuses_gives_each_block_its_own_reason() {
@@ -715,18 +719,22 @@ async fn a_growth_that_a_changed_block_refuses_gives_each_block_its_own_reason()
     fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1]).await;
     let mut references = fixture.candidates(&admin).await;
     references.push(fixture.chapter_text(2, 2));
-    propose(&store, &admin, &fixture, 2, "propose_block", &[3]).await;
-    let message = change(&fixture, "propose_block", &[1, 2, 3]);
+    fixture.source_run = propose(&store, &admin, &fixture, 2, "propose_block", &[3]).await;
+    let message = change(&fixture, CHANGE_AGAIN, &[1, 2, 3]);
     let run_id = fixture.admit(&store, 3, &message, references).await;
+    let changed = &fixture.candidates(&admin).await[0];
+    let prefix = CandidateChange::Prefix("Still, ");
+    let edit = (fixture.candidate_edit(&store, &admin, changed, 2, prefix)).await;
+    store.apply_author_edit(&edit).await.unwrap();
     let primitive = AuthorEditPrimitive::ReplaceBlockSelection {
         manuscript_block_id: fixture.block(2).to_owned(),
         from: 0,
         to: 0,
         text: "Soon, ".to_owned(),
     };
-    let edit = fixture.chapter_edit(&store, 2, vec![primitive]).await;
+    let edit = fixture.chapter_edit(&store, 3, vec![primitive]).await;
     let action = AuthorAction::Edit(Box::new(edit));
-    let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
+    let author = AuthorAt::new(&store, Moment::DuringRequest(3), action);
     (settle(&store, &admin, &fixture.scope, &run_id, &author).await).unwrap();
 
     let refusals = json_of(
@@ -756,7 +764,7 @@ async fn a_growth_that_a_changed_block_refuses_gives_each_block_its_own_reason()
             ]),
             json!([
                 [1, [waits(1, first)]],
-                [2, [waits(3, &format!("{first}{AGAIN}"))]]
+                [3, [waits(3, &format!("Still, {first}{AGAIN}"))]]
             ]),
         )
     );
@@ -1024,7 +1032,7 @@ async fn author_undo_passes_the_suggestions_that_a_version_put_back() {
     let (store, admin) = stores().await;
     let mut turn = Turn::new(&store, &admin, 0xc91, &[1, 2]).await;
     turn.edit(&store, &admin, 0, 2).await;
-    let message = change(&turn.fixture, "propose_block", &[1, 2]);
+    let message = change(&turn.fixture, CHANGE_AGAIN, &[1, 2]);
     turn.answer(&store, &admin, 2, &message).await;
     let first = PROSE_CHANGE_TEXT;
     let texts = async |turn: &Turn| {

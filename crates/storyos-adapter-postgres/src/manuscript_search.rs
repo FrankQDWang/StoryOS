@@ -158,26 +158,34 @@ pub(crate) const LIVE_CHAPTERS: &str = "AND NOT EXISTS (
                      AND removal.volume_id = volume.manuscript_object_id
                 )";
 
-/// Each live Chapter of the Project, `facts`, as the manuscript Host Tools read it: its address and
-/// shown title, its head revision, and each Block with its ID.
+/// Each live Chapter of the Project, `facts`, as the manuscript Host Tools read it.
 pub(crate) fn readable_chapters(
     facts: Vec<ManuscriptSearchChapterFact>,
 ) -> Vec<storyos_core::ReadableChapter> {
     let titles = storyos_core::chapter_titles(facts.iter().map(|fact| &*fact.title));
     (facts.into_iter().zip(titles))
-        .map(|(fact, title)| storyos_core::ReadableChapter {
-            chapter_id: fact.chapter_id.as_ref().to_owned(),
-            address: title.address,
-            title: title.shown,
-            revision_id: fact.head_revision_id,
-            blocks: (fact.blocks.into_iter())
-                .map(|block| storyos_core::ReadableBlock {
-                    block_id: block.manuscript_block_id,
-                    text: block.text,
-                })
-                .collect(),
-        })
+        .map(|(fact, title)| readable_chapter(fact, title))
         .collect()
+}
+
+/// The live Chapter `fact` with the address and the shown title `title`, its head revision, and each
+/// Block with its ID.
+pub(crate) fn readable_chapter(
+    fact: ManuscriptSearchChapterFact,
+    title: storyos_core::ChapterTitle,
+) -> storyos_core::ReadableChapter {
+    storyos_core::ReadableChapter {
+        chapter_id: fact.chapter_id.as_ref().to_owned(),
+        address: title.address,
+        title: title.shown,
+        revision_id: fact.head_revision_id,
+        blocks: (fact.blocks.into_iter())
+            .map(|block| storyos_core::ReadableBlock {
+                block_id: block.manuscript_block_id,
+                text: block.text,
+            })
+            .collect(),
+    }
 }
 
 pub(crate) async fn read_live_chapter_blocks(

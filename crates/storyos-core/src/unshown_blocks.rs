@@ -5,8 +5,6 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CONTEXT_ITEM_TOKEN_LIMIT, ToolResultProjection};
-
 /// The record names this many omitted Blocks and counts the rest: a search for the name of the main
 /// character of a long novel finds more than 20,000 Blocks.
 const NAMED_OMITTED_BLOCKS: usize = 500;
@@ -89,23 +87,6 @@ impl UnshownBlocks {
             }
         }
     }
-}
-
-/// The count of the characters of the Block text after the line `line` that the bounded projection
-/// of `result` keeps, at most `chars`. `None`: the projection does not cut the result.
-pub(crate) fn cut_chars(result: &str, line: &str, chars: usize, call_id: &str) -> Option<usize> {
-    let kept = ToolResultProjection::Ok(result)
-        .bounded_text(call_id, CONTEXT_ITEM_TOKEN_LIMIT)
-        .kept_result_tokens?;
-    let before = result
-        .find(line)
-        .map_or(0, |start| result[..start + line.len()].chars().count() + 1);
-    Some(
-        usize::try_from(kept)
-            .unwrap_or(usize::MAX)
-            .saturating_sub(before)
-            .min(chars),
-    )
 }
 
 #[cfg(test)]

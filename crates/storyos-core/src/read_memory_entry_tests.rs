@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
-    READ_MEMORY_ENTRY_TOOL_SPEC,
+    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryEntrySource, MemoryFlagSource,
+    MemoryReadFlag, READ_MEMORY_ENTRY_TOOL_SPEC,
 };
 use crate::shared_tests::exposure_facts;
 use crate::{
@@ -125,7 +125,7 @@ fn the_intake_takes_one_integer() {
     );
 }
 
-/// The result of a settled read has the five lines and then the exact text, and a read of a
+/// The result of a settled read has the lines and then the exact text, and a read of a
 /// number that is not a current entry is refused with one sentence. The settled result has the
 /// source class `memory_read_result` (the row of the rule of S7-B1b).
 #[test]
@@ -142,6 +142,7 @@ fn a_read_gives_the_lines_and_the_exact_text_and_a_missing_entry_is_refused() {
         author_text: None,
         flag: None,
         intent: None,
+        sources: Vec::new(),
     };
     assert_eq!(
         (
@@ -152,7 +153,7 @@ fn a_read_gives_the_lines_and_the_exact_text_and_a_missing_entry_is_refused() {
         ),
         (
             "type: character\ntitle: 林舟\ndescription: 林舟会游泳，不肯上船\norigin: \
-             author_request\nchanged_at: 2026-11-17T08:00:00.000Z\n\n- 十年前落水\n\t- 从此不上船\n"
+             author_request\nchanged_at: 2026-11-17T08:00:00.000Z\nsource: not recorded\n\n- 十年前落水\n\t- 从此不上船\n"
                 .to_owned(),
             "memory_entry_not_found",
             "The Host refused this call because no current entry has this id: use an id of the \
@@ -179,13 +180,14 @@ fn a_read_of_an_entry_with_an_intent_gives_the_line_intent() {
         author_text: None,
         flag,
         intent: Some("我明天一早去渡口。".to_owned()),
+        sources: Vec::new(),
     };
     let flag = MemoryReadFlag {
         reason: "第三章说他在城里。".to_owned(),
         source: MemoryFlagSource::Conversation,
     };
     let head = "type: character\ntitle: 林舟\ndescription: 船夫。\norigin: conversation\n\
-                changed_at: 2026-11-17T08:00:00.000Z\nintent: 我明天一早去渡口。";
+                changed_at: 2026-11-17T08:00:00.000Z\nsource: not recorded\nintent: 我明天一早去渡口。";
     assert_eq!(
         [read(None).result().text, read(Some(flag)).result().text],
         [
@@ -214,6 +216,7 @@ fn an_intent_with_line_breaks_gives_one_line() {
         author_text: None,
         flag: None,
         intent: Some("我明天去渡口。 \n\n  看那条船。\r\n还在不在".to_owned()),
+        sources: Vec::new(),
     };
     let text = read.result().text;
     assert_eq!(
@@ -250,9 +253,10 @@ fn a_read_of_a_flagged_entry_gives_the_reason_and_the_source() {
             source,
         }),
         intent: None,
+        sources: Vec::new(),
     };
     let head = "type: other\ntitle: 渡口\ndescription: 渡口在桥下。\norigin: author_request\n\
-                changed_at: 2026-11-17T08:00:00.000Z\nconflict_flag: 第三章说桥在下游。\n\
+                changed_at: 2026-11-17T08:00:00.000Z\nsource: not recorded\nconflict_flag: 第三章说桥在下游。\n\
                 conflict_source: ";
     let chapter = MemoryFlagSource::Chapter {
         address: 3,
@@ -294,10 +298,11 @@ fn a_read_of_an_edited_character_entry_names_the_text_of_the_author() {
         }),
         flag: None,
         intent: None,
+        sources: Vec::new(),
     };
     let head = "type: character\ntitle: 林舟\ndescription: 他怕水。\norigin: chapter\n\
                 author_edited: true\nauthor_text_at: 2026-12-31T08:00:00.000Z\n\
-                changed_at: 2026-12-31T09:00:00.000Z\n\nauthor_text:\n他怕水。";
+                changed_at: 2026-12-31T09:00:00.000Z\nsource: not recorded\n\nauthor_text:\n他怕水。";
     assert_eq!(
         [
             read("他怕水。\n\n他去过对岸。").result().text,
@@ -306,6 +311,68 @@ fn a_read_of_an_edited_character_entry_names_the_text_of_the_author() {
         [
             format!("{head}\n\nadded_text:\n他去过对岸。"),
             head.to_owned()
+        ]
+    );
+}
+
+/// Issue 2801: the result names each source Chapter by its number, with a range for the numbers
+/// that follow one another, in one line for each state of its text. A Chapter is unchanged only
+/// when each capture of the entry read its current Revision. The result counts the source
+/// Conversations and the sources that the Project does not have now, and it has no ID. An entry
+/// with no reference says that its source is not recorded.
+#[test]
+fn a_read_names_each_source_and_its_state() {
+    let lines = |sources| {
+        let read = MemoryEntryRead {
+            memory_entry_id: "entry-1".to_owned(),
+            version: 3,
+            entry_type: MemoryEntryType::Other,
+            title: "渡口".to_owned(),
+            description: "渡口在桥下。".to_owned(),
+            origin: "chapter".to_owned(),
+            changed_at: "2027-01-02T08:00:00.000Z".to_owned(),
+            text: "桥在渡口上游。".to_owned(),
+            author_text: None,
+            flag: None,
+            intent: None,
+            sources,
+        };
+        let text = read.result().text;
+        let (head, _) = text.split_once("\n\n").unwrap();
+        let after = head.split_once("changed_at: 2027-01-02T08:00:00.000Z\n");
+        after.unwrap().1.to_owned()
+    };
+    let chapter = |address, captured: &[&str]| MemoryEntrySource::Chapter {
+        address,
+        captured_revision_ids: captured.iter().map(ToString::to_string).collect(),
+        current_revision_id: Some("now".to_owned()),
+    };
+    let mixed = vec![
+        chapter(Some(3), &["now"]),
+        chapter(Some(5), &["before", "now"]),
+        chapter(Some(1), &["now"]),
+        chapter(None, &["now"]),
+        MemoryEntrySource::Conversation { live: true },
+        chapter(Some(2), &["now"]),
+        chapter(Some(-1), &["now"]),
+        chapter(Some(-2), &["now"]),
+        chapter(Some(4), &["before"]),
+        chapter(Some(9), &["now"]),
+        chapter(Some(7), &[]),
+        MemoryEntrySource::Conversation { live: false },
+        MemoryEntrySource::Conversation { live: true },
+        chapter(None, &[]),
+    ];
+    assert_eq!(
+        [lines(Vec::new()), lines(mixed)],
+        [
+            "source: not recorded",
+            "source_chapters: -2, -1, 1–3, 9\n\
+             source_chapters_changed_after_a_capture: 4–5\n\
+             source_chapters_with_no_recorded_revision: 7\n\
+             source_conversations: count 2\n\
+             missing_source_chapters: count 2\n\
+             missing_source_conversations: count 1",
         ]
     );
 }

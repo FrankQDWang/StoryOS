@@ -213,7 +213,7 @@ def deliveries(record, claim, written, read):
             return "not_delivered", "returned_not_delivered", name
         if written is not None and sent["position"] > written:
             return "not_delivered", "delivered_after_draft", name
-        # A call from before the record of parts names a whole Block also when the request cut its result.
+        # A call from before the record of parts names a whole Block also when its result or the request cut it.
         text = read() if part or recorded or sent.get("form") != "excerpt" else None
         if text is None:
             return "unavailable", kind, name

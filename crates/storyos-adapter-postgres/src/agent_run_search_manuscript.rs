@@ -5,9 +5,25 @@
 //! Disclosure Event.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::ToolCallState;
+use storyos_core::{ReadableChapter, ToolCallState};
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
+
+/// The live Chapters of the Project of the Run in manuscript order, each with the text of each
+/// Block of its authoritative head.
+pub(crate) async fn readable_chapters(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+) -> Result<Vec<ReadableChapter>, CompleteAgentRunError> {
+    let chapters = crate::manuscript_search::read_live_chapter_blocks(
+        client,
+        &claim.project_scope,
+        crate::manuscript_search::LiveChapterReadExtent::AllChapters,
+    )
+    .await
+    .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    Ok(crate::manuscript_search::readable_chapters(chapters))
+}
 
 /// Searches the manuscript for `query` for the pending call `row`, from its start or after the Block
 /// `after_block_id`, and settles or refuses `row`. A search with no match also settles.
@@ -18,7 +34,7 @@ pub(crate) async fn execute(
     query: &str,
     after_block_id: Option<&str>,
 ) -> Result<(), CompleteAgentRunError> {
-    let chapters = crate::agent_run_read_chapter::readable_chapters(client, claim).await?;
+    let chapters = readable_chapters(client, claim).await?;
     let refusal =
         match storyos_core::admit_manuscript_search(&chapters, query, after_block_id, &row.call_id)
         {

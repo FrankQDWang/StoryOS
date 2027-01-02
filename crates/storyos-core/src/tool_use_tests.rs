@@ -69,11 +69,17 @@ fn results() -> Results {
         author_text: None,
         flag: None,
         intent: None,
+        sources: Vec::new(),
     };
     Results {
-        read: crate::admit_chapter_read(chapters, 1, BlockRange::default(), Vec::new(), "call-1")
-            .unwrap()
-            .text,
+        read: crate::admit_chapter_read(
+            Some(&chapter),
+            BlockRange::default(),
+            Vec::new(),
+            "call-1",
+        )
+        .unwrap()
+        .text,
         keyword: crate::admit_manuscript_search(chapters, "林舟", None, "call-2")
             .unwrap()
             .text,
