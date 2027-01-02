@@ -1,6 +1,6 @@
 /**
  * The manuscript of the Memory replay (issue 2810). It has no label: the events are in a file that only the report and the
- * examination of the payloads read. A person wrote each scene below. 24 Chapters have one written scene of their own, which is an event
+ * examination of the payloads read. The scenes are original text, written for this repository. 24 Chapters have one written scene of their own, which is an event
  * that a later scene can need. Each Chapter also has ordinary scenes, which the numbers below choose and fill in, so the manuscript
  * is the same each time. Most of the ordinary events close in some Chapters, and some stay open. It is no real prose.
  */

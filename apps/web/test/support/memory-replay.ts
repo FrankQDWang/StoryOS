@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 import type { Snapshot } from "./continuation-cases.ts";
 import { type Destination, type EmbeddingRequest, type OtherRun, limitRefusal, refusesSubscription } from "./continuation-record.ts";
-import { PASS_LIMIT_MS, type ReplayServers, admit, bindProject, embeddingRequests, environment, makeProject, otherRuns, passageIndex, readSnapshot, rows,
+import { PASS_LIMIT_MS, type ReplayServers, admit, bindProject, commitOf, embeddingRequests, environment, makeProject, otherRuns, passageIndex, readSnapshot, rows,
   runIds, writeChapters } from "./continuation-replay.ts";
 import { TestProject, type TestServer, type TestStory, createChapterInput, runRequest, runWorker, settleRun } from "./http-harness.ts";
 import type { Chapter } from "./memory-manuscript.ts";
@@ -32,11 +32,13 @@ export type PartRecord = {
   /** The last Chapter of the manuscript. */
   chapter: number;
   destination: Destination;
+  /** The commit of the release package of the Server and the Worker. */
+  commit: string;
   /** Why the part did not end. Then the next command does it again from the copy before it. */
   stopped: string | null;
   story: { project_id: string; volume_id: string; chapter_ids: string[] };
-  /** `milliseconds`: the time of its Worker passes. */
-  runs: (OtherRun & { milliseconds: number })[];
+  /** Each background Run, also one that the Host refused before its request. `milliseconds`: the time of its Worker passes. */
+  runs: (OtherRun & { refusal: string | null; milliseconds: number })[];
   captures: Capture[];
   observations: Observation[];
   passes: Pass[];
@@ -54,9 +56,12 @@ const container = () => process.env.STORYOS_TEST_POSTGRES_CONTAINER!;
 /** Writes a copy of the database to this file. */
 export function saveDatabase(file: string): void {
   const target = openSync(file, "w");
-  execFileSync("docker", ["exec", container(), "pg_dump", "-U", "postgres", "--format=custom", "--schema=storyos", "postgres"],
-    { stdio: ["ignore", target, "inherit"] });
-  closeSync(target);
+  try {
+    execFileSync("docker", ["exec", container(), "pg_dump", "-U", "postgres", "--format=custom", "--schema=storyos", "postgres"],
+      { stdio: ["ignore", target, "inherit"] });
+  } finally {
+    closeSync(target);
+  }
 }
 
 /** Gives the database the content of this copy. No Server runs during it. */
@@ -113,6 +118,8 @@ export const DAY_SECONDS = 86_400;
 type Next = { run_id: string | null; wait: number | null };
 /** One more pass of a Run than its recovery needs. */
 const PASSES_OF_A_RUN = 5;
+/** The passage index does a Chapter again this many seconds after a failed try (`PASSAGE_INDEX_QUIET_TIME`). */
+const INDEX_QUIET_SECONDS = 600;
 
 /** Does `work` on a story, then the background work of one day, and gives the record of both. A failure is in the record as `stopped`. */
 export async function replayPart(servers: ReplayServers, destination: Destination, part: PartRecord["part"],
@@ -166,6 +173,10 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
     }
     for (let count = 0; await passageIndex(story) !== "complete"; count += 1) {
       if (count === PASSES_OF_A_RUN) return `the passage index is not complete: ${await refusal(null) ?? "no refusal"}`;
+      if (count > 0) {
+        await letTimePass(story, INDEX_QUIET_SECONDS);
+        passed += INDEX_QUIET_SECONDS;
+      }
       await pass();
     }
     await letTimePass(story, Math.max(0, DAY_SECONDS - passed));
@@ -175,11 +186,13 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
   if (part === "position") await queryStoryOSPostgres(`UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp() WHERE ${project} AND work_kind = 'intent_pass'`);
   const stopped = await day().catch((error: unknown) => String(error));
   const done = await otherRuns(story, known);
+  const refusals = new Map((await rows<{ run_id: string; refusal: string | null }>(`SELECT run_id, coalesce(settlement ->> 'capability', settlement ->> 'reason') AS refusal
+    FROM storyos.agent_runs WHERE ${project} AND status = 'refused'`)).map(({ run_id: id, refusal: reason }) => [id, reason]));
   const own = `${project} AND run_id = ANY ('{${done.map((run) => run.run_id).join(",")}}'::uuid[])`;
   const captures = await rows<Capture>(`SELECT capture_id, run_id, chapter_id, outcome, failure_reason FROM storyos.memory_captures WHERE ${own} ORDER BY capture_id`);
-  return { part, chapter: story.chapterIds.length, destination, stopped,
+  return { part, chapter: story.chapterIds.length, destination, commit: commitOf(servers.packageDirectory), stopped,
     story: { project_id: story.projectId, volume_id: story.volumeId, chapter_ids: [...story.chapterIds] },
-    runs: done.map((run) => ({ ...run, milliseconds: milliseconds[run.run_id] ?? 0 })),
+    runs: done.map((run) => ({ ...run, refusal: refusals.get(run.run_id) ?? null, milliseconds: milliseconds[run.run_id] ?? 0 })),
     captures,
     observations: await rows<Observation>(`SELECT capture_id, position::int AS position, kind, entry_type AS type, title, text FROM storyos.memory_observations
       WHERE ${project} AND capture_id = ANY ('{${captures.map((each) => each.capture_id).join(",")}}'::uuid[]) ORDER BY capture_id, position`),

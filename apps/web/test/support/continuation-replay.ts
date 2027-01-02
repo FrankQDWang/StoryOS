@@ -44,6 +44,10 @@ export class ReplayServers {
   }
 }
 
+/** The commit of a release package. */
+export const commitOf = (packageDirectory: string) =>
+  (JSON.parse(readFileSync(join(packageDirectory, "web", "manifest.json"), "utf8")) as { source_commit: string }).source_commit;
+
 export const environment = (packageDirectory: string, model: Destination, embedding?: Destination): ExtraEnv =>
   ({ STORYOS_SKILLS_DIR: join(packageDirectory, "skill-packages"), ...destinationSettings(model, embedding) });
 
@@ -209,15 +213,13 @@ const toolCallsOf = (runId: string) => rows<ToolCall>(`
 export const runIds = async (project: TestProject) =>
   (await rows<{ run_id: string }>(`SELECT run_id FROM storyos.agent_runs WHERE project_id = '${project.projectId}'::uuid`)).map((run) => run.run_id);
 
-/** Each Run of the Project that sent a model request, without the Runs `known`. */
+/** Each Run of the Project, also one that sent no model request, without the Runs `known`. */
 export async function otherRuns(project: TestProject, known: readonly string[]): Promise<OtherRun[]> {
   const found = await rows<Omit<OtherRun, "requests" | "tool_calls">>(`
     SELECT run.run_id, run.run_kind AS kind, subrun.parent_run_id, run.status
       FROM storyos.agent_runs AS run
       LEFT JOIN storyos.subrun_requests AS subrun ON (subrun.project_id, subrun.subrun_run_id) = (run.project_id, run.run_id)
-     WHERE run.project_id = '${project.projectId}'::uuid
-       AND EXISTS (SELECT FROM storyos.model_attempts AS sent WHERE (sent.project_id, sent.run_id) = (run.project_id, run.run_id))
-     ORDER BY run.run_id`);
+     WHERE run.project_id = '${project.projectId}'::uuid ORDER BY run.run_id`);
   return Promise.all(found.filter(({ run_id: id }) => !known.includes(id)).map(async (run) =>
     ({ ...run, requests: await requestsOf(run.run_id), tool_calls: await toolCallsOf(run.run_id) })));
 }
@@ -324,9 +326,8 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   const { snapshot, target, run } = await (withoutResearch ? withoutWebResearch(send) : send());
   // The work of this Project also stays held during the passes of a later attempt.
   await holdMemoryWork(project);
-  const { source_commit: commit } = JSON.parse(readFileSync(join(packageDirectory, "web", "manifest.json"), "utf8")) as { source_commit: string };
-  return { case: id, attempt, destination, commit, snapshot, working_target: target ?? null, request: writer.request, run,
-    other_runs: await otherRuns(project, [...earlier, ...run === null ? [] : [run.run_id]]),
+  return { case: id, attempt, destination, commit: commitOf(packageDirectory), snapshot, working_target: target ?? null, request: writer.request, run,
+    other_runs: (await otherRuns(project, [...earlier, ...run === null ? [] : [run.run_id]])).filter(({ requests }) => requests.length > 0),
     embedding_requests: await embeddingRequests(project, earlierEmbeddings),
     logs: { server: serving.stderr.slice(logged), worker: workerLogs.join("") } };
 }

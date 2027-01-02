@@ -3,7 +3,7 @@
  * the records. A person or an agent that did not write the manuscript answers the questions about the meaning of a text.
  */
 import labels from "../../../../fixtures/continuation-cases/memory-losses/events.json" with { type: "json" };
-import { type AttemptRecord, type SentRequest, hasReportedUsage, modelRequests, runsOfDraft, usedTokens } from "./continuation-record.ts";
+import { type AttemptRecord, type SentRequest, type ToolCall, hasReportedUsage, modelRequests, runsOfDraft, usedTokens } from "./continuation-record.ts";
 import { textsOf } from "./continuation-report.ts";
 import { type Chapter, STARTED_SCENES } from "./memory-manuscript.ts";
 import type { EntryVersion, Observation, PartRecord } from "./memory-replay.ts";
@@ -23,7 +23,7 @@ export type MemoryRecords = { chapters: readonly PartRecord[]; position: PartRec
 
 /** The parts of a text between its marks. A short part is no proof, because two Chapters can have the same one. */
 const piecesOf = (text: string) => text.split(/[。？！“”；\n\\"]+/u).filter((piece) => piece.length >= 10);
-const LABEL_TEXTS = [...EVENTS.flatMap(({ id, fact }) => [id, fact]), ...USES.flatMap(({ expected, breaks }) => [expected, breaks])];
+const LABEL_TEXTS = [...EVENTS.map(({ fact }) => fact), ...USES.flatMap(({ expected, breaks }) => [expected, breaks])];
 
 /** Each label, and each text that the author had not written yet, in what the model got. `written`: the Chapters up to this time. */
 export function leaksOf(requests: readonly SentRequest[], written: readonly Chapter[], later: readonly Chapter[]): string[] {
@@ -56,29 +56,30 @@ function captureOf({ chapters }: MemoryRecords, chapter: number) {
     : { ...capture, observations: part!.observations.filter((each) => each.capture_id === capture.capture_id && each.kind === "observation") };
 }
 
-/** What the passes did with these observations: the operations that name one of them, each with its pass. */
-function operationsOf(records: MemoryRecords, observations: readonly Observation[]) {
+/** The passes that had one of these observations, each with its operations that name one of them or that name no observation. */
+function passesWith(records: MemoryRecords, observations: readonly Observation[]) {
   const wanted = new Set(observations.map((each) => `${each.capture_id}.${each.position}`));
   return passesOf(records).flatMap((pass) => {
     const numbers = pass.observations.flatMap(([capture, position], index) => wanted.has(`${capture}.${position}`) ? [index + 1] : []);
     if (numbers.length === 0) return [];
-    const operations = (pass.operations ?? []).filter(({ operation }) => operation.observations.some((number) => numbers.includes(number)));
+    const operations = (pass.operations ?? []).filter(({ operation: { observations: named } }) => named.length === 0 || named.some((number) => numbers.includes(number)));
     return [{ pass, operations }];
   });
 }
 
-/** The versions that the passes wrote from these observations, and the current entries that come from them, also through a merge. */
-function entriesFrom(records: MemoryRecords, observations: readonly Observation[]) {
-  const versions = versionsOf(records);
-  const written = operationsOf(records, observations).flatMap(({ pass, operations }) => operations.flatMap(({ result, entry }) =>
-    versions.filter((version) => result === "applied" && version.entry === entry && version.cause.run_id === pass.run_id)));
-  const entries = new Set(written.map(({ entry }) => entry));
-  for (const { operations } of passesOf(records)) {
-    for (const { operation, result, entry } of operations ?? []) {
-      if (result === "applied" && entry !== null && operation.entries?.some((each) => entries.has(each)) === true) entries.add(entry);
-    }
+/** The versions that these passes wrote. An operation can have a fact of an observation that it does not name. */
+function writtenBy(records: MemoryRecords, passes: ReturnType<typeof passesWith>) {
+  const runs = passes.map(({ pass }) => pass.run_id);
+  return versionsOf(records).filter(({ state, cause }) => state === "current" && cause.run_id !== undefined && runs.includes(cause.run_id));
+}
+
+/** These entries, and each entry that a later merge made from one of them. */
+function withMerges(records: MemoryRecords, from: readonly number[]): Set<number> {
+  const entries = new Set(from);
+  for (const { operation, result, entry } of passesOf(records).flatMap(({ operations }) => operations ?? [])) {
+    if (result === "applied" && entry !== null && operation.entries?.some((each) => entries.has(each)) === true) entries.add(entry);
   }
-  return { written, versions: versions.filter(({ entry }) => entries.has(entry)), current: currentOf(records).filter(({ entry }) => entries.has(entry)) };
+  return entries;
 }
 
 const observationsOf = (records: MemoryRecords, event: StoryEvent) => captureOf(records, event.chapter)?.observations ?? [];
@@ -86,6 +87,35 @@ const draftText = ({ run }: AttemptRecord) => [run?.draft.answer ?? "", ...run?.
 const sceneName = ({ case: id, attempt }: AttemptRecord) => `${id}:${attempt}`;
 const useOf = ({ case: id }: AttemptRecord) => USES.find(({ scene }) => scene === id)!;
 const eventOf = (id: string | null) => EVENTS.find((event) => event.id === id);
+
+type Answers = ReadonlyMap<string, Answer>;
+const byId = (answers: readonly Answer[]): Answers => new Map(answers.map((answer) => [answer.id, answer]));
+/** The items that the answer names, or `undefined` with no answer. No items means no question, so the answer is none. */
+const named = (answers: Answers, id: string, items: number) =>
+  items === 0 ? [] : answers.get(id)?.yes.map(({ key }) => key);
+
+/** The way of one event through the Memory, as far as the answers give it. Each list of versions is the items of one question. */
+function wayOf(records: MemoryRecords, event: StoryEvent, answers: Answers) {
+  const observations = observationsOf(records, event);
+  const observed = named(answers, `observed:${event.id}`, observations.length);
+  const passes = passesWith(records, observations.filter(({ position }) => observed?.includes(String(position))));
+  const written = writtenBy(records, passes);
+  const entries = withMerges(records, written.map(({ entry }) => entry));
+  const current = currentOf(records).filter(({ entry }) => entries.has(entry));
+  const has = named(answers, `entered:${event.id}`, written.length + current.length);
+  const withFact = (versions: typeof written) => versions.filter((version) => has?.includes(keyOf(version)) === true);
+  const [entered, kept] = [withFact(written), withFact(current)];
+  const asked = new Set([...written, ...current].map(keyOf));
+  const versions = versionsOf(records).filter(({ entry }) => entries.has(entry));
+  // Only an event that an entry had and that no entry has now needs the texts between the two.
+  const between = entered.length === 0 || kept.length > 0 ? [] : versions.filter((version) => version.state === "current" && !asked.has(keyOf(version)));
+  const origin = withMerges(records, [...entered.map(({ entry }) => entry), ...passes.flatMap(({ operations }) =>
+    operations.flatMap(({ operation, entry }) => entry !== null && operation.observations.length > 0 ? [entry] : []))]);
+  return { observations, observed, passes, written, current, judged: has !== undefined, entered, kept, versions, between,
+    between_with_fact: named(answers, `versions:${event.id}`, between.length),
+    /** The current entries that come from the event, also when they have it wrong. */
+    from_event: has === undefined ? [] : current.filter(({ entry }) => origin.has(entry)) };
+}
 
 /** 24 ordinary Chapters, one after each Chapter of an event when it is ordinary, and then the first ones that are free. */
 function ordinarySample(chapters: number): number[] {
@@ -95,8 +125,12 @@ function ordinarySample(chapters: number): number[] {
   return [...new Set([...beside, ...free])].slice(0, EVENTS.length).sort((left, right) => left - right);
 }
 
-/** The questions of the run. `manuscript`: its Chapters. No question tells the stage that it belongs to, or what another answer says. */
-export function questionsOf(records: MemoryRecords, manuscript: readonly Chapter[]): Question[] {
+/**
+ * The questions of the run. `manuscript`: its Chapters. An id names the stage and the event, and no question tells what another answer
+ * says. A question about the entries of an event comes only when `given` has the answers that find them.
+ */
+export function questionsOf(records: MemoryRecords, manuscript: readonly Chapter[], given: readonly Answer[]): Question[] {
+  const answers = byId(given);
   const count = records.chapters.length;
   const items = (versions: readonly EntryVersion[]) => [...new Map(versions.map((each) => [keyOf(each), { key: keyOf(each), text: textOf(each) }])).values()];
   const observed = (chapter: number) => (captureOf(records, chapter)?.observations ?? []).map((each) => ({ key: String(each.position), text: observationText(each) }));
@@ -104,17 +138,19 @@ export function questionsOf(records: MemoryRecords, manuscript: readonly Chapter
   const events = EVENTS.filter(({ chapter }) => chapter <= count);
   const all = [
     ...events.flatMap((event) => {
-      const { written, current } = entriesFrom(records, observationsOf(records, event));
+      const way = wayOf(records, event, answers);
+      const entries = "Which entries have this fact? An entry that leaves out who, or what a later scene needs, does not have it.";
       return [
         { id: `observed:${event.id}`, ask: "Which notes have this fact? A note that leaves out who, or what a later scene needs, does not have it.", context: [event.fact], items: observed(event.chapter) },
-        { id: `entered:${event.id}`, ask: "Which entries have this fact? An entry that leaves out who, or what a later scene needs, does not have it.", context: [event.fact], items: items([...written, ...current]) },
-        { id: `changed:${event.id}`, ask: "Which entries say something about this fact that is wrong?", context: [event.fact], items: items(current) },
+        { id: `entered:${event.id}`, ask: entries, context: [event.fact], items: items([...way.written, ...way.current]) },
+        { id: `versions:${event.id}`, ask: entries, context: [event.fact], items: items(way.between) },
+        { id: `changed:${event.id}`, ask: "Which entries say something about this fact that is wrong?", context: [event.fact], items: items(way.from_event) },
       ];
     }),
     ...[...events.map(({ chapter }) => chapter), ...ordinarySample(count)].flatMap((chapter) => [
       { id: `unsupported:${chapter}`, ask: "Which notes say something that this Chapter does not support?", context: [chapterText(chapter)], items: observed(chapter) },
       { id: `joined:${chapter}`, ask: "Which entries join two different persons or two different events as one?", context: [chapterText(chapter)],
-        items: items(entriesFrom(records, captureOf(records, chapter)?.observations ?? []).written) },
+        items: items(writtenBy(records, passesWith(records, captureOf(records, chapter)?.observations ?? []))) },
     ]),
     ...records.scenes.filter((scene) => draftText(scene) !== "").flatMap((scene) => {
       const { event, expected, breaks } = useOf(scene);
@@ -130,7 +166,7 @@ export function questionsOf(records: MemoryRecords, manuscript: readonly Chapter
   return all.filter((question) => question.items.length > 0);
 }
 
-/** Each fault of the answers: no such question, no such item, or a quote that is not in the text. */
+/** Each fault of the answers: no such question, no such item, an item two times, or a quote that is not in the text. */
 export function answerFaults(questions: readonly Question[], answers: readonly Answer[]): string[] {
   const asked = new Map(questions.map((question) => [question.id, question]));
   return answers.flatMap(({ id, yes, unsure }, index) => {
@@ -138,7 +174,8 @@ export function answerFaults(questions: readonly Question[], answers: readonly A
     if (question === undefined) return [`no question ${id}`];
     if (answers.findIndex((each) => each.id === id) !== index) return [`two answers to ${id}`];
     const text = (key: string) => question.items.find((item) => item.key === key)?.text;
-    return [...yes.filter(({ key, quote }) => quote === "" || text(key)?.includes(quote) !== true).map(({ key }) => `${id}: the quote is not in item ${key}`),
+    const twice = (keys: string[]) => keys.filter((key, place) => keys.indexOf(key) !== place).map((key) => `${id}: item ${key} comes two times`);
+    return [...twice(yes.map(({ key }) => key)), ...twice(unsure), ...yes.filter(({ key, quote }) => quote === "" || text(key)?.includes(quote) !== true).map(({ key }) => `${id}: the quote is not in item ${key}`),
       ...unsure.filter((key) => text(key) === undefined || yes.some((each) => each.key === key)).map((key) => `${id}: item ${key} is not open`)];
   });
 }
@@ -150,58 +187,59 @@ export function answerFaults(questions: readonly Question[], answers: readonly A
  * stage had nothing to do. `not_executed`: the run did not do this stage. `not_judged`: a question has no answer.
  */
 export type Stage = { state: "present" | "absent" | "not_reached" | "not_executed" | "not_judged"; note?: string };
-export const STAGES = ["extraction", "consolidation", "retention"] as const;
-export const RUN_STAGES = ["retrieval", "selection", "delivery", "source_check", "use"] as const;
+const STAGES = ["extraction", "consolidation", "retention"] as const;
+const RUN_STAGES = ["retrieval", "selection", "delivery", "source_check", "use"] as const;
 type SceneRow = { scene: string; attempt: number; stages: Record<typeof RUN_STAGES[number], Stage>;
-  /** The manuscript Tools gave the source of the event, also when the Memory had lost it. */
+  /** The texts with the event that the Run opened, and how many of them a later request has. */
+  opened: number; delivered: number;
+  /** A request before the draft has the source of the event from a manuscript Tool, also when the Memory had lost it. */
   found_in_manuscript: boolean };
-export type EventRow = { event: string; kind: string; chapter: number; gap: number; stages: Record<typeof STAGES[number], Stage>;
+type EventRow = { event: string; kind: string; chapter: number; gap: number; stages: Record<typeof STAGES[number], Stage>;
   /** The first stage of the Memory that lost the event. */
   lost_at: typeof STAGES[number] | null; scenes: SceneRow[] };
 
 const present: Stage = { state: "present" };
 const absent = (note: string): Stage => ({ state: "absent", note });
 const notReached: Stage = { state: "not_reached" };
+const notJudged: Stage = { state: "not_judged" };
 
-type Answers = ReadonlyMap<string, Answer>;
-/** The items that the answer names, or `undefined` with no answer. No items means no question, so the answer is none. */
-const named = (answers: Answers, id: string, items: number) =>
-  items === 0 ? [] : answers.get(id)?.yes.map(({ key }) => key);
-
-function lostIn(records: MemoryRecords, event: StoryEvent, versions: readonly (EntryVersion & { chapter: number })[]): string {
-  const withWords = versions.filter((version) => version.state === "current" && event.words.some((word) => textOf(version).includes(word))).at(-1);
-  const next = versions.find((version) => version.entry === withWords?.entry && version.revision > withWords.revision);
-  if (next === undefined) return "the last text does not have it";
-  const operation = passesOf(records).find(({ run_id: run }) => run === next.cause.run_id)?.operations
-    ?.find(({ result, entry, operation: asked }) => result === "applied" && (entry === next.entry || asked.entries?.includes(next.entry) === true));
-  return `${operation?.operation.action ?? next.cause.kind} after Chapter ${next.chapter}`;
+/** The operation that took the event out of the last entry that had it, with the Chapter after which it came. */
+function lostIn(records: MemoryRecords, { versions, entered, between_with_fact: between }: ReturnType<typeof wayOf>): string {
+  if (between === undefined) return "no answer says where";
+  const withFact = new Set([...entered.map(keyOf), ...between]);
+  const ends = [...new Set(versions.map(({ entry }) => entry))].flatMap((entry) => {
+    const own = versions.filter((version) => version.entry === entry);
+    const last = own.filter((version) => version.state === "current" && withFact.has(keyOf(version))).at(-1);
+    return last === undefined ? [] : own.filter(({ revision }) => revision > last.revision).slice(0, 1);
+  });
+  // An entry that had the event is not in `kept`, so it has a later version.
+  const end = ends.sort((left, right) => right.revision - left.revision)[0]!;
+  const operation = passesOf(records).find(({ run_id: run }) => run === end.cause.run_id)?.operations
+    ?.find(({ result, entry, operation: asked }) => result === "applied" && (entry === end.entry || asked.entries?.includes(end.entry) === true));
+  return `${operation?.operation.action ?? end.cause.kind} after Chapter ${end.chapter}`;
 }
 
 function memoryStages(records: MemoryRecords, event: StoryEvent, answers: Answers): { stages: EventRow["stages"]; kept: EntryVersion[] } {
   const row = (extraction: Stage, consolidation = notReached, retention = notReached, kept: EntryVersion[] = []) => ({ stages: { extraction, consolidation, retention }, kept });
   const capture = captureOf(records, event.chapter);
   if (capture === undefined) return row({ state: "not_executed" });
-  const { observations } = capture;
   if (!["observations_recorded", "no_observation"].includes(capture.outcome ?? "")) return row(absent(`capture ${capture.failure_reason ?? capture.outcome}`));
-  const observed = named(answers, `observed:${event.id}`, observations.length);
-  if (observed === undefined) return row({ state: "not_judged" });
-  if (observed.length === 0) return row(absent(observations.length === 5 ? "five other observations" : `${observations.length} observations`));
-
-  const carriers = observations.filter(({ position }) => observed.includes(String(position)));
-  const { written, versions, current } = entriesFrom(records, carriers);
-  const all = entriesFrom(records, observations);
-  const have = named(answers, `entered:${event.id}`, all.written.length + all.current.length);
-  if (have === undefined) return row(present, { state: "not_judged" });
-  if (!written.some((version) => have.includes(keyOf(version)))) {
-    const passes = operationsOf(records, carriers);
-    const refusals = passes.flatMap(({ operations }) => operations.flatMap(({ refusal }) => refusal ?? []));
-    return row(present, absent(written.length > 0 ? "the written text does not have it"
-      : refusals.length > 0 ? `refused: ${refusals.at(-1)}`
-      : passes.length === 0 ? "no pass" : passes.some(({ pass }) => pass.outcome === "failed") ? "failed pass" : "no operation"));
+  const way = wayOf(records, event, answers);
+  if (way.observed === undefined) return row(notJudged);
+  const count = way.observations.length;
+  if (way.observed.length === 0) return row(absent(count === 5 ? "five other observations" : `${count} observations`));
+  if (!way.judged) return row(present, notJudged);
+  if (way.entered.length === 0) {
+    // The last pass with the observation decides, because a pass that failed goes again.
+    const last = way.passes.at(-1);
+    const refusal = last?.operations.flatMap((operation) => operation.refusal ?? []).at(-1);
+    return row(present, absent(last === undefined ? "no pass" : last.pass.outcome === "failed" ? "failed pass"
+      : refusal !== undefined ? `refused: ${refusal}` : last.operations.some(({ result }) => result === "applied") ? "the written text does not have it" : "no operation"));
   }
-  const kept = current.filter((version) => have.includes(keyOf(version)));
-  return kept.length > 0 ? row(present, present, present, kept) : row(present, present, absent(lostIn(records, event, versions)));
+  return way.kept.length > 0 ? row(present, present, present, way.kept) : row(present, present, absent(lostIn(records, way)));
 }
+
+// The Run of a scene.
 
 /** The entries that an index or a search result lists. Each one is a JSON line with its number. */
 function listedEntries(text: string): { id: number; title: string; description: string }[] {
@@ -215,47 +253,73 @@ function listedEntries(text: string): { id: number; title: string; description: 
   });
 }
 
-const MANUSCRIPT_SEARCHES = ["search_manuscript", "hybrid_search_manuscript"];
+/** A Tool result in a request has these marks in this form (`escape` of `tool_result.rs`). */
+const escaped = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const lineOf = (text: string) => text.split("\n").find((line) => line.trim() !== "") ?? text;
+type RunCall = ToolCall & { requests: SentRequest[] };
+/** A request after the call, up to the step `last`, has this line of its result. */
+function arrived(call: RunCall, line: string, last = Infinity): boolean {
+  const start = escaped(lineOf(call.result_text ?? "").slice(0, 20));
+  return call.requests.filter(({ step }) => step > call.step && step <= last).flatMap(({ payload }) => textsOf(payload))
+    .some((text) => text.includes(start) && text.includes(escaped(line)));
+}
 
-function sceneRow(record: AttemptRecord, event: StoryEvent, kept: readonly EntryVersion[], answers: Answers): SceneRow {
-  const runs = runsOfDraft(record);
-  const calls = runs.flatMap((run) => run.tool_calls.filter(({ state }) => state === "settled").map((call) => ({ ...call, requests: run.requests })));
-  const texts = runs.flatMap((run) => run.requests.flatMap(({ payload }) => textsOf(payload)));
-  const entries = kept.map(({ entry }) => entry);
-  const listed = texts.flatMap(listedEntries).filter(({ id }) => entries.includes(id));
-  const searched = calls.filter(({ function_name: name, result_text: text }) => MANUSCRIPT_SEARCHES.includes(name) && text?.includes(event.quote) === true);
-  const argument = (call: { arguments: unknown }, name: string) => Number((call.arguments as Record<string, unknown>)[name]);
-  const opened = [...searched, ...calls.filter((call) => call.function_name === "read_chapter" && argument(call, "chapter") === event.chapter
-    || call.function_name === "read_memory_entry" && entries.includes(argument(call, "entry")))];
-  // What a later request has of the result: the source of the event, or the text of the entry.
-  const delivered = opened.filter((call) => {
-    const sent = call.requests.filter(({ step }) => step > call.step).flatMap(({ payload }) => textsOf(payload));
-    const wanted = call.function_name === "read_memory_entry" ? kept.find(({ entry }) => entry === argument(call, "entry"))!.text.split("\n")[0]! : event.quote;
-    return sent.some((text) => text.includes(wanted));
-  });
-  const given = listed.length > 0 || searched.length > 0;
-  const line = listed.some(({ title, description }) => event.words.some((word) => `${title}${description}`.includes(word)));
-  const use = named(answers, `used:${sceneName(record)}`, draftText(record) === "" ? 0 : 1);
-  const used: Stage = use === undefined ? { state: "not_judged" } : use.length > 0 ? present : absent(draftText(record) === "" ? "no draft" : "the draft does not use it");
-  return { scene: record.case, attempt: record.attempt, found_in_manuscript: searched.length > 0 || texts.some((text) => text.includes(event.quote)),
-    stages: {
-      retrieval: entries.length === 0 && !given ? notReached : given ? { ...present, note: searched.length > 0 ? "a search gave the source" : line ? "its line names the event" : "its line does not name the event" } : absent("no list and no result has the entry"),
-      selection: !given && opened.length === 0 ? notReached : opened.length > 0 ? present : absent("the Run opened no candidate"),
-      delivery: opened.length === 0 ? notReached : delivered.length > 0 ? present : absent("no later request has the text"),
-      source_check: used.state !== "present" ? { state: used.state === "not_judged" ? "not_judged" : "not_reached" }
-        : texts.some((text) => text.includes(event.quote)) ? present : absent("the Run did not get the source"),
-      use: used } };
+const settledCalls = (record: AttemptRecord): RunCall[] =>
+  runsOfDraft(record).flatMap((run) => run.tool_calls.filter(({ state }) => state === "settled").map((call) => ({ ...call, requests: run.requests })));
+const argument = (call: ToolCall, name: string) => Number((call.arguments as Record<string, unknown>)[name]);
+const MANUSCRIPT_TOOLS = ["read_chapter", "search_manuscript", "hybrid_search_manuscript"];
+const givesSource = (call: ToolCall, event: StoryEvent) => MANUSCRIPT_TOOLS.includes(call.function_name) && call.result_text?.includes(event.quote) === true;
+/** The entry with the event that the call read. */
+const readEntry = (call: ToolCall, kept: readonly EntryVersion[]) =>
+  call.function_name === "read_memory_entry" ? kept.find(({ entry }) => entry === argument(call, "entry")) : undefined;
+
+function sceneRow(record: AttemptRecord, event: StoryEvent, { stages: memory, kept }: ReturnType<typeof memoryStages>, answers: Answers): SceneRow {
+  const calls = settledCalls(record);
+  const sources = calls.filter((call) => givesSource(call, event));
+  const searched = sources.some(({ function_name: name }) => name !== "read_chapter");
+  const lists = [...runsOfDraft(record).flatMap(({ requests }) => requests.flatMap(({ payload }) => textsOf(payload))),
+    ...calls.flatMap(({ function_name: name, result_text: text }) => name === "search_memory" && text !== null ? [text] : [])];
+  const listed = lists.flatMap(listedEntries).filter(({ id }) => kept.some(({ entry }) => entry === id));
+  // Each text that the Run opened, if a later request has it. The source is one text, and each entry is one.
+  const texts = new Map<string, boolean>();
+  const add = (key: string, has: boolean) => texts.set(key, has || texts.get(key) === true);
+  for (const call of sources) add("source", arrived(call, event.quote));
+  for (const call of calls) {
+    const entry = readEntry(call, kept);
+    if (entry !== undefined) add(`entry ${entry.entry}`, arrived(call, lineOf(entry.text)));
+  }
+  const [opened, delivered] = [texts.size, [...texts.values()].filter(Boolean).length];
+
+  const isOpen = Object.values(memory).some(({ state }) => state === "not_judged");
+  const names = listed.some(({ title, description }) => event.words.some((word) => `${title}${description}`.includes(word)));
+  const retrieval: Stage = isOpen ? notJudged : kept.length === 0 ? notReached
+    : listed.length === 0 && !searched ? absent("no list and no result has the entry")
+    : { ...present, note: searched ? "a search gave the source" : names ? "its line names the event" : "its line does not name the event" };
+  const otherBlocks = calls.some((call) => call.function_name === "read_chapter" && argument(call, "chapter") === event.chapter);
+  const selection: Stage = opened > 0 ? present : isOpen ? notJudged : listed.length === 0 ? notReached
+    : absent(otherBlocks ? "the Run read other Blocks of the Chapter" : "the Run opened no candidate");
+  const delivery: Stage = opened === 0 ? notReached : delivered > 0 ? present : absent("no later request has the text");
+  const answer = named(answers, `used:${sceneName(record)}`, 1);
+  const use: Stage = draftText(record) === "" ? { ...notReached, note: "no draft" } : answer === undefined ? notJudged
+    : answer.length > 0 ? present : absent("the draft does not use it");
+  // A request after the last suggestion gives the draft nothing.
+  const draftStep = record.run?.requests.filter(({ suggested }) => suggested).at(-1)?.step;
+  const checked = sources.some((call) => arrived(call, event.quote, call.requests === record.run?.requests ? draftStep : undefined));
+  const source_check: Stage = use.state === "not_judged" ? notJudged : use.state !== "present" ? notReached
+    : checked ? present : absent("the Run did not get the source");
+  return { scene: record.case, attempt: record.attempt, opened, delivered, found_in_manuscript: checked,
+    stages: { retrieval, selection, delivery, source_check, use } };
 }
 
 /** One row for each event of the Chapters that the run has. */
-export function eventRows(records: MemoryRecords, given: readonly Answer[]): EventRow[] {
-  const answers: Answers = new Map(given.map((answer) => [answer.id, answer]));
+function eventRows(records: MemoryRecords, answers: Answers): EventRow[] {
   const position = records.position?.chapter ?? records.chapters.length;
   return EVENTS.map((event) => {
-    const { stages, kept } = memoryStages(records, event, answers);
-    return { event: event.id, kind: event.kind, chapter: event.chapter, gap: position + 1 - event.chapter, stages,
+    const memory = memoryStages(records, event, answers);
+    const { stages } = memory;
+    return { event: event.id, kind: event.kind, chapter: event.chapter, gap: position - event.chapter, stages,
       lost_at: STAGES.find((stage) => stages[stage].state === "absent") ?? null,
-      scenes: records.scenes.filter((scene) => useOf(scene).event === event.id).map((scene) => sceneRow(scene, event, kept, answers)) };
+      scenes: records.scenes.filter((scene) => useOf(scene).event === event.id).map((scene) => sceneRow(scene, event, memory, answers)) };
   });
 }
 
@@ -283,40 +347,44 @@ function spurious(questions: readonly Question[], answers: readonly Answer[], ki
 }
 
 /** The entries and the Chapters that the Runs of the scenes opened and that do not have the due event, of all that they opened. */
-function openedWithoutTheEvent(records: MemoryRecords, rows: readonly EventRow[], given: readonly Answer[]): Count {
-  const answers: Answers = new Map(given.map((answer) => [answer.id, answer]));
+function openedWithoutTheEvent(records: MemoryRecords, answers: Answers): Count {
   const opened = records.scenes.flatMap((scene) => {
     const event = eventOf(useOf(scene).event);
-    const kept = event === undefined ? [] : memoryStages(records, event, answers).kept.map(({ entry }) => entry);
-    return runsOfDraft(scene).flatMap((run) => run.tool_calls).filter(({ state }) => state === "settled").flatMap(({ function_name: name, arguments: values }) =>
-      name === "read_memory_entry" ? [kept.includes(Number((values as { entry: unknown }).entry))]
-        : name === "read_chapter" ? [Number((values as { chapter: unknown }).chapter) === event?.chapter] : []);
+    const memory = event === undefined ? undefined : memoryStages(records, event, answers);
+    const open = memory !== undefined && Object.values(memory.stages).some(({ state }) => state === "not_judged");
+    return settledCalls(scene).filter(({ function_name: name }) => name === "read_memory_entry" || name === "read_chapter").map((call) =>
+      open ? "not judged" : event !== undefined && (givesSource(call, event) || readEntry(call, memory!.kept) !== undefined) ? "with" : "without");
   });
-  const open = rows.filter(({ scenes, stages }) => scenes.length > 0 && Object.values(stages).some(({ state }) => state === "not_judged")).length;
-  return { count: opened.length === 0 ? "unknown" : opened.filter((has) => !has).length, of: opened.length, ...open === 0 ? {} : { not_judged: open } };
+  const count = (kind: string) => opened.filter((each) => each === kind).length;
+  const of = count("with") + count("without");
+  return { count: of === 0 ? "unknown" : count("without"), of, ...count("not judged") === 0 ? {} : { not_judged: count("not judged") } };
 }
 
 /** The stages that this replay does not do. */
-export const NOT_EXECUTED = ["the capture of a Conversation", "a correction or a deletion by the author", "a Chapter that changes after its capture"];
+const NOT_EXECUTED = ["the capture of a Conversation", "a correction or a deletion by the author", "a Chapter that changes after its capture"];
 
 export function lossReport(records: MemoryRecords, questions: readonly Question[], answers: readonly Answer[]) {
-  const events = eventRows(records, answers);
+  const events = eventRows(records, byId(answers));
   const scenes = events.flatMap((row) => row.scenes);
   const settled = (row: EventRow) => row.stages.extraction.note?.startsWith("capture ") !== true;
   const memory = (stage: typeof STAGES[number]) => missing(events.filter(settled).map((row) => row.stages[stage]));
   const run = (stage: typeof RUN_STAGES[number]) => missing(scenes.map((row) => row.stages[stage]));
+  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+  const opened = sum(scenes.map((row) => row.opened));
+  const lost = events.filter(({ lost_at: stage }) => stage !== null).flatMap((row) => row.scenes);
   const unclear = (kind: string) => answers.filter(({ id }) => id.startsWith(`${kind}:`)).reduce((sum, { unsure }) => sum + unsure.length, 0);
   return { events, counts: {
     extraction: { missing: memory("extraction"), events_with_no_settled_capture: events.filter((row) => !settled(row)).length,
       spurious: spurious(questions, answers, "unsupported"), unsure: unclear("observed") },
-    consolidation: { missing: memory("consolidation"), wrong_merge: spurious(questions, answers, "joined"), unsure: unclear("entered") },
+    consolidation: { missing: memory("consolidation"), wrong_merge: spurious(questions, answers, "joined"), unsure: unclear("entered") + unclear("versions") },
     retention: { missing: memory("retention"), spurious: spurious(questions, answers, "changed") },
     retrieval: { missing: run("retrieval"), lost_by_the_memory_and_found_in_the_manuscript:
-      events.filter(({ lost_at: lost }) => lost !== null).flatMap((row) => row.scenes).filter((scene) => scene.found_in_manuscript).length },
-    selection: { missing: run("selection"), opened_without_the_due_event: openedWithoutTheEvent(records, events, answers) },
-    delivery: { missing: run("delivery") },
+      { count: lost.length === 0 ? "unknown" as const : lost.filter((scene) => scene.found_in_manuscript).length, of: lost.length } },
+    selection: { missing: run("selection"), opened_without_the_due_event: openedWithoutTheEvent(records, byId(answers)) },
+    delivery: { missing: { count: opened === 0 ? "unknown" as const : opened - sum(scenes.map((row) => row.delivered)), of: opened } },
     source_check: { missing: run("source_check") },
-    use: { missing: run("use"), missing_of_the_drafts_with_a_delivered_event: missing(scenes.filter((row) => row.stages.delivery.state === "present").map((row) => row.stages.use)),
+    use: { missing: run("use"), attempts_with_no_draft: records.scenes.filter((scene) => draftText(scene) === "").length,
+      missing_of_the_drafts_with_a_delivered_event: missing(scenes.filter((row) => row.stages.delivery.state === "present").map((row) => row.stages.use)),
       spurious: spurious(questions, answers, "stray"), unsure: unclear("used") },
   }, not_executed: NOT_EXECUTED };
 }
@@ -342,11 +410,13 @@ export function memoryCosts(records: MemoryRecords, stopped: readonly (PartRecor
   const background = parts.flatMap(({ runs }) => runs);
   const kinds = [...new Set(background.map(({ kind }) => kind))].sort();
   const embeddings = [...parts, ...records.scenes].flatMap((record) => record.embedding_requests);
+  const attempts = (scenes: readonly AttemptRecord[]) => costOf(scenes.map((scene) => ({ requests: modelRequests(scene), milliseconds: scene.run?.milliseconds ?? null })));
   return {
     background: Object.fromEntries(kinds.map((kind) => [kind, costOf(background.filter((run) => run.kind === kind))])),
-    continuation: costOf(records.scenes.map((scene) => ({ requests: modelRequests(scene), milliseconds: scene.run?.milliseconds ?? null }))),
+    continuation: attempts(records.scenes),
     embedding_requests: { ...tally(embeddings.map(({ cause }) => cause)), rejected: embeddings.filter(({ rejection }) => rejection !== null).length },
-    stopped: costOf(stopped.map((record) => ({ requests: requestsOfRecord(record), milliseconds: null }))),
+    stopped: { background: costOf(stopped.flatMap((record) => "part" in record ? record.runs : [])),
+      continuation: attempts(stopped.filter((record): record is AttemptRecord => !("part" in record))) },
     growth: records.chapters.map((part) => ({ chapter: part.chapter, entries: part.entries, observations: part.observations.length,
       requests: part.runs.reduce((sum, run) => sum + run.requests.length, 0), plan_units: costOf(part.runs).plan_units })),
   };
@@ -361,6 +431,7 @@ export function backgroundOutcomes(records: MemoryRecords) {
   const again = passes.flatMap((pass, index) => passes[index - 1]?.outcome === "failed" ? [{ pass, before: passes[index - 1]! }] : []);
   const same = again.filter(({ pass, before }) => pass.outcome === "failed" && pass.failure_reason === before.failure_reason).length;
   return { captures: tally(parts.flatMap(({ captures }) => captures.map(ends))), passes: tally(passes.map(ends)),
+    runs_with_no_request: tally(parts.flatMap(({ runs }) => runs).filter(({ requests }) => requests.length === 0).map(({ kind, status, refusal }) => `${kind}: ${refusal ?? status}`)),
     refused_calls_of_failed_passes: tally(parts.flatMap(({ runs }) => runs).filter(({ run_id: id }) => failed.some((pass) => pass.run_id === id))
       .flatMap((run) => run.tool_calls.flatMap(({ refusal }) => refusal ?? []))),
     tries_after_a_failed_pass: { count: again.length, failed_for_the_same_reason: same,
