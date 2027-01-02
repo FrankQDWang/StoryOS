@@ -254,7 +254,7 @@ beforeEach(() => { directory = mkdtempSync(join(tmpdir(), "storyos-comparison-")
 afterEach(() => rmSync(directory, { recursive: true }));
 
 const COMPARED = [...CONTINUATION_CASES, ...LONG_CASES].filter(({ comparison }) => comparison !== undefined);
-const command = (name: string) => { const lines: string[] = []; compareContinuation([name, directory], (line) => lines.push(line)); return lines; };
+const command = (name: string, ...options: string[]) => { const lines: string[] = []; compareContinuation([name, directory, ...options], (line) => lines.push(line)); return lines; };
 const writeText = (name: string, value: unknown) => writeFileSync(join(directory, name), JSON.stringify(value));
 const readText = (name: string) => JSON.parse(readFileSync(join(directory, name), "utf8")) as unknown;
 /** Writes attempt 1 of each case and each variant. `scene` has the request text of `lookup` in `trial_passage`. */
@@ -307,6 +307,24 @@ test("the command gives the drafts of a complete run to the author and to the ju
   const { adopted, scores } = readText("comparison.json") as { adopted: Record<string, unknown>; scores: Record<string, { no_result: { not_compared: number } }> };
   assert.deepEqual([adopted.scene, adopted.base, scores.scene!.no_result.not_compared, scores.base!.no_result.not_compared], [{ adopted: 9, drafts: 9 }, { adopted: 10, drafts: 10 }, 3, 0]);
   assert.equal(/\p{Script=Han}/u.test(JSON.stringify([readText("costs.json"), readText("comparison.json")])), false);
+});
+
+test("with no rating of the author, only the option opens the key, and the report has the scores and no number for a preference", () => {
+  writeRecords();
+  command("sheet");
+  const key = readText("key.json") as Key;
+  writeText("judgments.json", Object.entries(key.drafts).map(([draft, { case: id }]) => ({ draft, went_on: 1,
+    checks: COMPARED.find((each) => each.id === id)!.evaluator.checks.map(({ id: check }) => ({ check, verdict: "silent" })) })));
+  assert.throws(() => command("report"), /ratings\.json/u);
+  assert.equal(readdirSync(directory).includes("comparison.json"), false);
+
+  const lines = command("report", "--not-rated");
+  const { pairs, adopted, scores } = readText("comparison.json") as { pairs: unknown; adopted: unknown; scores: Record<string, { left_open: unknown }> };
+  assert.deepEqual([pairs, adopted, scores.base!.left_open], ["not rated", "not rated", { failed: 0, judged: 10 }]);
+  assert.deepEqual([lines.slice(1, 6).filter((line) => !line.endsWith(", adopted not rated")), lines.slice(6)],
+    [[], ["scene", "lookup", "review", "combined"].map((variant) => `${variant} against base: not rated`)]);
+  writeText("ratings.json", []);
+  assert.throws(() => command("report", "--not-rated"), /--not-rated, and the sheet has ratings\.json/u);
 });
 
 test("the command names each attempt that has no record, and it refuses a record of a case that it does not compare", () => {
