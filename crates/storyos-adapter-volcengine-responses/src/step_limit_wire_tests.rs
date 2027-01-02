@@ -2,7 +2,6 @@ use storyos_application::CreateRequest;
 use storyos_core::AgentRunKind;
 
 use crate::skill_wire_tests::{body, first, summary};
-use crate::stated_facts_wire::STATED_FACTS_INSTRUCTION;
 use crate::story_knowledge_wire::STORY_KNOWLEDGE_INSTRUCTION;
 use crate::tests::write_memory_paragraph;
 use crate::text_place_wire::TEXT_PLACE_INSTRUCTION;
@@ -54,7 +53,7 @@ async fn a_request_of_a_run_of_the_author_gives_its_limit_and_the_last_four_give
         "{TOOL_LOOP_INSTRUCTIONS}\n\nYou have at most 24 steps for one author request. The last \
          step is only for your final answer: StoryOS executes no function call of the last step.\
          \n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\n{WRITING_RULES_INSTRUCTION}\n\n\
-         {STATED_FACTS_INSTRUCTION}\n\n{STORY_KNOWLEDGE_INSTRUCTION}\n\n\
+         {STORY_KNOWLEDGE_INSTRUCTION}\n\n\
          {TEXT_PLACE_INSTRUCTION}\n\n{READ_TOOL_RESULT_INSTRUCTION}\n\n{TOOL_RESULT_STUB_INSTRUCTION}\n\n\
          {UPDATE_PLAN_INSTRUCTION}\n\n{START_SUBRUN_INSTRUCTION}\n\n{}",
         write_memory_paragraph()
