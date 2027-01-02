@@ -322,7 +322,7 @@ text when the author accepts the suggestion. Do not speak of the text of a refus
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v42",
+            "storyos.volcengine-agent-plan.responses.create.v42-review",
             &json!(
                 "Ends your work on the request. The author gets the text of this response as the \
                  answer, so write the complete final answer as text before this call."
@@ -405,7 +405,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v42",
+            "storyos.volcengine-agent-plan.responses.create.v42-review",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \
