@@ -69,11 +69,17 @@ fn results() -> Results {
         author_text: None,
         flag: None,
         intent: None,
+        sources: Vec::new(),
     };
     Results {
-        read: crate::admit_chapter_read(chapters, 1, BlockRange::default(), Vec::new(), "call-1")
-            .unwrap()
-            .text,
+        read: crate::admit_chapter_read(
+            Some(&chapter),
+            BlockRange::default(),
+            Vec::new(),
+            "call-1",
+        )
+        .unwrap()
+        .text,
         keyword: crate::admit_manuscript_search(chapters, "林舟", None, "call-2")
             .unwrap()
             .text,
@@ -229,11 +235,13 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
                     state: working,
                     question: "谁在等船？".to_owned(),
                     passages: None,
+                    exact_terms: None,
                 },
                 ToolUse::HybridSearch {
                     state: done,
                     question: "谁在等船？".to_owned(),
                     passages: Some(1),
+                    exact_terms: Some(vec!["林雪".to_owned()]),
                 },
                 ToolUse::MemoryRead {
                     state: working,

@@ -1,6 +1,6 @@
 import type {
   AgentRunResultInspect, GetAgentRunResponse, ProjectConversationRun,
-  ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
+  ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, StopReasonInspect, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
 
@@ -9,11 +9,11 @@ import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
  * shows an earlier Run of an opened Conversation with no Run read (ADR 0115).
  */
 export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "decision"
-  | "skill_uses" | "plan" | "unknown_create_successor" | "ended_at" | "timeline" | "unknown_calls">
+  | "skill_uses" | "plan" | "unknown_create_successor" | "ended_at" | "stop_reason" | "timeline" | "unknown_calls">
   & { results?: AgentRunResultInspect[] | undefined; started_at?: string | undefined }
   & Partial<Pick<GetAgentRunResponse, "run_preview">>;
 
-/** The sentence for a request whose result did not arrive. The author approved it (#2656). */
+/** The sentence for a request with no result and no proved cause. The author approved it (#2656). */
 export const NO_RESULT_SENTENCE = "没有收到这次的结果，正文没有改动。请重新发送。";
 
 /** The sentence of an old record: the Server gives no Run this refusal after #2656. The author approved it (#1132). */
@@ -24,6 +24,38 @@ export const CANCELLED_SENTENCE = "任务已取消。";
 
 /** The sentence for a request that the model destination refused. The author approved it (#1110). */
 export const DESTINATION_REFUSED_SENTENCE = "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。";
+
+/** The sentence of a Run with no result for each cause that the Server proves. A refused Run has the
+ * sentence of its Decision, and only a Subrun has a blank answer. */
+const STOP_SENTENCES: Partial<Record<StopReasonInspect, string>> = {
+  not_sent: "没有连上模型服务，请求没有发出，正文没有改动。请稍后重新发送。",
+  no_complete_answer: "请求已经发出，但没有收到完整的回答，正文没有改动。请重新发送。",
+  destination_refused: DESTINATION_REFUSED_SENTENCE,
+  output_limit: "这次的思考和回答超过了单次长度上限，没有写完，正文没有改动。请把要求拆小后重新发送。",
+  step_limit: "步数已用完，没有给出回答，正文没有改动。请把要求拆小后重新发送。",
+};
+
+/** The short words of each cause, for a Subrun and for the steps after the results of a Run. */
+const STOP_WORDS: Record<StopReasonInspect, string> = {
+  not_sent: "没有连上模型服务",
+  no_complete_answer: "没有收到完整的回答",
+  destination_refused: "模型服务拒绝了请求",
+  output_limit: "超过了单次长度上限",
+  step_limit: "步数已用完",
+  no_text: "没有写出内容",
+  too_long: "读的内容太多",
+};
+
+/** The state words of a Subrun with no conclusion: with its cause, when the Server proves one. */
+export function noConclusion(reason: StopReasonInspect | undefined): string {
+  return reason === undefined ? "没有结论" : `没有结论：${STOP_WORDS[reason]}`;
+}
+
+/** The sentence for a model service key that the Server does not have. */
+export const NO_CREDENTIAL_SENTENCE = "没有可用的模型服务密钥，请求没有发出，正文没有改动。";
+
+/** The sentence for a request that waited while the model settings changed. */
+export const MODEL_SETTINGS_CHANGED_SENTENCE = "等待期间模型设置有了更新，请求没有发出，正文没有改动。请重新发送。";
 
 /** The sentence for a conversation that is too long for the model (ADR 0056). */
 export const CONVERSATION_TOO_LONG_SENTENCE = "这段对话已经太长，请开始一个新对话。你可以继续手动写作。";
@@ -157,6 +189,20 @@ export function settledRun(run: Pick<ShownRun, "status" | "unknown_create_succes
 export function stoppedWithoutResult(run: ShownRun): boolean {
   if (!settledRun(run) || run.status === "refused" || run.status === "cancelled") return false;
   return run.decision.kind === "absent" || (run.decision.kind === "tool_request" && run.status !== "completed");
+}
+
+/** The sentence of a Run that `stoppedWithoutResult`. A record of an earlier release has no cause. */
+export const stopSentence = ({ stop_reason: reason }: ShownRun): string =>
+  (reason === undefined ? undefined : STOP_SENTENCES[reason]) ?? NO_RESULT_SENTENCE;
+
+/**
+ * The line below the results of a Run whose last request failed, or `undefined`. A Run with results that used its steps
+ * has no such line: the results are what it made.
+ */
+export function unfinishedLine(run: ShownRun): string | undefined {
+  const reason = run.stop_reason;
+  return reason === undefined || !["not_sent", "no_complete_answer", "destination_refused", "output_limit"].includes(reason)
+    ? undefined : `后面的步骤没有完成：${STOP_WORDS[reason]}。`;
 }
 
 /**

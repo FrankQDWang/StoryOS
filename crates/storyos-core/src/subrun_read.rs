@@ -84,6 +84,7 @@ fn call_step(call: &StoredManuscriptCall<'_>) -> Option<SubrunStep> {
             state: ToolUseState::Done,
             question,
             passages: Some(passages),
+            ..
         } => Some(SubrunStep::HybridSearch { question, passages }),
         ToolUse::MemoryRead {
             state: ToolUseState::Done,

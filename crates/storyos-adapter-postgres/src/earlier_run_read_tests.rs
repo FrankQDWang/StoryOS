@@ -14,17 +14,8 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
-use crate::shared_tests::open_blocks::{Fixture, opened_operations, refused};
+use crate::shared_tests::open_blocks::{Fixture, changed, opened_operations, refused, replace};
 use crate::statement_cache::Client;
-
-fn replace(block: &str, (from, to): (u32, u32), text: &str) -> AuthorEditPrimitive {
-    AuthorEditPrimitive::ReplaceBlockSelection {
-        manuscript_block_id: block.to_owned(),
-        from,
-        to,
-        text: text.to_owned(),
-    }
-}
 
 /// The text of each Block of the Chapter Revision `revision_id`.
 async fn texts(admin: &Client, revision_id: &str) -> Value {
@@ -91,8 +82,6 @@ impl Talk<'_> {
     }
 }
 
-const CHANGED: &str =
-    "it names a paragraph whose text changed after you read it in this conversation";
 const UNREAD: &str =
     "it names a block that is not in the last text of its Chapter that this Run got";
 
@@ -186,7 +175,13 @@ async fn a_change_is_compared_with_the_text_that_the_model_read_in_an_earlier_ru
     assert_eq!(
         observed,
         vec![
-            ("the author changed it", none(1, "changed_head", CHANGED)),
+            (
+                "the author changed it",
+                (
+                    vec![changed(1, "changed_head", "Chapter 1, block 1")],
+                    vec![]
+                ),
+            ),
             (
                 "no read of the Chapter in this Run",
                 none(0, "unread_block", UNREAD)

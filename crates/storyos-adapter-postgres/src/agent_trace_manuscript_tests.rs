@@ -1,6 +1,6 @@
 //! The evidence of a Run with real PostgreSQL and the fake model of the tool loop profile. Chapter A
 //! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7`, `d2`, `0f`,
-//! `ef`, `fa`, `fd`, `cb`, `85`, and `71`. The next Run of a Conversation has the larger prefix.
+//! `ef`, `fa`, `fd`, `cb`, `85`, and `be`. The next Run of a Conversation has the larger prefix.
 
 use serde_json::json;
 use storyos_application::{CacheSetting, CacheUse, RunPlace};
@@ -259,8 +259,8 @@ async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_go
             .unwrap()
             .kept_result_tokens
     };
-    assert!(kept(0).is_some_and(|kept| kept > 0));
-    assert_eq!(kept(1), None);
+    // The read makes the cut, and the projection of the next request cuts nothing more.
+    assert_eq!([kept(0), kept(1)], [None, None]);
 
     admin
         .execute(
@@ -437,8 +437,8 @@ async fn the_evidence_reads_the_stored_usage_and_the_request_that_the_provider_r
 async fn the_evidence_gives_a_text_to_the_position_whose_request_went_out() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "713", 0x7140).await;
-    for (prefix, suffix, request, opening) in [("715", 0x7170, 1, 1), ("716", 0x7171, 2, 0)] {
+    let fixture = Fixture::new(&store, &admin, "be9", 0xbea0).await;
+    for (prefix, suffix, request, opening) in [("beb", 0xbed0, 1, 1), ("bec", 0xbed1, 2, 0)] {
         let run_id = fixture.run(&store, prefix, "SCRIPT:read_chapter 2").await;
         let text = "SCRIPT:read_chapter 2\nKeep the voice.";
         let input = steering(&store, &fixture.scope, suffix, &run_id, text, None).await;

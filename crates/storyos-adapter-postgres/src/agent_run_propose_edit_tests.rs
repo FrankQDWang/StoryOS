@@ -2,10 +2,11 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AcceptProposalInput, AgentRunDecisionInspect, AgentRunReadSelection, ConversationSelection,
-    CreateRequest, DestinationRequest, ModelProviderAdapter, ModelStreamSink, NoContractFaults,
-    Observation, PreDispatchRefusal, PreparedRequest, ProjectScope, RejectProposalOperationsInput,
-    RejectionNote, WithdrawProposalInput, WithdrawalNote, complete_agent_run,
+    AcceptProposalInput, AgentRunDecisionInspect, AgentRunReadSelection, ContractFaultPoint,
+    ConversationSelection, CreateRequest, DestinationRequest, ModelProviderAdapter,
+    ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
+    ProjectScope, RejectProposalOperationsInput, RejectionNote, WithdrawProposalInput,
+    WithdrawalNote, complete_agent_run,
 };
 use storyos_core::{
     AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, DeploymentDestination, PROPOSAL_WAITS_RESULT,
@@ -14,8 +15,9 @@ use storyos_core::{
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_propose_edit::{
-    REVISE, complete, opened, proposal_records, propose_edit_calls,
+    PROPOSE_ALONE, REVISE, complete, opened, proposal_records, propose_edit_calls,
 };
+use crate::shared_tests::agent_run_tool_recovery::{Fault, FaultAt};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::ACCEPT_PROPOSAL;
 use crate::shared_tests::command_sequence_proposal_decision::{
@@ -113,6 +115,68 @@ async fn a_valid_call_opens_one_proposal_and_the_run_shows_it() {
             ),
         )
     );
+}
+
+/// The Worker loses the Run Lease before the Host does the `propose_edit` call, and after the
+/// transaction of the call committed. The next claim gives one Proposal and one call in the two rows.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_lost_lease_before_or_after_the_settlement_of_a_call_gives_one_proposal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let proposal = json!([{
+        "proposal": ["block_edit", "none"],
+        "revisions": [["ready", "valid", "open", PROSE_CHANGE_TEXT]],
+        "operations": [["pending", "unresolved", PROSE_CHANGE_TEXT, 0]],
+        "receipts": [["valid", PROSE_CHANGE_TEXT, "unresolved"]],
+    }]);
+    let cases = [
+        (
+            ["d68", "d69"],
+            (ContractFaultPoint::ToolCallsCommitted, 1),
+            json!([]),
+        ),
+        // The claim of the next request comes after the transaction of the call.
+        (
+            ["cb6", "cb7"],
+            (ContractFaultPoint::DispatchClaimed, 2),
+            proposal.clone(),
+        ),
+    ];
+    for ([first_prefix, prefix], (point, nth), expected) in cases {
+        let destination = DeploymentDestination::HostFakeToolLoop;
+        let (scope, chapter_id, first) =
+            queued_run_offering(&store, first_prefix, destination.clone(), None).await;
+        complete(&store, &admin, &scope, &first).await;
+        let run_id = Admission {
+            destination,
+            message: PROPOSE_ALONE,
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, prefix)
+        .await;
+        let stale = claim_run(&admin, scope.clone(), run_id.clone()).await;
+        let fault = Fault::TakeOver {
+            admin: &admin,
+            run_id: run_id.clone(),
+        };
+        let observer = FaultAt::new(point, nth, fault);
+        let lost =
+            complete_agent_run(&store, &FakeDestination, &observer, &RuntimeClock, &stale).await;
+        let before = proposal_records(&admin, &run_id).await;
+        complete(&store, &admin, &scope, &run_id).await;
+
+        assert_eq!(
+            (
+                lost.is_err(),
+                before,
+                propose_edit_calls(&admin, &run_id).await,
+                proposal_records(&admin, &run_id).await,
+            ),
+            (true, expected, vec![opened(0)], proposal.clone()),
+            "{prefix}"
+        );
+    }
 }
 
 /// An Acceptance makes no Block of an empty line (ADR 0106), so the Proposal has none.
@@ -589,7 +653,7 @@ async fn a_finish_call_settles_after_the_other_host_calls_of_its_response() {
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
     let uncaptured = storyos_core::SubmitResearchRefusal::Synthesis(
-        storyos_core::SynthesisRefusal::UncapturedCitation,
+        storyos_core::SynthesisRefusal::UncapturedCitation(vec!["uncaptured".to_owned()]),
     )
     .result()
     .text;

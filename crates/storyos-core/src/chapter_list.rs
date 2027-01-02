@@ -52,6 +52,25 @@ pub fn chapter_list_text(
     (lines.excerpt(), ProjectionMode::DeterministicExcerpt)
 }
 
+/// The Chapter numbers `addresses` in their order, with a range for numbers above 0 that follow each
+/// other.
+pub(crate) fn chapter_number_ranges(addresses: impl IntoIterator<Item = i64>) -> String {
+    let mut ranges: Vec<(i64, i64)> = Vec::new();
+    for address in addresses {
+        match ranges.last_mut() {
+            Some((_, last)) if *last > 0 && address == *last + 1 => *last += 1,
+            _ => ranges.push((address, address)),
+        }
+    }
+    let numbers: Vec<String> = (ranges.iter())
+        .map(|(first, last)| match first == last {
+            true => first.to_string(),
+            false => format!("{first}–{last}"),
+        })
+        .collect();
+    numbers.join(", ")
+}
+
 struct Lines<'a> {
     entries: &'a [ChapterListEntry],
     current: Option<usize>,

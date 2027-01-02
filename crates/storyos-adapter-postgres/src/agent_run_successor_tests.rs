@@ -4,10 +4,13 @@ use super::*;
 
 fn run(model_registration_revision: &str) -> RunPhaseRow {
     RunPhaseRow {
-        status: "running".to_owned(),
-        kind: AgentRunKind::Author,
-        author_message: "SCRIPT:successor-once".to_owned(),
-        chapter_id: None,
+        locked: crate::agent_run_work::LockedRun {
+            status: "running".to_owned(),
+            kind: AgentRunKind::Author,
+            author_message: "SCRIPT:successor-once".to_owned(),
+            chapter_id: None,
+            decision_position: String::new(),
+        },
         conversation_id: None,
         sufficiency: String::new(),
         assembly_manifest_id: String::new(),
@@ -16,7 +19,6 @@ fn run(model_registration_revision: &str) -> RunPhaseRow {
         decision_id: None,
         continuation_id: None,
         attempt_payload: None,
-        decision_position: String::new(),
         assembly_payload: String::new(),
         model_registration_revision: model_registration_revision.to_owned(),
         binding_revision: String::new(),

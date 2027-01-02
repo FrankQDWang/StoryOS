@@ -161,8 +161,8 @@ fn a_read_gives_the_header_and_each_block_in_order() {
     let whole = range(None, None);
     assert_eq!(
         [
-            admit_chapter_read(&chapters, 1, whole, Vec::new(), "call-1"),
-            admit_chapter_read(&chapters, 2, whole, Vec::new(), "call-1"),
+            admit_chapter_read(Some(&chapters[0]), whole, Vec::new(), "call-1"),
+            admit_chapter_read(Some(&chapters[1]), whole, Vec::new(), "call-1"),
         ],
         [
             Ok(read_result(
@@ -195,8 +195,7 @@ fn a_block_with_an_open_suggestion_has_its_text_after_the_text_of_the_block() {
     };
     let candidates = vec![suggestion("b1", "Fog fell."), suggestion("b2", "")];
     let result = admit_chapter_read(
-        &[chapter(1, "Harbor", &["Rain fell.", "Wind.", "End."])],
-        1,
+        Some(&chapter(1, "Harbor", &["Rain fell.", "Wind.", "End."])),
         range(None, None),
         candidates.clone(),
         "call-1",
@@ -233,8 +232,8 @@ fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
     let long = "word ".repeat(5_000);
     let kept = |texts: &[&str], first, last| {
         let candidates = ["b1", "b2", "b3"].map(suggestion).to_vec();
-        let chapters = [chapter(1, "Harbor", texts)];
-        let read = admit_chapter_read(&chapters, 1, range(first, last), candidates, "call-1");
+        let chapter = chapter(1, "Harbor", texts);
+        let read = admit_chapter_read(Some(&chapter), range(first, last), candidates, "call-1");
         let shown = read.unwrap().shown_chapters.remove(0);
         let blocks = |candidates: Vec<crate::OpenCandidate>| -> Vec<String> {
             (candidates.into_iter())
@@ -264,14 +263,57 @@ fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
     );
 }
 
+/// The line of a cut says if the text of the Block or its open suggestion is cut. The record counts
+/// only the characters of the text of the Block.
+#[test]
+fn a_cut_in_the_open_suggestion_leaves_the_text_of_the_block_complete() {
+    let read = |text: &str, suggested: &str| {
+        let suggestion = crate::OpenCandidate {
+            chapter_id: "chapter-Harbor".to_owned(),
+            manuscript_block_id: "b1".to_owned(),
+            base_authoritative_revision_id: "revision-Harbor".to_owned(),
+            proposal_id: "proposal".to_owned(),
+            operation_id: "operation".to_owned(),
+            revision_id: "proposal-revision".to_owned(),
+            candidate_text: suggested.to_owned(),
+        };
+        let chapter = chapter(1, "Harbor", &[text]);
+        let result = admit_chapter_read(
+            Some(&chapter),
+            BlockRange::default(),
+            vec![suggestion],
+            "call-1",
+        )
+        .unwrap();
+        assert!(item_tokens(&result.text) <= CONTEXT_ITEM_TOKEN_LIMIT);
+        let line = result.text.lines().last().unwrap().to_owned();
+        (line, result.unshown_blocks.partial[0].chars)
+    };
+    let long = "x".repeat(40_000);
+    let (in_suggestion, complete) = read("Rain fell.", &long);
+    let (in_text, part) = read(&long, "Fog fell.");
+
+    assert_eq!(
+        (in_suggestion.as_str(), complete, in_text.as_str()),
+        (
+            "[The open suggestion of block 1 is cut here because of the length limit of one result. \
+             The text of block 1 before it is complete.]",
+            "Rain fell.".len(),
+            "[Block 1 is cut here because of the length limit of one result. This result does not \
+             have its text after the cut.]",
+        )
+    );
+    assert!((25_000..32_000).contains(&part));
+}
+
 /// A range gives its Blocks from `first_block` to `last_block`, and the
 /// header names its first and last Block. A null value is the first or the last Block, and a
 /// `last_block` above the count reads to the last Block.
 #[test]
 fn a_range_gives_its_blocks_and_the_header_names_them() {
-    let chapters = [chapter(1, "Harbor", &["One.", "Two.", "Three.", "Four."])];
+    let chapter = chapter(1, "Harbor", &["One.", "Two.", "Three.", "Four."]);
     let read = |first, last| {
-        admit_chapter_read(&chapters, 1, range(first, last), Vec::new(), "call-1")
+        admit_chapter_read(Some(&chapter), range(first, last), Vec::new(), "call-1")
             .map(|result| result.text)
             .unwrap()
     };
@@ -307,31 +349,13 @@ fn a_range_gives_its_blocks_and_the_header_names_them() {
 }
 
 /// The first refusal is `chapter_not_found`, for a number that no live Chapter has.
-/// The store gives only the live Chapters, so after the author removes the last Chapter, its
-/// number is above the count, as in the third case.
+/// The Chapter decides before the range.
 #[test]
 fn a_number_of_no_live_chapter_is_refused() {
-    let chapters = [chapter(1, "Harbor", &["Rain."])];
     let refused = ChapterReadRefusal::NotFound;
-    let read = |chapters: &[ReadableChapter], number| {
-        admit_chapter_read(chapters, number, range(None, None), Vec::new(), "call-1")
-    };
     assert_eq!(
-        [
-            read(&chapters, 0),
-            read(&chapters, -3),
-            read(&chapters, 2),
-            read(&[], 1),
-            // The Chapter decides before the range.
-            admit_chapter_read(&chapters, 2, range(Some(0), None), Vec::new(), "call-1"),
-        ],
-        [
-            Err(refused),
-            Err(refused),
-            Err(refused),
-            Err(refused),
-            Err(refused)
-        ]
+        admit_chapter_read(None, range(Some(0), None), Vec::new(), "call-1"),
+        Err(refused)
     );
     assert_eq!(
         (refused.label(), refused.result()),
@@ -346,25 +370,6 @@ fn a_number_of_no_live_chapter_is_refused() {
     );
 }
 
-/// A call names a Chapter with no number in the book by its address below 0.
-#[test]
-fn a_chapter_with_no_number_has_its_own_address() {
-    let chapters = [
-        chapter(-1, "楔子", &["雪。"]),
-        chapter(1, "第1章", &["雨。"]),
-    ];
-    let read =
-        |address| admit_chapter_read(&chapters, address, range(None, None), vec![], "call-1");
-
-    for (address, text) in [(-1, "雪。"), (1, "雨。")] {
-        let result = read(address).unwrap().text;
-        assert!(result.contains(&format!("\"chapter\":{address}")) && result.contains(text));
-    }
-    for address in [0, 2, -2] {
-        assert_eq!(read(address), Err(ChapterReadRefusal::NotFound));
-    }
-}
-
 /// The second refusal is `block_range_invalid`: `first_block`
 /// is below 1 or above the count of the Blocks, or `last_block` is below `first_block`. The
 /// result gives the count of the Blocks.
@@ -374,8 +379,9 @@ fn a_range_outside_the_chapter_is_refused_with_the_count_of_its_blocks() {
         chapter(1, "Harbor", &["One.", "Two.", "Three."]),
         chapter(2, "Empty", &[]),
     ];
-    let read = |number, first, last| {
-        admit_chapter_read(&chapters, number, range(first, last), Vec::new(), "call-1")
+    let read = |number: usize, first, last| {
+        let chapter = Some(&chapters[number - 1]);
+        admit_chapter_read(chapter, range(first, last), Vec::new(), "call-1")
     };
     let three = ChapterReadRefusal::BlockRangeInvalid { blocks: 3 };
     assert_eq!(
@@ -412,8 +418,9 @@ fn a_range_outside_the_chapter_is_refused_with_the_count_of_its_blocks() {
 
 /// ADR 0052: the item of a result, with its boundary and its escape, is at
 /// or below the item limit. Whole Blocks fit from the first Block of the range, and the first
-/// Block that does not fit ends the result with one line. A first Block alone above the limit is
-/// the whole result, and the bounded projection cuts it.
+/// Block that does not fit ends the result with one line. A first Block that does not fit with that
+/// line is cut, its text fills the item to the limit, and a line says it before the line of the next
+/// Blocks.
 #[test]
 fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let header = |blocks: usize, first: usize, last: usize| {
@@ -426,8 +433,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
     let read = |blocks: &[&str], first| {
         admit_chapter_read(
-            &[chapter(1, "Long", blocks)],
-            1,
+            Some(&chapter(1, "Long", blocks)),
             range(first, None),
             Vec::new(),
             "call-1",
@@ -447,8 +453,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     // One more `<` puts the whole Chapter above the limit, so the result stops at block 2.
     let above = format!("{at_limit}<<<<");
     let cut = read(&[&first, &above], None);
-    // A first Block that fits alone but not with the line after it: the result has the first
-    // Block and the line, and the bounded projection cuts it (#1605 round 1).
+    // A first Block that fits alone but not with the line after it (#1605 round 1).
     let one = item_tokens(&format!("{}\n[block 1] [block_id: b1]\n", header(2, 1, 1)));
     let fills = filler(CONTEXT_ITEM_TOKEN_LIMIT - one);
     let alone = read(&[&fills, "Rain."], None);
@@ -458,8 +463,11 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
              the blocks after it. Read them with first_block {next}.]"
         )
     };
-    let projected =
-        ToolResultProjection::Ok(&alone).bounded_text("call-1", CONTEXT_ITEM_TOKEN_LIMIT);
+    let cut_line = "\n[Block 1 is cut here because of the length limit of one result. This result \
+                    does not have its text after the cut.]";
+    let start = format!("{}\n[block 1] [block_id: b1]\n", header(2, 1, 1));
+    let end = format!("{cut_line}{}", notice(2));
+    let kept = filler(CONTEXT_ITEM_TOKEN_LIMIT - item_tokens(&format!("{start}{end}")));
     // The bound applies from the first Block of the range: the second read gives block 2, and a
     // range that starts at block 1 of three Blocks stops after block 1.
     let rest = read(&[&first, &above], Some(2));
@@ -479,18 +487,12 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
                 header(2, 1, 1),
                 notice(2)
             ),
-            alone
-                == format!(
-                    "{}\n[block 1] [block_id: b1]\n{fills}{}",
-                    header(2, 1, 1),
-                    notice(2)
-                ),
+            alone == format!("{start}{kept}{end}"),
             item_tokens(&format!(
                 "{}\n[block 1] [block_id: b1]\n{fills}",
                 header(2, 1, 1)
             )) <= CONTEXT_ITEM_TOKEN_LIMIT,
-            projected.kept_result_tokens.is_some(),
-            count_context_item_tokens(&projected.text) <= CONTEXT_ITEM_TOKEN_LIMIT,
+            item_tokens(&alone) <= CONTEXT_ITEM_TOKEN_LIMIT,
             rest == format!("{}\n[block 2] [block_id: b2]\n{above}", header(2, 2, 2)),
             from_one
                 == format!(
@@ -499,7 +501,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
                     notice(2)
                 ),
         ),
-        (true, true, true, true, true, true, true, true, true, true)
+        (true, true, true, true, true, true, true, true, true)
     );
 }
 
@@ -534,13 +536,13 @@ fn the_result_of_read_chapter_has_the_manuscript_read_class() {
 }
 
 /// The record of a read has the Blocks of the range that do not fit, and the part of a Block that the
-/// projection cuts.
+/// result cuts.
 #[test]
 fn a_read_records_the_blocks_that_it_leaves_out_and_the_part_that_it_cuts() {
     let long = "word ".repeat(5_000);
     let unshown = |texts: &[&str], last| {
-        let chapters = [chapter(1, "Harbor", texts)];
-        admit_chapter_read(&chapters, 1, range(None, last), Vec::new(), "call-1")
+        let chapter = chapter(1, "Harbor", texts);
+        admit_chapter_read(Some(&chapter), range(None, last), Vec::new(), "call-1")
             .unwrap()
             .unshown_blocks
     };

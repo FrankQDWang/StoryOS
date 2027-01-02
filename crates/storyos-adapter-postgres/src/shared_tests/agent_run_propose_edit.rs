@@ -10,6 +10,9 @@ use storyos_application::{NoContractFaults, ProjectScope, complete_agent_run};
 use storyos_core::PROPOSAL_WAITS_RESULT;
 
 pub(crate) const REVISE: &str = "Revise these passages in the narrator voice.";
+/// As `REVISE`, with the `propose_edit` call alone in the first response.
+pub(crate) const PROPOSE_ALONE: &str =
+    "Revise these passages in the narrator voice. SCRIPT:propose_blank_before_finish";
 
 pub(crate) async fn complete(
     store: &PostgresProjectReader,

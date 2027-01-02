@@ -38,7 +38,8 @@ fit after the change, name them in the summary, and say that they stay until the
 Then ask one question for each name: can these words mean someone or something else? When they \
 cannot, set places to null: each match then changes. The matches of a search result are the exact \
 count of the manuscript, so you do not need to read the other parts of a result for such a name. \
-When they can, you must see each match: when a result is not complete, go on with after_block_id. \
+When they can, you must see each match: when the last line of a result names an after_block_id, \
+search again with it. \
 Read each match in its paragraph, then in the paragraphs around it, then in the Chapter, and give \
 one result for each match: change, keep, or unsure. Use unsure also when the sentence makes no \
 sense after the change, for example a sentence about the meaning of the name. Do not guess: a \
@@ -49,22 +50,6 @@ this conversation, and what the author did: replaced it, refused it, or did not 
 with a match gives a place that the author put on the other side: keep that result in a new call. \
 A new call with one of the same words takes the place of a suggestion that is not decided.";
 
-/// The exact text of `CONTINUE_SCENE_INSTRUCTION` (`continue_scene_wire.rs`).
-const CONTINUE_SCENE: &str = "\
-By default, when the author asks you to continue the story or to write the next scene, write the \
-text at once and propose it with propose_edit, with no outline and no question for a confirmation, \
-unless the author request, the Project instruction, or the instructions of a Skill ask to agree \
-first. The author request decides where, when, and with whom the text starts. What it does not \
-change comes from the state of the scene at the place where you continue: the viewpoint, the \
-persons who are there, the last action, and where each object of the scene is. When the Working \
-text gives this state, you do not need to read another Chapter for it. When it does not, for \
-example because the Chapter is empty, read the end of the scene before it. Each person and each \
-object stays as the manuscript left it until your text tells the change. When your text needs a \
-fact that the Working text or a passage that you read only points at, for example where exactly an \
-object is or if an event already occurred, read the passage that gives it, or leave that fact out. \
-When the manuscript leaves a question open and the scene can go on with no answer, leave it open: \
-do not invent an answer.";
-
 /// The exact text of `SEARCH_MANUSCRIPT_INSTRUCTION` (`wire.rs`).
 const SEARCH_MANUSCRIPT: &str = "Call search_manuscript to find each place where an exact word or \
 phrase occurs in the manuscript. For example, find the name of a character or a place. The query \
@@ -72,16 +57,6 @@ is the exact text to find, with the same letter case: it is not a question. The 
 Block that has the text, and then you can read the Blocks near a match with read_chapter. The \
 result of search_manuscript is the text of the manuscript at the time of the call, as the result \
 of read_chapter is.";
-
-/// The exact text of `SETTLED_FACT_INSTRUCTION` (`settled_fact_wire.rs`).
-const SETTLED_FACT: &str = "\
-When you look up one fact, for example where an object is or when an event was, stop when a result \
-settles it: the text of a search result, or a passage that you read. Then do not look for that \
-fact again with other words or in another Chapter, and do not read the Blocks near the match. Go \
-on only when the fact stays open, when two passages do not agree, or when a result that you have \
-shows one more passage about the same fact, after that passage and before the place of your new \
-text. This rule is for one fact: when the author asks for each place, for a check of the \
-manuscript, or for a replacement, look through all that the request needs.";
 
 /// A request of the current mapping with `context`.
 fn current(context: Vec<storyos_application::RequestContextItem>) -> CreateRequest {
@@ -150,11 +125,11 @@ async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_
         ),
         (
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}",
                 instructions(body(without.clone()).await)
             ),
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}",
                 instructions(body(closing(without.clone())).await)
             ),
             instructions(body(summary(without)).await),
@@ -181,9 +156,7 @@ async fn the_earlier_replacement_suggestion_is_one_exact_section() {
 
 /// A request of the current mapping that declares `read_chapter` and has the
 /// Chapter list adds the paragraph of `read_chapter` after the paragraph of the Chapter list, and
-/// the paragraph of `search_manuscript` after it. The paragraph of a settled fact
-/// comes next. The paragraph of a continued scene comes after the
-/// paragraphs of these Tools. A request that does not declare a Tool does not
+/// the paragraph of `search_manuscript` after it. A request that does not declare a Tool does not
 /// add its paragraph, and the declarations of the Tools go before `finish`.
 #[tokio::test]
 async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragraph() {
@@ -226,12 +199,8 @@ async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragrap
             names[names.len() - 7..].to_vec(),
         ),
         (
-            format!(
-                "{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
-            ),
-            format!(
-                "{no_read}\n\n{READ_CHAPTER}\n\n{SETTLED_FACT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
-            ),
+            format!("{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}"),
+            format!("{no_read}\n\n{READ_CHAPTER}\n\n{PROPOSE_REPLACEMENT}"),
             vec![
                 "read_chapter",
                 "search_manuscript",

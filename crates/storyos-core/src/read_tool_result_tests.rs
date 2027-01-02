@@ -2,15 +2,17 @@ use super::*;
 use crate::shared_tests::harbour_passage;
 use crate::shared_tests::tool_result_candidate;
 use crate::{
-    CitedSource, ToolResultCandidate, ToolResultOutput, assemble_tool_result_continuation,
+    CitedSource, SourceKind, ToolResultCandidate, ToolResultOutput,
+    assemble_tool_result_continuation,
 };
 
 fn sources() -> Vec<CitableSource> {
     vec![CitableSource {
         id: "snapshot-1".to_owned(),
-        cited: CitedSource::Snapshot,
+        cited: CitedSource::Snapshot(SourceKind::Page),
         locator: "https://example.org/harbour".to_owned(),
         title: None,
+        published: None,
         owner_user_id: "user-1".to_owned(),
         project_id: "proj-1".to_owned(),
         run_id: "run-1".to_owned(),

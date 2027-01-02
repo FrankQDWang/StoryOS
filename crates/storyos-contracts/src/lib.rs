@@ -106,7 +106,7 @@ pub use release1_agent_run::{
     ProjectionMode, ProposalCandidateTarget, ProseChangeLocationCurrent,
     ProseChangeLocationInspect, ProseChangeLocationOutcome, ReferenceRecoveryDisposition,
     RunPreviewInspect, SelectionCoordinateProfile, SelectionPoint, SelectionReference,
-    SelectionReferenceInspect, SkillPackageReference, SourceAvailability,
+    SelectionReferenceInspect, SkillPackageReference, SourceAvailability, StopReasonInspect,
     TokenCountingProfileInspect, ToolCallInspect, ToolCallOutcomeInspect,
     UnknownCreateSuccessorDisposition, WATCH_AGENT_RUN_METHOD, WATCH_AGENT_RUN_PATH,
 };

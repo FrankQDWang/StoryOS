@@ -128,6 +128,9 @@ pub struct ProjectConversationRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ended_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stop_reason: Option<crate::StopReasonInspect>,
     pub decision: OptionalDecisionInspect,
     pub results: Vec<AgentRunResultInspect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

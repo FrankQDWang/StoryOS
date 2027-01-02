@@ -29,6 +29,7 @@ use crate::shared_tests::command_sequence_support::issued;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
+use crate::shared_tests::open_blocks::changed;
 use crate::shared_tests::test_leads::{block_suffix, lead_prefix};
 
 const EDITED: &str = "Still, ";
@@ -131,13 +132,7 @@ async fn the_next_run_step_reads_the_candidate_that_the_author_edited_and_a_late
         .await
         .unwrap()
         .get(/*idx*/ 0);
-    let stale = json!([
-        0,
-        "refused",
-        "stale_candidate",
-        "The Host refused this call because the open suggestion changed after this request read \
-         it, so no Proposal opened."
-    ]);
+    let stale = changed(0, "stale_candidate", "Chapter 1, block 4");
 
     // The first call is refused. The next RunStep reads the edited revision, and its call
     // revises that revision.
@@ -760,13 +755,7 @@ async fn a_call_that_revises_a_candidate_of_a_replaced_answer_is_refused_as_stal
 
     assert_eq!(
         propose_edit_calls(&admin, &run_id).await[0],
-        json!([
-            0,
-            "refused",
-            "stale_candidate",
-            "The Host refused this call because the open suggestion changed after this request \
-             read it, so no Proposal opened."
-        ])
+        changed(0, "stale_candidate", "Chapter 1, block 4")
     );
     crate::shared_tests::memory_capture::park_queued_author_runs(&admin).await;
 }

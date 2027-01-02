@@ -185,7 +185,7 @@ impl ToolResultCandidate<'_> {
     fn source_snapshot_ids(&self) -> Vec<String> {
         self.sources
             .iter()
-            .filter(|source| source.cited == crate::CitedSource::Snapshot)
+            .filter(|source| matches!(source.cited, crate::CitedSource::Snapshot(_)))
             .map(|source| source.id.clone())
             .collect()
     }

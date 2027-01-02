@@ -174,7 +174,7 @@ async fn a_run_of_the_author_gets_the_current_intent_and_a_capture_does_not() {
         let intent = intent.map_or(String::new(), |intent| format!("\nintent: {intent}"));
         format!(
             "type: character\ntitle: 林舟\ndescription: 船夫。\norigin: {origin}\n\
-             changed_at: <time>{intent}\n\n{text}"
+             changed_at: <time>\nsource_conversations: count 1{intent}\n\n{text}"
         )
     };
     let author_reads = results_of(&admin, &author, "read_memory_entry").await;

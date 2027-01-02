@@ -9,7 +9,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::assemble_context::count_context_item_tokens;
-use crate::unshown_blocks::cut_chars;
 use crate::{
     CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, OmissionReason, OpenCandidate, PartialBlock,
     TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation, ToolResultProjection, ToolResultText,
@@ -207,24 +206,22 @@ pub struct BlockRange {
     pub last: Option<i64>,
 }
 
-/// The result of a read of the Blocks `range` of the Chapter with the number `chapter` in
-/// `chapters`, for the native call `call_id`. `candidates` has the open suggestions of that
-/// Chapter. A last Block above the count of the Blocks reads to
-/// the last Block. The result has one header line and then whole Blocks from the first Block of
-/// the range while the `tool_result` item of the call, with its boundary and its escape, fits in
-/// the item limit. The first Block that does not fit ends the result with one line that says
-/// where the Chapter continues. When the first Block does not fit with that line, the result has
-/// only the first Block and the line, and the bounded projection cuts it with its mark.
+/// The result of a read of the Blocks `range` of the Chapter `read`, for the native call `call_id`.
+/// `None`: no live Chapter has the number of the call. `candidates` has the open suggestions of
+/// that Chapter. A last Block above the count of the Blocks reads to the last Block. The result has
+/// one header line and then whole Blocks from the first Block of the range while the `tool_result`
+/// item of the call, with its boundary and its escape, fits in the item limit. The first Block that
+/// does not fit ends the result with one line that says where the Chapter continues. When the first
+/// Block does not fit with that line, the result has only the start of the first Block, the line
+/// that says it, and the line of the next Blocks. That line says when the cut is in the open
+/// suggestion of the Block, after its complete text.
 pub fn admit_chapter_read(
-    chapters: &[ReadableChapter],
-    chapter: i64,
+    read: Option<&ReadableChapter>,
     range: BlockRange,
     candidates: Vec<OpenCandidate>,
     call_id: &str,
 ) -> Result<ToolResultText, ChapterReadRefusal> {
-    let read = (chapters.iter())
-        .find(|read| read.address == chapter)
-        .ok_or(ChapterReadRefusal::NotFound)?;
+    let read = read.ok_or(ChapterReadRefusal::NotFound)?;
     let count = read.blocks.len();
     let invalid = ChapterReadRefusal::BlockRangeInvalid { blocks: count };
     // The index of the first Block of the range, and the index after its last Block.
@@ -245,7 +242,7 @@ pub fn admit_chapter_read(
     };
     let header = |kept: usize| {
         crate::project_archive::canonical_json(&json!({
-            "chapter": chapter,
+            "chapter": read.address,
             "title": read.title,
             "chapter_id": read.chapter_id,
             "revision_id": read.revision_id,
@@ -254,7 +251,7 @@ pub fn admit_chapter_read(
             "last_block": start + kept,
         }))
     };
-    let block = |index: usize| {
+    let part = |index: usize| {
         let block = &read.blocks[index];
         let suggestion = (candidates.iter())
             .find(|candidate| candidate.manuscript_block_id == block.block_id)
@@ -262,12 +259,11 @@ pub fn admit_chapter_read(
                 let mark = open_suggestion_mark(&candidate.candidate_text);
                 format!("\n{mark}\n{}", candidate.candidate_text)
             });
-        format!(
-            "\n{}\n{}{}",
-            block_line(index + 1, None, &block.block_id),
-            block.text,
-            suggestion.unwrap_or_default()
-        )
+        BlockPart {
+            before: format!("\n{}\n", block_line(index + 1, None, &block.block_id)),
+            text: block.text.clone(),
+            suggestion: suggestion.unwrap_or_default(),
+        }
     };
     let continues = |next: usize| {
         format!(
@@ -275,15 +271,25 @@ pub fn admit_chapter_read(
              the blocks after it. Read them with first_block {next}.]"
         )
     };
-    let blocks: Vec<String> = (start..end).map(block).collect();
-    let (mut result, kept) =
-        bounded_result(&blocks, header, |kept| continues(start + kept + 1), call_id);
-    // The projection cuts one Block that is over the limit, so its text does not tell a suggestion.
-    let cut = (read.blocks[start..start + kept].first()).and_then(|first| {
-        let line = block_line(start + 1, None, &first.block_id);
-        let chars = first.text.chars().count();
-        cut_chars(&result.text, &line, chars, call_id)
-    });
+    let blocks: Vec<BlockPart> = (start..end).map(part).collect();
+    let number = start + 1;
+    let cut_line = |place: CutPlace| match place {
+        CutPlace::Text => format!(
+            "\n[Block {number} is cut here because of the length limit of one result. This result \
+             does not have its text after the cut.]"
+        ),
+        CutPlace::Suggestion => format!(
+            "\n[The open suggestion of block {number} is cut here because of the length limit of one \
+             result. The text of block {number} before it is complete.]"
+        ),
+    };
+    let (mut result, kept, cut) = bounded_blocks(
+        &blocks,
+        |kept| header(kept.count()),
+        |kept| continues(start + kept + 1),
+        cut_line,
+        call_id,
+    );
     let shown: Vec<String> = (read.blocks[start..start + kept].iter())
         .filter(|_| cut.is_none())
         .map(|block| block.block_id.clone())
@@ -338,6 +344,86 @@ pub(crate) fn bounded_result(
     };
     let text = format!("{}{}{tail}", head(kept), parts[..kept].concat());
     (crate::host_tool_result(&text), kept)
+}
+
+/// One Block of a result of a manuscript Host Tool: its lines, its text, and the lines of its open
+/// suggestion, which are empty when it has none. A cut can shorten the text and the suggestion.
+pub(crate) struct BlockPart {
+    pub before: String,
+    pub text: String,
+    pub suggestion: String,
+}
+
+/// The Blocks that a result keeps.
+#[derive(Clone, Copy)]
+pub(crate) enum KeptBlocks {
+    /// The first Blocks, each one complete.
+    Complete(usize),
+    /// Only a part of the first Block.
+    PartOfFirst,
+}
+
+impl KeptBlocks {
+    pub(crate) fn count(self) -> usize {
+        match self {
+            Self::Complete(count) => count,
+            Self::PartOfFirst => 1,
+        }
+    }
+}
+
+/// Where the cut of a Block is.
+#[derive(Clone, Copy)]
+pub(crate) enum CutPlace {
+    Text,
+    /// After the complete text of the Block.
+    Suggestion,
+}
+
+/// The result of `bounded_result` for the Blocks `blocks`, the kept count, and the kept characters of
+/// the text of a cut first Block. When the first Block does not fit alone, the result has its start,
+/// the line `cut_line`, and `tail`.
+pub(crate) fn bounded_blocks(
+    blocks: &[BlockPart],
+    head: impl Fn(KeptBlocks) -> String,
+    tail: impl Fn(usize) -> String,
+    cut_line: impl Fn(CutPlace) -> String,
+    call_id: &str,
+) -> (ToolResultText, usize, Option<usize>) {
+    let parts: Vec<String> = (blocks.iter())
+        .map(|block| format!("{}{}{}", block.before, block.text, block.suggestion))
+        .collect();
+    let whole = |kept| head(KeptBlocks::Complete(kept));
+    let (result, kept) = bounded_result(&parts, whole, &tail, call_id);
+    let budget = item_budget(call_id);
+    let first = match blocks {
+        [first, ..] if text_cost(&result.text) > budget => first,
+        _ => return (result, kept, None),
+    };
+    let start = format!("{}{}", head(KeptBlocks::PartOfFirst), first.before);
+    let end = |place| match blocks.len() {
+        1 => cut_line(place),
+        _ => format!("{}{}", cut_line(place), tail(1)),
+    };
+    // The place of the cut is not known yet, so the longer line has its space.
+    let end_cost = match first.suggestion.is_empty() {
+        true => text_cost(&end(CutPlace::Text)),
+        false => text_cost(&end(CutPlace::Text)).max(text_cost(&end(CutPlace::Suggestion))),
+    };
+    let mut cost = text_cost(&start) + end_cost;
+    let kept: String = (first.text.chars().chain(first.suggestion.chars()))
+        .take_while(|character| {
+            cost += text_cost(character.encode_utf8(&mut [0; 4]));
+            cost <= budget
+        })
+        .collect();
+    let (chars, block_chars) = (kept.chars().count(), first.text.chars().count());
+    let place = match chars < block_chars {
+        true => CutPlace::Text,
+        false => CutPlace::Suggestion,
+    };
+    let result = crate::host_tool_result(&format!("{start}{kept}{}", end(place)));
+    (result, 1, Some(chars.min(block_chars)))
 }
 
 /// The counted tokens that the text of the `tool_result` item of the call `call_id` can have.

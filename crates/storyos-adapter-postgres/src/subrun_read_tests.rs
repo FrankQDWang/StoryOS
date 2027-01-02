@@ -8,7 +8,7 @@ use storyos_application::{
     AgentRunReadSelection, ContractFaultObserver, ContractFaultPoint, NoContractFaults,
     PauseAgentRunInput, ProjectScope, SubrunEntry, SubrunRecord, complete_agent_run,
 };
-use storyos_core::{SUBRUN_MAX_RUN_STEPS, SubrunState, SubrunStep};
+use storyos_core::{SUBRUN_MAX_RUN_STEPS, StopReason, SubrunState, SubrunStep};
 
 use super::control_tests::{Command, commanded};
 use super::tests::{parent, plan_parent, scripted, subruns};
@@ -17,7 +17,9 @@ use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_read_chapter::project;
 use crate::shared_tests::agent_run_retrieval::adapter;
 use crate::shared_tests::agent_run_steering::cancellation;
-use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, sse, subrun_finish_stream};
+use crate::shared_tests::agent_run_tool_exposure::{
+    ADVISORY, items_stream, sse, subrun_finish_stream,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::{issued, stores};
@@ -137,12 +139,14 @@ async fn the_run_read_gives_the_working_subrun_and_the_record_gives_its_end() {
                 subrun_id: subrun.clone(),
                 title: SUBRUN_SCRIPT_TITLE.to_owned(),
                 state: SubrunState::Completed,
+                stop_reason: None,
             }],
             Some(SubrunRecord {
                 title: SUBRUN_SCRIPT_TITLE.to_owned(),
                 // Chapter A is the first Chapter of the Chapter list.
                 brief: "SCRIPT:read_chapter 1".to_owned(),
                 state: SubrunState::Completed,
+                stop_reason: None,
                 // The script of the Subrun: the read, and `finish` with the final answer.
                 step_count: 2,
                 steps: vec![SubrunStep::ChapterRead {
@@ -159,7 +163,8 @@ async fn the_run_read_gives_the_working_subrun_and_the_record_gives_its_end() {
 
 /// Items 1 and 2 of #1836: a Subrun that ends with no final answer is `no_result`, the Subrun of
 /// a cancelled parent is `stopped`, and the Subrun of a paused parent is `working`. Only a
-/// `completed` Subrun has an answer.
+/// `completed` Subrun has an answer, and only a `no_result` Subrun has a cause: the blank answer
+/// or the output limit of its cut response (#2825).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_reads_give_no_result_stopped_and_working_for_a_paused_parent() {
@@ -168,6 +173,12 @@ async fn the_reads_give_no_result_stopped_and_working_for_a_paused_parent() {
     let empty = r#"SCRIPT:refuse start_subrun {"title":"读","brief":"SCRIPT:empty_final_answer"}"#;
     let (ended, ended_run) = scripted(&store, &admin, "922", "923", empty).await;
     complete(&store, &admin, &ended, &ended_run).await;
+    let limit = items_stream("resp_d39_subrun", &[], "incomplete", (40, 32_768));
+    let (cut, cut_run, _served) = plan_parent(&store, &admin, "d39", vec![limit]).await;
+    let claim = claim_run(&admin, cut.clone(), cut_run.clone()).await;
+    complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
     let (cancelled, cancelled_run) =
         scripted(&store, &admin, "924", "925", START_SUBRUN_SCRIPT).await;
     let cancel = Command::Cancel(cancellation(&store, &cancelled, 0x92f0, &cancelled_run).await);
@@ -181,25 +192,31 @@ async fn the_reads_give_no_result_stopped_and_working_for_a_paused_parent() {
     let mut reads = Vec::new();
     for (scope, run_id) in [
         (&ended, &ended_run),
+        (&cut, &cut_run),
         (&cancelled, &cancelled_run),
         (&paused, &paused_run),
     ] {
         let subrun = subruns(&admin, run_id).await.remove(0);
         let record = record(&store, scope, &subrun).await.unwrap();
-        let state = states(&store, scope, run_id).await;
-        reads.push((state, record.state, record.answer));
+        let run = store.read_agent_run(scope, run_id, &AgentRunReadSelection::Current);
+        let entries = timeline_subruns(&run.await.unwrap().unwrap().timeline.unwrap());
+        let [entry] = &entries[..] else {
+            panic!("one Subrun entry: {entries:?}")
+        };
+        assert_eq!(
+            (entry.state, entry.stop_reason),
+            (record.state, record.stop_reason)
+        );
+        reads.push((record.state, record.stop_reason, record.answer));
     }
 
     assert_eq!(
         reads,
         [
-            (
-                Some(vec![SubrunState::NoResult]),
-                SubrunState::NoResult,
-                None
-            ),
-            (Some(vec![SubrunState::Stopped]), SubrunState::Stopped, None),
-            (Some(vec![SubrunState::Working]), SubrunState::Working, None),
+            (SubrunState::NoResult, Some(StopReason::NoText), None),
+            (SubrunState::NoResult, Some(StopReason::OutputLimit), None),
+            (SubrunState::Stopped, None, None),
+            (SubrunState::Working, None, None),
         ]
     );
 }
@@ -379,6 +396,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
                 title: "读".to_owned(),
                 brief: "读第一章。".to_owned(),
                 state: SubrunState::Completed,
+                stop_reason: None,
                 step_count: 2,
                 steps: vec![
                     text("先读第一章。"),

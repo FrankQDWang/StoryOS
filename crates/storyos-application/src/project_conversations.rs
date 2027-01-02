@@ -41,6 +41,8 @@ pub struct AgentRunShown {
     pub unknown_create_successor: Option<UnknownCreateSuccessorInspect>,
     /// The stored time of the settlement that ended the Run, as UTC text, when it has one.
     pub ended_at: Option<String>,
+    /// The proved cause of an end with no final answer.
+    pub stop_reason: Option<storyos_core::StopReason>,
     /// The Run Timeline.
     pub timeline: Vec<crate::RunTimelineItem>,
     /// Each research call of the Run with an unknown outcome.
