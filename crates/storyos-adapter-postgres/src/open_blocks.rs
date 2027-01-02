@@ -63,22 +63,21 @@ pub(crate) struct OpenSet {
 }
 
 /// The open set of a `propose_edit` call of the active decision for the request targets
-/// `request` (`storyos_core::open_set`, ADR 0117). Only the Run decides which Blocks are in it. The text of
-/// a Block is the last one that the model read, also in an earlier Run whose response the Run continues
-/// (ADR 0173).
+/// `request` (`storyos_core::open_set`, ADR 0117). The text of a Block is the last one that the model read,
+/// also in an earlier Run whose response the Run continues (ADR 0173).
 pub(crate) async fn open_set(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     request: Vec<DeclaredLocation>,
 ) -> Result<OpenSet, CompleteAgentRunError> {
-    let (mut shown, got) = reads(client, claim).await?;
-    if got.revisions.is_empty() {
+    let (shown, got) = reads(client, claim).await?;
+    let shown = got.open_reads(shown);
+    if shown.is_empty() {
         return Ok(OpenSet {
             locations: request,
             candidates: got.open_candidates,
         });
     }
-    shown.retain(|read| got.revisions.contains_key(&read.chapter_id));
     let blocks = last_texts(client, &claim.project_scope, &shown).await?;
     Ok(OpenSet {
         locations: storyos_core::open_set(&request, &blocks, &got.open_candidates),

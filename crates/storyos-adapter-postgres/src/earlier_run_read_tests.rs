@@ -14,17 +14,8 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
-use crate::shared_tests::open_blocks::{Fixture, opened_operations, refused};
+use crate::shared_tests::open_blocks::{Fixture, changed, opened_operations, refused, replace};
 use crate::statement_cache::Client;
-
-fn replace(block: &str, (from, to): (u32, u32), text: &str) -> AuthorEditPrimitive {
-    AuthorEditPrimitive::ReplaceBlockSelection {
-        manuscript_block_id: block.to_owned(),
-        from,
-        to,
-        text: text.to_owned(),
-    }
-}
 
 /// The text of each Block of the Chapter Revision `revision_id`.
 async fn texts(admin: &Client, revision_id: &str) -> Value {
@@ -91,8 +82,6 @@ impl Talk<'_> {
     }
 }
 
-const CHANGED: &str =
-    "it names a paragraph whose text changed after you read it in this conversation";
 const UNREAD: &str =
     "it names a block that is not in the last text of its Chapter that this Run got";
 
@@ -186,7 +175,13 @@ async fn a_change_is_compared_with_the_text_that_the_model_read_in_an_earlier_ru
     assert_eq!(
         observed,
         vec![
-            ("the author changed it", none(1, "changed_head", CHANGED)),
+            (
+                "the author changed it",
+                (
+                    vec![changed(1, "changed_head", "Chapter 1, block 1")],
+                    vec![]
+                ),
+            ),
             (
                 "no read of the Chapter in this Run",
                 none(0, "unread_block", UNREAD)
@@ -282,5 +277,49 @@ async fn a_replacement_result_is_for_the_text_that_an_earlier_run_read() {
     assert_eq!(
         digests,
         json!({after_read: old, after_search: old, again: now})
+    );
+}
+
+/// A paragraph with an open suggestion follows the same rule. The author accepts the suggestion while the model
+/// writes its call, so the result is for the text of the request, and not for the accepted text.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_replacement_result_for_a_paragraph_with_an_open_suggestion_is_for_the_read_text() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::with(&store, &admin, "cea", 0xceb0, &["小舟来了。", "天黑了。"]).await;
+    let chapter_a = &fixture.chapter_a;
+    let block = fixture.blocks(&admin, chapter_a).await.remove(0);
+    let suggest = format!("SCRIPT:propose_text {block} 小舟到了。");
+    let first = fixture.run(&store, "cec", &suggest).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+
+    let call = script(&json!([doubt(&[(&block, 1)], &[], &[])]));
+    let run_id = fixture.run(&store, "ced", &call).await;
+    let accept = ProposalSelectionIntent::Accept;
+    let accept = (fixture.decision(&store, &admin, &first, accept, 0xceb6)).await;
+    (fixture.complete_during(&store, &admin, &run_id, 1, accept)).await;
+
+    let observed = json_of(
+        &admin,
+        "SELECT jsonb_build_array(
+                  (SELECT jsonb_agg(payload #> '{proposed_replacement,judged,0,text_digest}')
+                     FROM storyos.model_attempts
+                    WHERE run_id = $1::text::uuid AND payload ? 'proposed_replacement'),
+                  (SELECT jsonb_path_query_array(payload,
+                            '$.operation_requirement.open_candidates[*].candidate_text')
+                     FROM storyos.operation_requirements
+                    WHERE run_id = $1::text::uuid AND decision_position = 0
+                      AND requirement_role = 'primary'))::text",
+        &[&run_id],
+    )
+    .await;
+    let head = read_head(&admin, chapter_a).await.revision_id;
+    assert_eq!(
+        (observed, texts(&admin, &head).await),
+        (
+            json!([[block_text_digest("小舟来了。")], ["小舟到了。"]]),
+            json!(["小舟到了。", "天黑了。"])
+        )
     );
 }

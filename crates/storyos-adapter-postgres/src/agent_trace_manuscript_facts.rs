@@ -111,7 +111,8 @@ const CALLS: &str = "SELECT part.place, call.decision_position::text, call.call_
  ORDER BY part.place, call.decision_position, call.call_position, call.tool_call_id";
 
 // A Retrieve reconciles usage on its original Attempt (ADR 0057), so its own row is no request.
-const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_role,
+const ATTEMPTS: &str = concat!(
+    "SELECT attempt.decision_position::text, attempt.attempt_role,
        attempt.model_attempt_id::text,
        CASE WHEN attempt.payload ? 'rejection' THEN 'refused'
             WHEN attempt.payload ->> 'submission' = 'not_submitted'
@@ -131,7 +132,9 @@ const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_
                  'chapter_id', location.value -> 'chapter_id',
                  'base_revision_id', location.value -> 'base_authoritative_revision_id',
                  'block_id', location.value -> 'manuscript_block_id') ORDER BY location.place)::text
-          FROM jsonb_array_elements(attempt.payload #> '{proposed_edit,locations}')
+          FROM jsonb_array_elements(",
+    crate::prose_change_location_read::stored_locations!("attempt"),
+    ")
                WITH ORDINALITY AS location(value, place)) AS locations,
        ARRAY(SELECT item.place - 1
                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(attempt.payload -> 'items') = 'array'
@@ -150,7 +153,8 @@ const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_
    AND attempt.attempt_role IN ('compaction', 'rejected_create', 'decision', 'later_request', 'successor')
  ORDER BY attempt.decision_position, array_position(
        ARRAY['compaction', 'rejected_create', 'decision', 'later_request', 'successor'],
-       attempt.attempt_role::text)";
+       attempt.attempt_role::text)"
+);
 
 const RESEARCH: &str =
     "SELECT artifact.research_artifact_id::text, claim.number, cited.value ->> 'kind',
@@ -377,18 +381,26 @@ impl Facts {
         rows: &[tokio_postgres::Row],
         mut senders: Senders,
     ) -> Result<(), CreateAgentRunError> {
+        let of_this_run = |row: &&tokio_postgres::Row| row.get::<_, i64>(/*idx*/ 0) == 1;
+        let last = (rows.iter().rfind(of_this_run)).map(|row| row.get::<_, &str>(/*idx*/ 1));
         for row in rows {
             let position = parsed(row.get(/*idx*/ 1))?;
             let payload: Value =
                 serde_json::from_str(row.get(/*idx*/ 2)).map_err(agent_run_parse_error)?;
             let record = storyos_core::decode_assembly_record(&payload).ok_or_else(damaged)?;
             let chapters = storyos_core::request_chapters(&record);
-            if row.get::<_, i64>(/*idx*/ 0) > 1 {
+            if !of_this_run(&row) {
                 self.earlier.push(EarlierText {
                     shown: chapters,
                     unshown: storyos_core::UnshownBlocks::default(),
                     by_place: true,
                 });
+                continue;
+            }
+            let sender = senders.remove(&position);
+            // A Steering Input that comes before a request opens the next RunStep, so the request never goes
+            // out. Only the last position can have a request that still waits.
+            if sender.is_none() && last != Some(row.get(/*idx*/ 1)) {
                 continue;
             }
             self.opening.push(OpeningFacts {
@@ -400,7 +412,7 @@ impl Facts {
                 self.scope.current_chapter =
                     (requirement.chapter_id).zip(requirement.chapter_revision_id);
             }
-            let request = senders.remove(&position).unwrap_or(AgentTraceRequest {
+            let request = sender.unwrap_or(AgentTraceRequest {
                 position,
                 attempt_id: None,
                 state: AgentTraceRequestState::Unknown,

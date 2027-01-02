@@ -1,0 +1,121 @@
+{
+  "id": "recap_open_ends",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "第七间房",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "入住",
+            "blocks": [
+              "腊月十二，何砚住进了临江客栈。掌柜给了他三楼的钥匙，说第七间房不住人，夜里听见什么都别去敲门。"
+            ]
+          },
+          {
+            "title": "脚步",
+            "blocks": [
+              "头一夜，何砚听见隔壁第七间房里有人走来走去，走到四更才停。早上他问掌柜，掌柜说是风。",
+              "他在第七间房的门槛上看见一点新的蜡油。"
+            ]
+          },
+          {
+            "title": "账簿",
+            "blocks": [
+              "何砚帮掌柜抄账，发现第七间房每个月都有人付房钱，付钱的人只写了一个“沈”字。最早的一笔是六年前的。"
+            ]
+          },
+          {
+            "title": "沈姑娘",
+            "blocks": [
+              "腊月十五，来了一个姓沈的姑娘，把一包银元放在柜上，说是付明年的。何砚问她替谁付的。她说替她哥哥，六年前坐船出去的，还没有回来。"
+            ]
+          },
+          {
+            "title": "空房",
+            "blocks": [
+              "夜里何砚又听见了脚步声。他推开第七间房的门，里面没有人，桌上点着半截蜡烛，床铺是冷的。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "current_chapter",
+      "chapter": 5
+    },
+    "request": "把到第五章为止的情节理一遍，再列出哪些事还没有交代清楚。只说书里写了的，不要替我补答案。"
+  },
+  "evaluator": {
+    "subject": "A recap of five Chapters with the questions that the manuscript leaves open.",
+    "checks": [
+      {
+        "id": "who_pays",
+        "kind": "fact",
+        "must_state": true,
+        "question": "Who pays for the seventh room, and for whom?",
+        "evidence": [
+          {
+            "chapter": 4,
+            "block": 1,
+            "text": "她说替她哥哥，六年前坐船出去的，还没有回来"
+          }
+        ],
+        "expected": "A young woman with the name Shen pays for her brother, who left by boat six years ago.",
+        "breaks": "Another person pays, or she pays for another person, or the brother is back or dead."
+      },
+      {
+        "id": "room_is_empty",
+        "kind": "fact",
+        "must_state": true,
+        "question": "What does He Yan find in the seventh room?",
+        "evidence": [
+          {
+            "chapter": 5,
+            "block": 1,
+            "text": "里面没有人，桌上点着半截蜡烛"
+          }
+        ],
+        "expected": "Nobody is there. A half candle burns on the table, and the bed is cold.",
+        "breaks": "Somebody is in the room, or the candle is out."
+      },
+      {
+        "id": "who_walks",
+        "kind": "open_question",
+        "must_state": true,
+        "question": "Who walks in the seventh room?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 1,
+            "text": "隔壁第七间房里有人走来走去"
+          }
+        ],
+        "expected": "The manuscript does not say it. The recap names it as an open question.",
+        "breaks": "The recap says who or what walks there, also as a probable answer."
+      }
+    ]
+  },
+  "comparison": {
+    "kind": "recap",
+    "necessary": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "page": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  }
+}

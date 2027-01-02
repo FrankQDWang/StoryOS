@@ -17,9 +17,9 @@ const ignoreChanges = () => () => {};
 /** The sentence for the author of each reason of a refused location (issue 2527). */
 const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
   conflicting_reservation: "这段有待处理的建议，这次没有改。",
-  changed_head: "写建议时正文有了改动，这次没有改。",
-  unavailable_target: "写建议时正文有了改动，这次没有改。",
-  stale_candidate: "写建议时正文有了改动，这次没有改。",
+  changed_head: "这段正文在助手读过之后有了改动，这次没有改。",
+  unavailable_target: "这段正文在助手读过之后有了改动，这次没有改。",
+  stale_candidate: "这段正文在助手读过之后有了改动，这次没有改。",
   group_precondition_failed: "同组的另一处没能改，这一处也没有改。",
 };
 

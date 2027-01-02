@@ -2,7 +2,8 @@ use super::*;
 use crate::shared_tests::harbour_passage;
 use crate::shared_tests::tool_result_candidate;
 use crate::{
-    CitableSource, CitedSource, SourceGapReason, decode_assembly_record, encode_assembly_record,
+    CitableSource, CitedSource, SourceGapReason, SourceKind, decode_assembly_record,
+    encode_assembly_record,
 };
 
 fn source(tool_call_id: &str, state: &str, kept_result_tokens: Option<u64>) -> ToolResultSource {
@@ -45,13 +46,14 @@ fn each_resolved_tool_call_is_one_candidate_named_by_its_snapshots_with_its_cita
         cited,
         locator: format!("https://example.org/{id}"),
         title: None,
+        published: None,
         owner_user_id: "user-1".to_owned(),
         project_id: "proj-1".to_owned(),
         run_id: "run-1".to_owned(),
     };
     let sources = [
-        cited("s1", CitedSource::Snapshot),
-        cited("s2", CitedSource::Snapshot),
+        cited("s1", CitedSource::Snapshot(SourceKind::Page)),
+        cited("s2", CitedSource::Snapshot(SourceKind::Page)),
         cited("g1", CitedSource::Gap(SourceGapReason::Failed)),
     ];
 
@@ -93,7 +95,7 @@ fn each_resolved_tool_call_is_one_candidate_named_by_its_snapshots_with_its_cita
                     exact,
                     "<tool_result source=\"c1\" state=\"ok\">Built in 1890.</tool_result>\
                      <tool_sources source=\"c1\"><source id=\"s1\" \
-                     locator=\"https://example.org/s1\"/><source id=\"s2\" \
+                     kind=\"page\" date=\"no date\" locator=\"https://example.org/s1\"/><source id=\"s2\" kind=\"page\" date=\"no date\" \
                      locator=\"https://example.org/s2\"/><gap id=\"g1\" \
                      locator=\"https://example.org/g1\" reason=\"failed\"/></tool_sources>"
                         .to_owned()
@@ -220,9 +222,10 @@ fn a_cut_result_keeps_each_citable_id_whole_inside_the_item_limit() {
     let long = "a<b".repeat(40);
     let sources = [CitableSource {
         id: "018f0000-0000-7001-8000-000000000a01".to_owned(),
-        cited: CitedSource::Snapshot,
+        cited: CitedSource::Snapshot(SourceKind::Page),
         locator: "https://example.org/tides".to_owned(),
         title: None,
+        published: None,
         owner_user_id: "user-1".to_owned(),
         project_id: "proj-1".to_owned(),
         run_id: "run-1".to_owned(),
@@ -259,9 +262,10 @@ fn a_citable_tag_above_the_item_limit_rejects_the_result_and_blocks_the_continua
     record.operation_requirement.item_token_limit = 300;
     let sources = [CitableSource {
         id: "018f0000-0000-7001-8000-000000000a01".to_owned(),
-        cited: CitedSource::Snapshot,
+        cited: CitedSource::Snapshot(SourceKind::Page),
         locator: format!("https://example.org/{}", "a".repeat(2000)),
         title: None,
+        published: None,
         owner_user_id: "user-1".to_owned(),
         project_id: "proj-1".to_owned(),
         run_id: "run-1".to_owned(),

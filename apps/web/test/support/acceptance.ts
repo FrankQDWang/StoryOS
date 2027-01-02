@@ -14,7 +14,10 @@ import { type ExtraEnv, queryStoryOSPostgres as queryPostgres, runStoryOSWorkerS
   sessionFetch as browserFetch } from "./node-integration.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
-const bin = (name: string) => join(repositoryRoot, "target", "release-package", process.platform === "win32" ? `${name}.exe` : name);
+/** The release package of this worktree. */
+export const RELEASE_PACKAGE = join(repositoryRoot, "target", "release-package");
+/** The path of one binary of a release package. */
+export const packaged = (name: string, directory = RELEASE_PACKAGE) => join(directory, process.platform === "win32" ? `${name}.exe` : name);
 export const USER_A = "018f0000-0000-7001-8000-000000000001";
 export const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const BINDING = {
@@ -52,8 +55,11 @@ export function runWorker(args: readonly string[], options: {
   extraEnv?: ExtraEnv;
   databaseUrl?: string;
   timeoutMs?: number;
+  /** The directory of the release package. The default is the one of this worktree. */
+  packageDirectory?: string;
 } = {}): Promise<string> {
-  return runStoryOSWorkerStderr({ ...options, repositoryRoot, workerBinary: bin("storyos-worker"), args });
+  const { packageDirectory, ...rest } = options;
+  return runStoryOSWorkerStderr({ ...rest, repositoryRoot, workerBinary: packaged("storyos-worker", packageDirectory), args });
 }
 
 export async function settleOnce(extraEnv?: Readonly<Record<string, string>>) {

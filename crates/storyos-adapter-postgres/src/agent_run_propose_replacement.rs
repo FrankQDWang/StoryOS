@@ -17,7 +17,7 @@ pub(crate) async fn execute(
     proposed: &ProposedReplacement,
 ) -> Result<(), CompleteAgentRunError> {
     let read_texts = crate::open_blocks::read_block_texts(client, claim).await?;
-    let chapters = crate::agent_run_read_chapter::readable_chapters(client, claim).await?;
+    let chapters = crate::agent_run_search_manuscript::readable_chapters(client, claim).await?;
     let suggestion = match proposed.admit(&chapters, &read_texts) {
         Ok(suggestion) => suggestion,
         Err(refusal) => {

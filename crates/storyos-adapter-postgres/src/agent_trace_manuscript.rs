@@ -69,10 +69,12 @@ pub struct AgentTraceManuscriptCall {
     /// Whether the settled call has the record of the Blocks that it left out. A call from before the
     /// record has none.
     pub omission_record: bool,
+    /// Whether the result has only a part of a Block, or of the open suggestion of a Block.
+    pub cut_block: bool,
     pub delivery: Option<AgentTraceDelivery>,
 }
 
-/// One Block that a `propose_edit` call changed.
+/// One Block that a `propose_edit` call changed, or a Decision from before that Tool, which has no call.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentTraceDraft {
     pub position: u64,
@@ -221,6 +223,7 @@ async fn manuscript(
             state: stored.state,
             refusal: stored.refusal.clone(),
             omission_record: stored.omission_record,
+            cut_block: !call.unshown.partial.is_empty(),
             delivery: delivery(&facts.requests, &call.tool_call_id),
         })
         .collect();

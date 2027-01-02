@@ -98,7 +98,8 @@ async fn current_rows<'a>(
     }
     client
         .query(
-            "WITH RECURSIVE current AS (
+            concat!(
+                "WITH RECURSIVE current AS (
                SELECT named.place, named.revision_id::uuid AS named_revision_id,
                       operation.proposal_id, operation.operation_id, operation.candidate_text,
                       head.current_revision_id,
@@ -157,8 +158,9 @@ async fn current_rows<'a>(
                                     ON (attempt.owner_user_id, attempt.project_id, attempt.run_id)
                                      = (generation.owner_user_id, generation.project_id, generation.run_id),
                                        jsonb_array_elements(
-                                         COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
-                                         || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
+                                         ",
+                crate::prose_change_location_read::stored_locations!("attempt"),
+                ")
                                          AS location
                                  WHERE generation.owner_user_id = $1::text::uuid
                                    AND generation.project_id = $2::text::uuid
@@ -167,7 +169,8 @@ async fn current_rows<'a>(
                                    AND location #>> '{outcome,operation_id}' = current.operation_id::text)))
                     END
                FROM current
-              ORDER BY current.place",
+              ORDER BY current.place"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),

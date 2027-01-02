@@ -274,6 +274,22 @@ fn the_last_revision_of_each_chapter_follows_the_order_of_the_run() {
 }
 
 #[test]
+fn a_chapter_that_only_an_earlier_run_got_gives_no_text_to_the_open_set() {
+    let own = last_got(vec![GotChapters::ToolResult {
+        decision_position: 0,
+        call_position: 0,
+        chapters: vec![shown("a", "r2")],
+    }]);
+    let reads = vec![shown("fog", "r9"), shown("a", "r1"), shown("a", "r2")];
+
+    assert_eq!(
+        own.open_reads(reads.clone()),
+        [shown("a", "r1"), shown("a", "r2")]
+    );
+    assert_eq!(LastGot::default().open_reads(reads), []);
+}
+
+#[test]
 fn changes_come_in_the_block_order_of_the_open_set() {
     let open = [
         chapter_block("a", "a1", "r1"),

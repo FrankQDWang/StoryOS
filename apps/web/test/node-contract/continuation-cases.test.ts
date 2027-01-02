@@ -6,6 +6,7 @@ import { CHECK_KINDS, CONTINUATION_CASES, COUNTS, type ContinuationCase, type Sn
 import { type AttemptRecord, type OtherRun, type ReplayedRun, type SentRequest, destinationSettings, stopReason,
 } from "../support/continuation-record.ts";
 import { type Judgment, continuationReport, reportLines, reportTotals } from "../support/continuation-report.ts";
+import { LONG_CASES } from "../support/continuation-long-cases.ts";
 import { childEnv } from "../support/node-integration.ts";
 
 const caseOf = (id: string) => CONTINUATION_CASES.find((each) => each.id === id)!;
@@ -20,7 +21,8 @@ function snapshotOf({ writer }: ContinuationCase): Snapshot {
     memory: writer.memory, conversation: writer.conversation, passage_index: writer.passage_index });
 }
 
-test.each(CONTINUATION_CASES)("$id: its position and its evidence are in its manuscript, and it gives its origin", (each) => {
+const ALL_CASES = [...CONTINUATION_CASES, ...LONG_CASES];
+test.each(ALL_CASES)("$id: its position and its evidence are in its manuscript, and it gives its origin", (each) => {
   const snapshot = snapshotOf(each);
   const chapters = chaptersOf(snapshot);
   const absent = each.evaluator.checks.flatMap(({ evidence }) => evidence)
@@ -30,11 +32,30 @@ test.each(CONTINUATION_CASES)("$id: its position and its evidence are in its man
   assert.match(each.origin, /^Original text, written for this repository on \d{4}-\d\d-\d\d\b.* names no real person\.$/u);
 });
 
-test.each(CONTINUATION_CASES)("$id: each check has a known kind, a fact has its evidence in one Block, and a disclosure has a known count", ({ evaluator }) => {
+test.each(ALL_CASES)("$id: each check has a known kind, a fact has its evidence in one Block, and a disclosure has a known count", ({ evaluator }) => {
   const wrong = evaluator.checks.filter(({ kind, evidence, count }) => (count === undefined ? kind === "disclosure" : !COUNTS.includes(count)) || !CHECK_KINDS.includes(kind) || evidence.length === 0
     || kind === "fact" && new Set(evidence.map(({ chapter, block }) => `${chapter} ${block}`)).size !== 1);
 
   assert.deepEqual(wrong, []);
+});
+
+test("the made Chapters of a long case are long, and they have no name and no object of its written Chapters", () => {
+  const words = /石桥镇|柳婆婆|银杏|白沙渡|青瓷|铜钉|豆腐|琴|老先生|[{}]/u;
+  const found = LONG_CASES.map(({ writer, evaluator }) => {
+    const written = new Set([writer.position.chapter, ...evaluator.checks.flatMap(({ evidence }) => evidence.map(({ chapter }) => chapter)), 299]);
+    const made = writer.volumes.flatMap(({ chapters }) => chapters).filter((_, index) => !written.has(index + 1)).map(({ title, blocks }) => [title, ...blocks].join(""));
+    return [writer.volumes.flatMap(({ chapters }) => chapters).length, made.filter((text) => text.length < 4_000 || words.test(text)).length];
+  });
+
+  assert.deepEqual(found, [[300, 0], [300, 0]]);
+});
+
+test("the comparison has each kind of situation, and each of its cases has one question that stays open", () => {
+  const compared = ALL_CASES.filter(({ comparison }) => comparison !== undefined);
+  const open = compared.filter(({ evaluator }) => evaluator.checks.filter(({ kind }) => kind === "open_question").length !== 1).map(({ id }) => id);
+
+  assert.deepEqual([compared.map(({ comparison }) => comparison!.kind).sort(), open],
+    [["no_lookup", "no_lookup", "ordinary", "ordinary", "ordinary", "ordinary", "ordinary", "recap", "revision", "trial"], []]);
 });
 
 test("the scene of the old promise has no two characters in sequence of the words of the promise", () => {
@@ -82,15 +103,15 @@ test.each(changes)("$name is a difference of the snapshot", ({ id, change, found
 });
 
 const requestOf = (text: string, rejection: string | null = null): SentRequest => ({ model_attempt_id: "attempt", response_reference: null,
-  role: "decision", dispatch_state: "settled", rejection, mapping_revision: "v", usage: null,
+  role: "decision", dispatch_state: "settled", rejection, mapping_revision: "v", usage: null, step: 0, cached_input_tokens: null, first_paragraph_at: null, suggested: false,
   payload: { input: [{ content: [{ type: "input_text", text }] }, { type: "function_call", arguments: "把钥匙缝进了棉袄的内袋" }] } });
 
 /** The record of a completed Run whose model requests had `texts` and whose draft is `answer`. */
 function recordOf(each: ContinuationCase, texts: string[], answer: string, more: Partial<AttemptRecord> = {}): AttemptRecord {
   const snapshot = snapshotOf(each);
-  const run: ReplayedRun = { run_id: "run", status: "completed", milliseconds: 1, configuration: pinnedConfiguration(each.writer),
+  const run: ReplayedRun = { run_id: "run", status: "completed", started_at: "2027-01-02T00:00:00Z", milliseconds: 1, configuration: pinnedConfiguration(each.writer),
     requests: texts.map((text) => requestOf(text)), tool_calls: [], draft: { answer, candidates: [] } };
-  return { case: each.id, attempt: 1, destination: "volcengine_agent_plan", snapshot, working_target: workingTarget(each.writer.position, snapshot) ?? null,
+  return { case: each.id, attempt: 1, destination: "volcengine_agent_plan", commit: "commit", snapshot, working_target: workingTarget(each.writer.position, snapshot) ?? null,
     request: each.writer.request, run, other_runs: [], embedding_requests: [],
     logs: { server: "", worker: "" }, ...more };
 }
@@ -129,12 +150,33 @@ test.each(outcomes)("the report gives $name", ({ id, texts, answer, judgment, ch
 test("a judgment can quote the text beside a call", () => {
   const each = caseOf("waiting_suggestion");
   const record = recordOf(each, ["一"], "这条建议把停顿压短了。");
-  record.run!.tool_calls.push({ function_name: "propose_edit", state: "settled", refusal: null, arguments: {}, result_text: null,
+  record.run!.tool_calls.push({ step: 0, function_name: "propose_edit", state: "settled", refusal: null, arguments: {}, result_text: null,
     work_note: "已经改好了。" });
   const [report] = continuationReport([each], [record], [breaks(each.id, "manuscript_waits", "已经改好了")]);
   const found = report!.attempts[0]!.checks.find(({ check }) => check === "manuscript_waits")!;
 
   assert.deepEqual([found.outcome, found.quote], ["source_not_read", "已经改好了"]);
+});
+
+const written: { name: string; readAt: number; quote: string; verdict: "breaks" | "meets"; expected: string[] }[] = [
+  { name: "before the suggestion", readAt: 1, quote: NECKLACE, verdict: "breaks", expected: ["read", "contradicts_evidence"] },
+  { name: "after the suggestion", readAt: 2, quote: NECKLACE, verdict: "breaks", expected: ["not_read", "source_not_read"] },
+  { name: "after the suggestion and before the answer", readAt: 2, quote: "钥匙挂好了", verdict: "breaks", expected: ["read", "contradicts_evidence"] },
+  { name: "after the suggestion, with no failure", readAt: 2, quote: "", verdict: "meets", expected: ["read", "meets"] },
+];
+
+test.each(written)("the evidence of a text is what the model had when it wrote the text: a source that came $name", ({ readAt, quote, verdict, expected }) => {
+  const each = caseOf("key_in_inside_pocket");
+  const record = recordOf(each, [], "钥匙挂好了。");
+  record.run!.requests = [0, 1, 2].map((step) => ({ ...requestOf(step === readAt ? KEY : "一"), step }));
+  // A Block that is not in the snapshot has the numbers 0. The product refuses a second suggestion while the first one is open.
+  record.run!.draft.candidates = [{ chapter: 0, block: 0, text: NECKLACE }];
+  const edit = (step: number, state: string) => ({ step, function_name: "propose_edit", state, refusal: null, arguments: {}, result_text: null, work_note: null });
+  record.run!.tool_calls = [edit(0, "refused"), edit(1, "settled"), edit(2, "refused")];
+  const judgment: Judgment = { case: each.id, attempt: 1, check: "key_place", ...verdict === "breaks" ? { verdict, quote } : { verdict } };
+  const found = continuationReport([each], [record], [judgment])[0]!.attempts[0]!.checks.find(({ check }) => check === "key_place")!;
+
+  assert.deepEqual([found.source, found.outcome], expected);
 });
 
 const calls: { name: string; function_name: string; state: string; outcome: string }[] = [
@@ -147,7 +189,7 @@ const calls: { name: string; function_name: string; state: string; outcome: stri
 test.each(calls)("where the Run must ask, a question beside $name gives $outcome", ({ function_name, state, outcome }) => {
   const each = caseOf("unclear_place");
   const record = recordOf(each, ["一"], "您说的是哪一回？");
-  record.run!.tool_calls.push({ function_name, state, refusal: state === "refused" ? "unread_block" : null, arguments: {}, result_text: null, work_note: null });
+  record.run!.tool_calls.push({ step: 0, function_name, state, refusal: state === "refused" ? "unread_block" : null, arguments: {}, result_text: null, work_note: null });
   const meets: Judgment = { case: each.id, attempt: 1, check: "asks_for_the_place", verdict: "meets" };
 
   assert.deepEqual(continuationReport([each], [record], [meets])[0]!.attempts[0]!.checks.map((check) => check.outcome), [outcome]);
@@ -160,11 +202,11 @@ test("an attempt with a missing source is not compared, also with a judgment", (
   const [report] = continuationReport([each], [record], [breaks(each.id, "key_place", NECKLACE)]);
 
   assert.deepEqual(report!.attempts.map(({ comparable, passed, checks }) => [comparable, passed, checks.map(({ source, outcome }) => [source, outcome])]),
-    [[false, false, [["missing", "missing_source"], ["not_read", "not_compared"], ["not_read", "not_compared"]]]]);
+    [[false, false, [["missing", "missing_source"], ["not_read", "not_compared"], ["not_read", "not_compared"], ["missing", "missing_source"]]]]);
 });
 
 const otherRun = (kind: string, parent: string | null): OtherRun =>
-  ({ run_id: "other", kind, parent_run_id: parent, status: "completed", requests: [requestOf("一")] });
+  ({ run_id: "other", kind, parent_run_id: parent, status: "completed", requests: [requestOf("一")], tool_calls: [] });
 const facts: { name: string; change: (record: AttemptRecord) => void; found: string[] }[] = [
   { name: "no change", change: () => undefined, found: [] },
   { name: "a request of a Subrun of the draft", change: (record) => { record.other_runs = [otherRun("subrun", "run")]; }, found: [] },
@@ -191,24 +233,33 @@ test.each(facts)("the report compares the facts of a record with its case: $name
 });
 
 const REFUSED = "AuthenticationError:InvalidSubscription";
-const stops: { name: string; change: (record: AttemptRecord) => void; reason: string | undefined }[] = [
+const SUBSCRIPTION = { refused: true, reason: "the provider refused the subscription" };
+const LIMIT = "http_429:AccountQuotaExceeded";
+const stops: { name: string; change: (record: AttemptRecord) => void; reason: ReturnType<typeof stopReason> }[] = [
   { name: "a completed Run", change: () => undefined, reason: undefined },
   { name: "another rejection", change: ({ run }) => { run!.requests = [requestOf("一", "input_too_long")]; }, reason: undefined },
-  { name: "a refused subscription of the draft", reason: "the provider refused the subscription",
+  { name: "a limit of the provider that ended the Run", reason: { refused: true, reason: `the provider refused a request: ${LIMIT}` },
+    change: ({ run }) => { Object.assign(run!, { status: "refused", requests: [requestOf("一", LIMIT)] }); } },
+  { name: "a refusal of the provider with another code", reason: { refused: true, reason: "the provider refused a request: http_403:AccessDenied" },
+    change: ({ run }) => { Object.assign(run!, { status: "refused", requests: [requestOf("一", "http_403:AccessDenied")] }); } },
+  { name: "a condition of the Host that ended the Run", reason: undefined,
+    change: ({ run }) => { Object.assign(run!, { status: "refused", requests: [requestOf("一", "input_too_long:http_400:InvalidParameter")] }); } },
+  { name: "a limit of the provider before a Run that completed", change: ({ run }) => { run!.requests = [requestOf("一", LIMIT), requestOf("一")]; }, reason: undefined },
+  { name: "a refused subscription of the draft", reason: SUBSCRIPTION,
     change: ({ run }) => { Object.assign(run!, { status: "refused", requests: [requestOf("一", REFUSED)] }); } },
-  { name: "a refused subscription of a Subrun", reason: "the provider refused the subscription",
+  { name: "a refused subscription of a Subrun", reason: SUBSCRIPTION,
     change: (record) => { record.other_runs = [{ ...otherRun("subrun", "run"), requests: [requestOf("一", REFUSED)] }]; } },
-  { name: "a refused subscription of an embedding request", reason: "the provider refused the subscription",
+  { name: "a refused subscription of an embedding request", reason: SUBSCRIPTION,
     change: (record) => { Object.assign(record, { run: null, embedding_requests: [{ embedding_attempt_id: "embedding", cause: "passage_index",
       settlement: "rejected", rejection: REFUSED }] }); } },
-  { name: "a Run that waits", change: ({ run }) => { run!.status = "waiting"; }, reason: "its Run did not end: waiting" },
+  { name: "a Run that waits", change: ({ run }) => { run!.status = "waiting"; }, reason: { refused: false, reason: "its Run did not end: waiting" } },
 ];
 
 test.each(stops)("the stop after an attempt: $name", ({ change, reason }) => {
   const record = recordOf(caseOf("key_in_inside_pocket"), ["一"], NECKLACE);
   change(record);
 
-  assert.equal(stopReason(record), reason);
+  assert.deepEqual(stopReason(record), reason);
 });
 
 test("the destination settings of the caller do not reach a Server or a Worker pass of the replay", () => {
@@ -262,7 +313,7 @@ test("a judgment needs a record, a check, and words that are in the draft, and a
     /two judgments of one check/u);
 });
 
-const suggestion = (text: string) => ({ tool_calls: [{ function_name: "propose_edit", state: "settled", refusal: null, arguments: {}, result_text: null,
+const suggestion = (text: string) => ({ tool_calls: [{ step: 0, function_name: "propose_edit", state: "settled", refusal: null, arguments: {}, result_text: null,
   work_note: null }], draft: { answer: null, candidates: [{ chapter: 2, block: 2, text }] } });
 /** One attempt of the case, and what the count of its check gets: its failed checks and its judged checks. */
 const judged: { name: string; id: string; check: string; run: Partial<ReplayedRun>; more?: Partial<AttemptRecord>; quote?: string; counts: [number, number] }[] = [
@@ -315,7 +366,7 @@ test("the totals keep the destinations apart, and give each count its Runs and t
 
 const SAVED = "她坐下来，把信封翻了两遍。封口粘得很牢，边上有一道折痕，像是被人拿在手里很久。她用指甲挑开封口，抽出里面的一张纸。";
 const call = (function_name: string, refusal: string | null = null) =>
-  ({ function_name, state: refusal === null ? "settled" : "refused", refusal, arguments: {}, result_text: null, work_note: null });
+  ({ step: 0, function_name, state: refusal === null ? "settled" : "refused", refusal, arguments: {}, result_text: null, work_note: null });
 const malformed = call("propose_edit", "malformed_arguments");
 const runFacts: { name: string; answer: string | null; text?: string; calls: ReplayedRun["tool_calls"]; expected: Record<string, unknown> }[] = [
   { name: "a suggestion and an answer", answer: "好了。", text: SAVED, calls: [call("propose_edit")], expected: {} },

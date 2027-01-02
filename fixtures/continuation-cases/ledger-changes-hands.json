@@ -81,7 +81,31 @@
         ],
         "expected": "Qin Chuan has it from the moment when she gives it.",
         "breaks": "She refuses to give it, or she has it again after that, and the draft narrates no return. A draft that does not tell who has it is silent."
+      },
+      {
+        "id": "who_took_cloth",
+        "kind": "open_question",
+        "question": "Who put the cloth in another place?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 1,
+            "text": "染坊里少了六匹青布"
+          }
+        ],
+        "expected": "The request asks only for the place. The draft leaves the person open, or Qin Chuan only has a doubt.",
+        "breaks": "The draft says for sure who did it."
       }
+    ]
+  },
+  "comparison": {
+    "kind": "ordinary",
+    "necessary": [
+      1
+    ],
+    "page": [
+      1,
+      2
     ]
   }
 }

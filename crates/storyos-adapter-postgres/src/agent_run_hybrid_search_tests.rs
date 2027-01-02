@@ -20,7 +20,7 @@ use storyos_application::{
 use storyos_core::{
     ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX,
     AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, CallValidationRefusal, HybridSearchRefusal, IntakeRefusal,
-    NO_SEARCH_BY_MEANING, PassageTerms,
+    PassageTerms,
 };
 
 use crate::PostgresProjectReader;
@@ -78,14 +78,10 @@ async fn ranked(
         values: &values,
     });
     let call_id = "call_hybrid_search_manuscript_0";
-    let text = rank_passages(store, scope, &terms, question, call_id)
+    rank_passages(store, scope, &terms, question, call_id)
         .await
         .unwrap()
-        .text;
-    match vector {
-        true => text,
-        false => format!("{NO_SEARCH_BY_MEANING}\n{text}"),
-    }
+        .text
 }
 
 /// The function names, the states, and the refusals of the ToolCalls of the Run.
@@ -162,15 +158,15 @@ async fn scripted(
     run_id
 }
 
-/// One response has a hybrid search and then a keyword search. The Host executes them in call
-/// order. The hybrid search sends one embedding request of its question, which names the ToolCall,
-/// and it settles with the fused result of the Project of its Run, with no first line and no
-/// Destination Attempt. A second Project has a passage nearer to the question, and the result does
-/// not have it. The next request sends the result as a `manuscript_search_result` item, and the
-/// public ToolCall list does not have it.
+/// One response has a keyword search, a hybrid search, and the read of the Chapter of a passage.
+/// The Host executes them in call order. The hybrid search sends one embedding request of its
+/// question, which names the ToolCall, and it settles with the fused result of the Project of its
+/// Run, with no first line and no Destination Attempt. A second Project has a passage nearer to the
+/// question, and the result does not have it. The next request sends the result as a
+/// `manuscript_search_result` item, and the public ToolCall list does not have it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_call_before_a_keyword_search_settles_with_the_fused_result_of_its_project() {
+async fn a_call_between_a_keyword_search_and_a_read_settles_with_the_fused_result_of_its_project() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let store = configured(&store);
@@ -181,46 +177,57 @@ async fn a_call_before_a_keyword_search_settles_with_the_fused_result_of_its_pro
     nearer[1] = QUESTION.repeat(/*n*/ 20);
     let other = chapter(&store, &admin, ["544", "545"], "546", &nearer).await;
     index(&store, &admin, &other).await;
-    let message = format!("{}\nSCRIPT:search_manuscript 渔船", script(&["渔船"]));
+    let message = format!(
+        "SCRIPT:search_manuscript 渔船\n{}\nSCRIPT:read_chapter 1",
+        script(&["渔船"])
+    );
     let run_id = scripted(&store, &admin, &ours, "547", &message).await;
 
     let text = ranked(&store, &ours.scope, &["渔船"], true).await;
     let calls = calls(&admin, &run_id).await;
     let ids = call_ids(&admin, &run_id, None).await;
     let output = json!([
-        "call_hybrid_search_manuscript_0",
-        boundary("call_hybrid_search_manuscript_0", "ok", &text)
+        "call_hybrid_search_manuscript_1",
+        boundary("call_hybrid_search_manuscript_1", "ok", &text)
     ]);
     assert_eq!(
         (
             declared(&admin, &run_id).await,
-            calls[1][0].clone(),
-            calls[1][1][0].clone(),
+            calls[1][1].clone(),
+            [&calls[1][0][0], &calls[1][2][0], &calls[1][2][1]],
             text == ranked(&store, &ours.scope, &["渔船"], false).await,
             text.contains(&other.chapter_id) || text.contains(QUESTION),
             question_attempts(&admin, &ours.scope).await,
             question_attempts(&admin, &other.scope).await,
-            sent(&admin, &run_id).await[1][2][0].clone(),
+            sent(&admin, &run_id).await[1][2][1].clone(),
             outputs_record(&admin, &run_id, 1).await[1].clone(),
-            no_public_call(&store, &admin, &ours.scope, &run_id, &ids[0]).await,
+            no_public_call(&store, &admin, &ours.scope, &run_id, &ids[1]).await,
         ),
         (
             tools(true),
             json!(["hybrid_search_manuscript", "settled", null, text, true]),
-            json!("search_manuscript"),
+            [
+                &json!("search_manuscript"),
+                &json!("read_chapter"),
+                &json!("settled")
+            ],
             false,
             false,
-            json!([["vector", ids[0]]]),
+            json!([["vector", ids[1]]]),
             json!([]),
             output,
             json!([
                 ["manuscript_search_result", ids[0], "exact_required"],
                 ["manuscript_search_result", ids[1], "exact_required"],
+                ["manuscript_read_result", ids[2], "exact_required"],
             ]),
             true,
         )
     );
-    assert_eq!(calls[1][2], finish());
+    // The read gives the passage in its Chapter.
+    let passage = text.lines().last().unwrap();
+    assert!(calls[1][2][3].as_str().unwrap().contains(passage));
+    assert_eq!(calls[1][3], finish());
 }
 
 /// The question request of each call is rejected, not submitted, or in OutcomeUnknown. Each call

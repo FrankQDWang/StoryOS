@@ -261,6 +261,25 @@ impl ProposeEditRefusal {
     }
 }
 
+/// The result of a call that the Host refused with `refusal`, because the text or the open suggestion
+/// of each paragraph of `changed` is not the one that the model read last. A paragraph is the address
+/// of its Chapter and its number. A read of only these paragraphs gives the model what the next call
+/// needs (ADR 0117). With none, the result has only the reason.
+pub fn changed_paragraphs_result(refusal: ProposeEditRefusal, changed: &[(i64, usize)]) -> String {
+    let reason = refusal.result_text();
+    if changed.is_empty() {
+        return reason;
+    }
+    let named: Vec<String> = (changed.iter())
+        .map(|(chapter, block)| format!("Chapter {chapter}, block {block}"))
+        .collect();
+    format!(
+        "{reason} Read these blocks again with read_chapter: {}. Then make this call again \
+         with all its changes, and write the changes of these blocks on their current text.",
+        named.join("; ")
+    )
+}
+
 /// The earlier `propose_edit` and `propose_replacement` calls of the Run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProposeEditHistory {

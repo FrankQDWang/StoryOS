@@ -258,7 +258,14 @@ async fn a_refused_call_gives_its_reason_and_one_run_records_one_artifact() {
                 "web_search",
                 2,
                 json!([
-                    invalid(SynthesisRefusal::UncapturedCitation),
+                    [
+                        "submit_research",
+                        "refused",
+                        "uncaptured_citation",
+                        "The Host refused this call because a citation is not the id of a source or a \
+                         gap in a tool_sources tag of this Run, so StoryOS recorded no research \
+                         result. Citations in no tag: \"018f0000-0000-7001-8000-0000000875ff\"."
+                    ],
                     not_counted,
                     finish
                 ]),

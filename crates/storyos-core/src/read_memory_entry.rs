@@ -7,6 +7,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::chapter_list::chapter_number_ranges;
 use crate::{
     IntakeRefusal, MemoryEntryType, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
     ToolResultText, ToolSpec,
@@ -86,6 +87,113 @@ pub struct MemoryEntryRead {
     /// The text of the current intent of the character, when the entry is the part of the
     /// background work and the reader is a Run of the author (ADR 0101).
     pub intent: Option<String>,
+    /// Each Chapter and each Project Conversation that the version comes from, one time.
+    pub sources: Vec<MemoryEntrySource>,
+}
+
+/// One source of an entry, with the facts of the store at the time of a read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MemoryEntrySource {
+    Chapter {
+        /// The address in the Chapter list, or `None` when the manuscript does not have the
+        /// Chapter now.
+        address: Option<i64>,
+        /// Each Revision of the Chapter that a capture of the entry read, one time.
+        captured_revision_ids: Vec<String>,
+        /// The Authoritative Revision of the Chapter now.
+        current_revision_id: Option<String>,
+    },
+    /// A Project Conversation, and whether the Project has it now.
+    Conversation { live: bool },
+}
+
+/// The state of one source in the result of a read.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum SourceState {
+    /// Each capture of the entry read the text that the Chapter has now.
+    UnchangedChapter,
+    /// One capture or more read another Revision than the current one.
+    ChangedChapter,
+    /// No capture of the entry gives a Revision.
+    ChapterWithNoRevision,
+    Conversation,
+    MissingChapter,
+    MissingConversation,
+}
+
+impl MemoryEntrySource {
+    fn state(&self) -> SourceState {
+        match self {
+            Self::Chapter { address: None, .. } => SourceState::MissingChapter,
+            Self::Chapter {
+                captured_revision_ids,
+                current_revision_id,
+                ..
+            } => {
+                if captured_revision_ids.is_empty() {
+                    SourceState::ChapterWithNoRevision
+                } else if (captured_revision_ids.iter())
+                    .all(|captured| Some(captured) == current_revision_id.as_ref())
+                {
+                    SourceState::UnchangedChapter
+                } else {
+                    SourceState::ChangedChapter
+                }
+            }
+            Self::Conversation { live: true } => SourceState::Conversation,
+            Self::Conversation { live: false } => SourceState::MissingConversation,
+        }
+    }
+
+    fn address(&self) -> Option<i64> {
+        match self {
+            Self::Chapter { address, .. } => *address,
+            Self::Conversation { .. } => None,
+        }
+    }
+}
+
+/// The lines of `sources`, each one after a line break: the numbers of the live Chapters in one
+/// list for each state of their text, and the count of each other kind. A Tool of the model takes
+/// no Revision ID, no Conversation ID, and no Run ID, so no line has one. An entry with no
+/// reference says that its source is not recorded.
+fn source_lines(sources: &[MemoryEntrySource]) -> String {
+    if sources.is_empty() {
+        return "\nsource: not recorded".to_owned();
+    }
+    let of = |state| (sources.iter()).filter(move |source| source.state() == state);
+    let chapters = [
+        ("source_chapters", SourceState::UnchangedChapter),
+        (
+            "source_chapters_changed_after_a_capture",
+            SourceState::ChangedChapter,
+        ),
+        (
+            "source_chapters_with_no_recorded_revision",
+            SourceState::ChapterWithNoRevision,
+        ),
+    ]
+    .map(|(key, state)| {
+        let mut addresses: Vec<i64> = of(state).filter_map(MemoryEntrySource::address).collect();
+        addresses.sort_unstable();
+        (key, chapter_number_ranges(addresses))
+    });
+    let counts = [
+        ("source_conversations", SourceState::Conversation),
+        ("missing_source_chapters", SourceState::MissingChapter),
+        (
+            "missing_source_conversations",
+            SourceState::MissingConversation,
+        ),
+    ]
+    .map(|(key, state)| match of(state).count() {
+        0 => (key, String::new()),
+        count => (key, format!("count {count}")),
+    });
+    (chapters.into_iter().chain(counts))
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(key, value)| format!("\n{key}: {value}"))
+        .collect()
 }
 
 /// The text that the author wrote for a character entry, and the time of that text.
@@ -156,11 +264,11 @@ impl MemoryFlagSource {
 
 impl MemoryEntryRead {
     /// The result of the settled read: the lines `type`, `title`, `description`, `origin`, and
-    /// `changed_at`, an empty line, and then the exact text of the entry. A title and a
-    /// description are one line, so each line has one value. An entry with an intent has the
-    /// line `intent` after `changed_at`, with the intent on one line: each sequence of line breaks
-    /// with the white space around it is one space. An entry with a conflict flag has the lines
-    /// `conflict_flag` with the reason and `conflict_source` after them. A character entry whose text
+    /// `changed_at`, the lines of the sources, an empty line, and then the exact text of the
+    /// entry. A title and a description are one line, so each line has one value. An entry with an
+    /// intent has the line `intent` after the sources, with the intent on one line: each sequence of
+    /// line breaks with the white space around it is one space. An entry with a conflict flag has
+    /// the lines `conflict_flag` with the reason and `conflict_source` after them. A character entry whose text
     /// the author edited has the lines `author_edited` and `author_text_at` after `origin`, and its
     /// text is two blocks with a name: the text of the author, and the text that the background work
     /// added after it (ADR 0171).
@@ -189,12 +297,13 @@ impl MemoryEntryRead {
             ),
         };
         crate::host_tool_result(&format!(
-            "type: {}\ntitle: {}\ndescription: {}\norigin: {}{edited}\nchanged_at: {}{intent}{flag}\n\n{}",
+            "type: {}\ntitle: {}\ndescription: {}\norigin: {}{edited}\nchanged_at: {}{}{intent}{flag}\n\n{}",
             self.entry_type.as_str(),
             self.title,
             self.description,
             self.origin,
             self.changed_at,
+            source_lines(&self.sources),
             text
         ))
     }

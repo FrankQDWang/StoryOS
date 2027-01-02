@@ -6,7 +6,7 @@ use storyos_core::{PassageTerms, ToolResultText};
 
 /// The ranked passages of `terms` and `question` in one read-only transaction of `scope`, as the
 /// result text of the native call `call_id`, or `None` when the Project is not visible. With no
-/// question vector, the result is the exact-term list.
+/// question vector, the result is the exact-term list after `NO_SEARCH_BY_MEANING`.
 pub(crate) async fn rank_passages(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -24,6 +24,6 @@ pub(crate) async fn rank_passages(
         .unwrap();
     client.batch_execute("COMMIT").await.unwrap();
     facts.map(|facts| {
-        storyos_core::hybrid_search_result(&facts.chapters, Some(&facts.nearest), terms, call_id)
+        storyos_core::hybrid_search_result(&facts.chapters, facts.indexed.as_ref(), terms, call_id)
     })
 }

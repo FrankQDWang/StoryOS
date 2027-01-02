@@ -348,10 +348,10 @@ pub use passage_cut::{
     passage_embedding_text,
 };
 pub use passage_ranking::{
-    ChapterPassages, LocatedPassage, NearestPassage, PASSAGE_FUSION_CONSTANT, PASSAGE_LIST_LIMIT,
-    PASSAGE_RESULT_LIMIT, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS, PassagePlace, PassageTerms,
-    PassageTermsRefusal, admit_passage_ranking, current_passages, exact_term_list,
-    fuse_passage_lists, vector_list,
+    ChapterPassages, IndexedQuestion, LocatedPassage, NearestPassage, PASSAGE_FUSION_CONSTANT,
+    PASSAGE_LIST_LIMIT, PASSAGE_RESULT_LIMIT, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS,
+    PassagePlace, PassageTerms, PassageTermsRefusal, admit_passage_ranking, current_passages,
+    exact_term_list, fuse_passage_lists, passage_limit_line, vector_list,
 };
 pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
@@ -374,8 +374,8 @@ pub use read_chapter::{
     ShownChapter, admit_chapter_read, block_id_mark,
 };
 pub use read_memory_entry::{
-    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
-    READ_MEMORY_ENTRY_TOOL_SPEC, memory_read_not_found,
+    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryEntrySource, MemoryFlagSource,
+    MemoryReadFlag, READ_MEMORY_ENTRY_TOOL_SPEC, memory_read_not_found,
 };
 pub use read_skill_resource::{
     READ_SKILL_RESOURCE_TOOL_SPEC, SKILL_RESOURCE_READ_LIMIT, SkillResourceReadFacts,
@@ -924,8 +924,8 @@ mod propose_edit_preview;
 mod propose_edit_result;
 pub use propose_edit::{
     BlockChange, CHANGE_SPEC_REVISIONS, MAX_REFUSED_PROPOSE_EDIT_CALLS, PROPOSAL_WAITS_RESULT,
-    ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ValidatedEdit, propose_edit_parameters,
-    screen_proposed_edits,
+    ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ValidatedEdit, changed_paragraphs_result,
+    propose_edit_parameters, screen_proposed_edits,
 };
 pub use propose_edit_result::{LocationRefusal, opened_proposal_result};
 mod run_preview;

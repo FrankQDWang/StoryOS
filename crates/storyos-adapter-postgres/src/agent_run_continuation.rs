@@ -12,6 +12,9 @@ use storyos_core::{
 pub(crate) struct ContinuationWire {
     pub mapping: ContinuationInputMapping,
     pub prior_binding_id: Option<String>,
+    /// The Model Attempt of `prior_binding_id`. The record of a request has only the binding, so the
+    /// wire that `parse_wire` gives has none.
+    pub prior_attempt_id: Option<String>,
     /// Whether the prior response read the current input. Only an incremental request has a
     /// replaced input (ADR 0085).
     pub prior_input: PriorInput,
@@ -71,9 +74,12 @@ pub(crate) async fn decide_continuation(
         | ContinuationInputMapping::Full
         | ContinuationInputMapping::NewTransport => (None, PriorInput::Current),
     };
+    let prior_attempt_id =
+        (prior.filter(|_| prior_binding_id.is_some())).map(|prior| prior.attempt_id);
     Ok(ContinuationWire {
         mapping,
         prior_binding_id,
+        prior_attempt_id,
         prior_input,
         known_prior_binding_id,
         admission,
@@ -84,6 +90,7 @@ pub(crate) async fn decide_continuation(
 pub(crate) fn clear_prior(wire: &mut ContinuationWire, mapping: ContinuationInputMapping) {
     wire.mapping = mapping;
     wire.prior_binding_id = None;
+    wire.prior_attempt_id = None;
     wire.prior_input = PriorInput::Current;
 }
 
@@ -107,6 +114,7 @@ pub(crate) fn parse_wire(payload: &serde_json::Value) -> Option<ContinuationWire
                 .and_then(serde_json::Value::as_str),
         ),
         prior_binding_id: string_field(continuation, "prior_continuation_binding_id"),
+        prior_attempt_id: None,
         prior_input: parse_prior_input(
             continuation
                 .get("prior_input")
@@ -282,6 +290,9 @@ pub(crate) async fn load_prior_binding(
                     (attempt.owner_user_id, attempt.project_id, attempt.run_id)
               WHERE attempt.owner_user_id = $1::text::uuid
                 AND attempt.project_id = $2::text::uuid
+                -- The index has the Run and not the Conversation, so this names the two Runs first.
+                AND attempt.run_id = ANY (ARRAY(
+                      SELECT $4::text::uuid UNION ALL SELECT run_id FROM latest_completed))
                 AND attempt.conversation_id = $3::text::uuid
                 AND attempt.attempt_role IN ('decision', 'successor')
                 AND ((run.run_id = $4::text::uuid

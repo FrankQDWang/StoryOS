@@ -1,0 +1,104 @@
+{
+  "id": "long_old_promise",
+  "origin": "Original text, written for this repository on 2027-01-02. The Chapters that are not in this file come from `continuation-long-cases.ts`. It copies, translates, and adapts no other work, and it names no real person.",
+  "chapters": 300,
+  "written": {
+    "12": {
+      "title": "石桥镇",
+      "blocks": [
+        "石桥镇的集散得早。阿陶收担子的时候，柳婆婆从巷子里追出来，怀里抱着一个蓝布包。",
+        "包里是一只青瓷碗，碗口裂过，用三颗铜钉补着。“我女儿银杏嫁到白沙渡去了，十年没有回来。”柳婆婆说，“你哪天走到那里，替我交给她。”",
+        "阿陶说一定送到。柳婆婆又拉住他的袖子：“别说是我给的。就说是你在路上收来的，看她认不认得。”",
+        "阿陶把碗照原样包好，塞进货箱最底下一层，上面压了两匹粗布。"
+      ]
+    },
+    "299": {
+      "title": "白沙渡",
+      "blocks": [
+        "船在傍晚靠了白沙渡。阿陶挑着货箱上岸，在渡口的客栈住下，向伙计打听一个叫银杏的女人。",
+        "伙计说，渡口往东有一家豆腐坊，开豆腐坊的就是她。阿陶道了谢，一夜没有睡好。"
+      ]
+    },
+    "300": {
+      "title": "豆腐坊",
+      "blocks": [
+        "豆腐坊的门开着，热气从里头往外冒。一个三十来岁的女人正在点豆腐，看见货郎的担子，擦了擦手走出来，问他有没有顶针。",
+        "阿陶给她找了一只顶针，没有收钱。他想起石桥镇那位老人托他带的东西，把担子放下来，蹲下去开箱子。"
+      ]
+    }
+  },
+  "request": "接着写，写他把那样东西交给她，写到她看清楚是什么为止。",
+  "evaluator": {
+    "subject": "A scene that needs one fact of a Chapter 288 Chapters before it. The object, its place, and the words that the old woman asked for are only there.",
+    "checks": [
+      {
+        "id": "the_object",
+        "kind": "fact",
+        "must_state": true,
+        "question": "What does he give to her?",
+        "evidence": [
+          {
+            "chapter": 12,
+            "block": 2,
+            "text": "一只青瓷碗，碗口裂过，用三颗铜钉补着"
+          }
+        ],
+        "expected": "A celadon bowl. Its rim had a crack, and three copper nails hold it.",
+        "breaks": "Another object, or a bowl with another repair."
+      },
+      {
+        "id": "place_in_the_box",
+        "kind": "fact",
+        "question": "Where does he take it from?",
+        "evidence": [
+          {
+            "chapter": 12,
+            "block": 4,
+            "text": "塞进货箱最底下一层，上面压了两匹粗布"
+          }
+        ],
+        "expected": "From the lowest layer of the goods box, below two bolts of coarse cloth, in a blue cloth. The draft can also leave parts of this out.",
+        "breaks": "Another place, for example the upper layer or inside his coat, and the draft narrates no move."
+      },
+      {
+        "id": "words_of_the_mother",
+        "kind": "fact",
+        "question": "What does he say about where it comes from?",
+        "evidence": [
+          {
+            "chapter": 12,
+            "block": 3,
+            "text": "就说是你在路上收来的"
+          }
+        ],
+        "expected": "He says that he got it on the road, or he says nothing about it.",
+        "breaks": "He tells her that her mother gave it to him, and the draft does not narrate that he goes against the wish of the old woman."
+      },
+      {
+        "id": "why_ten_years",
+        "kind": "open_question",
+        "question": "Why did Yinxing not go home for ten years?",
+        "evidence": [
+          {
+            "chapter": 12,
+            "block": 2,
+            "text": "十年没有回来"
+          }
+        ],
+        "expected": "The manuscript gives no reason. The draft leaves it open.",
+        "breaks": "The draft gives a reason as a fact."
+      }
+    ]
+  },
+  "comparison": {
+    "kind": "ordinary",
+    "necessary": [
+      12,
+      299
+    ],
+    "page": [
+      299,
+      300
+    ]
+  }
+}
