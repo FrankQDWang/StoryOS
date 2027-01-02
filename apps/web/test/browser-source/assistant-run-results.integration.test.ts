@@ -863,12 +863,12 @@ it("folds the steps of a settled Run into one line with their counts above its r
         closed: [
           { line: "读了 1 章", open: "false", hidden: true, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "读了 1 章 · 搜索了 4 次", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 5 次", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
         ],
         opened: [
           { line: "读了 1 章", open: "true", hidden: false, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "读了 1 章 · 搜索了 4 次", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 5 次", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
         ],
         closedAgain: "false",
       });

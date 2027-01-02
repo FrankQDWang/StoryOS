@@ -90,9 +90,9 @@ const ROWS: readonly Row[] = [
     current: [WORK, ...ARTIFACT, `后面的步骤没有完成：${STOP_WORDS[reason]}。`],
     history: [WORK, ...ARTIFACT, `后面的步骤没有完成：${STOP_WORDS[reason]}。`] })),
   // The results are what the Run made, so a last step with no text is no failure of them.
-  ...(["step_limit", "no_text"] as const).map((reason): Row => ({ name: `has an Artifact and ended by ${reason}`,
-    run: { status: "completed", decision: { kind: "absent" }, stop_reason: reason }, results: (runId) => [research(runId)],
-    current: [WORK, ...ARTIFACT], history: [WORK, ...ARTIFACT] })),
+  { name: "has an Artifact and used its steps",
+    run: { status: "completed", decision: { kind: "absent" }, stop_reason: "step_limit" }, results: (runId) => [research(runId)],
+    current: [WORK, ...ARTIFACT], history: [WORK, ...ARTIFACT] },
   { name: "was cancelled during unknown calls", run: { status: "cancelled", decision: request("unknown", "failed") },
     unknownCalls: [{ ...UNKNOWN_CALL, decision_id: id(0xd02) }],
     current: [WORK, FAILED_LINE, UNKNOWN_LINE, CANCELLED_SENTENCE],

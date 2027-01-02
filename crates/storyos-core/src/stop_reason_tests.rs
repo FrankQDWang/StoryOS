@@ -111,7 +111,7 @@ fn each_end_with_no_answer_gives_the_reason_that_its_records_prove() {
         ),
         (
             "a blank finish",
-            (Author, Completed),
+            (Subrun, Completed),
             StopFacts {
                 blank_finish: true,
                 ..completed(StopAttempt {
@@ -120,6 +120,18 @@ fn each_end_with_no_answer_gives_the_reason_that_its_records_prove() {
                 })
             },
             Some(StopReason::NoText),
+        ),
+        (
+            "a blank finish after a result for the author",
+            (Author, Completed),
+            StopFacts {
+                blank_finish: true,
+                ..completed(StopAttempt {
+                    decided: true,
+                    ..attempt()
+                })
+            },
+            None,
         ),
         (
             "an answer",

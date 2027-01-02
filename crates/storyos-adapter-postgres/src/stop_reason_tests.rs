@@ -72,14 +72,15 @@ async fn each_end_of_a_run_with_no_answer_gives_its_cause_in_both_reads() {
         runs.push((scope, run_id));
     }
     let (scope, chapter_id) = assisted_chapter(&store, "d38").await;
-    let blank = Admission {
+    // The model gives no text until the last RunStep.
+    let quiet = Admission {
         destination: DeploymentDestination::HostFakeToolLoop,
         message: "SCRIPT:empty_final_answer",
         ..Default::default()
     };
-    let blank = blank.admit(&store, &scope, &chapter_id, "d38").await;
-    complete(&store, &admin, &scope, &blank).await;
-    runs.push((scope, blank));
+    let quiet = quiet.admit(&store, &scope, &chapter_id, "d38").await;
+    complete(&store, &admin, &scope, &quiet).await;
+    runs.push((scope, quiet));
 
     let mut ends = Vec::new();
     for (scope, run_id) in &runs {
@@ -102,7 +103,7 @@ async fn each_end_of_a_run_with_no_answer_gives_its_cause_in_both_reads() {
             end(completed, Some(StopReason::DestinationRefused)),
             end(completed, Some(StopReason::OutputLimit)),
             end(completed, None),
-            end(completed, Some(StopReason::NoText)),
+            end(completed, Some(StopReason::StepLimit)),
         ]
     );
 }

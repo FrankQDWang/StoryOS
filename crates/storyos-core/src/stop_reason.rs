@@ -19,7 +19,8 @@ pub enum StopReason {
     OutputLimit,
     /// The response of the last RunStep has no text.
     StepLimit,
-    /// The `finish` call has a blank answer.
+    /// The `finish` call of a Subrun has a blank answer. A Run of the author ends at such a call only
+    /// with a result for the author.
     NoText,
     /// The request of a Subrun was too long.
     TooLong,
@@ -71,7 +72,9 @@ pub fn stop_reason(
                 _ => None,
             }
         }
-        (AgentRunStatus::Completed, _) if facts.blank_finish => Some(StopReason::NoText),
+        (AgentRunStatus::Completed, _) if kind == AgentRunKind::Subrun && facts.blank_finish => {
+            Some(StopReason::NoText)
+        }
         (AgentRunStatus::Completed, _) => attempt_reason(kind, facts, facts.attempt.as_ref()?),
         _ => None,
     }

@@ -40,7 +40,7 @@ it.each([
   ["a successor with no result", { status: "completed", original_result_retrieval: retrieval,
     unknown_create_successor: successor("dispatched") }, NO_RESULT, true],
   // A `finish` call with an empty answer gives the Run no result (ADR 0111).
-  ["a completed Run with no result", { status: "completed", stop_reason: "no_text" }, STOP_SENTENCES.no_text, true],
+  ["a completed Run with no result", { status: "completed" }, NO_RESULT, true],
   ["a request that did not leave StoryOS", { status: "completed", stop_reason: "not_sent" }, STOP_SENTENCES.not_sent, true],
   ["a successor that the model destination refused", { status: "completed", stop_reason: "destination_refused",
     original_result_retrieval: retrieval, unknown_create_successor: successor("dispatched") },

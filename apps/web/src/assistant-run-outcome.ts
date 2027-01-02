@@ -25,15 +25,14 @@ export const CANCELLED_SENTENCE = "任务已取消。";
 /** The sentence for a request that the model destination refused. The author approved it (#1110). */
 export const DESTINATION_REFUSED_SENTENCE = "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。";
 
-/** The sentence of a Run with no result for each cause that the Server proves. Only a Subrun is `too_long`. */
-export const STOP_SENTENCES: Record<Exclude<StopReasonInspect, "too_long">, string> = {
+/** The sentence of a Run with no result for each cause that the Server proves. The other causes are of a Subrun. */
+export const STOP_SENTENCES = {
   not_sent: "没有连上模型服务，请求没有发出，正文没有改动。请稍后重新发送。",
   no_complete_answer: "请求已经发出，但没有收到完整的回答，正文没有改动。请重新发送。",
   destination_refused: DESTINATION_REFUSED_SENTENCE,
   output_limit: "这次的思考和回答超过了单次长度上限，没有写完，正文没有改动。请把要求拆小后重新发送。",
   step_limit: "步数已用完，没有给出回答，正文没有改动。请把要求拆小后重新发送。",
-  no_text: "这次没有写出回答，正文没有改动。请重新发送。",
-};
+} satisfies Partial<Record<StopReasonInspect, string>>;
 
 /** The short words of each cause, for a Subrun and for the steps after the results of a Run. */
 export const STOP_WORDS: Record<StopReasonInspect, string> = {
@@ -192,12 +191,14 @@ export function stoppedWithoutResult(run: ShownRun): boolean {
 }
 
 /** The sentence of a Run that `stoppedWithoutResult`. A record of an earlier release has no cause. */
-export const stopSentence = (run: ShownRun): string =>
-  run.stop_reason === undefined || run.stop_reason === "too_long" ? NO_RESULT_SENTENCE : STOP_SENTENCES[run.stop_reason];
+export function stopSentence({ stop_reason: reason }: ShownRun): string {
+  const sentences: Partial<Record<StopReasonInspect, string>> = STOP_SENTENCES;
+  return (reason === undefined ? undefined : sentences[reason]) ?? NO_RESULT_SENTENCE;
+}
 
 /**
  * The line below the results of a Run whose last request failed, or `undefined`. A Run with results that used its steps
- * or gave no text has no such line: the results are what it made.
+ * has no such line: the results are what it made.
  */
 export function unfinishedLine(run: ShownRun): string | undefined {
   const reason = run.stop_reason;

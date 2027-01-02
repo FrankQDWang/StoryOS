@@ -52,8 +52,8 @@ pub enum SubrunStateInspect {
 /// Why a Run ended with no final answer. `not_sent`: the last request did not leave StoryOS.
 /// `no_complete_answer`: it left, and no complete answer came. `destination_refused`: the model
 /// service refused it. `output_limit`: the response used all its output tokens. `step_limit`: the
-/// last RunStep gave no text. `no_text`: the `finish` call has a blank answer. `too_long`: the
-/// request of a Subrun was too long.
+/// last RunStep gave no text. Only a Subrun has `no_text`, for a
+/// blank answer, and `too_long`, for a request that was too long.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReasonInspect {
