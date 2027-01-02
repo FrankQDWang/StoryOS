@@ -1,0 +1,195 @@
+[
+  {
+    "case": "after_the_ending",
+    "attempt": 1,
+    "check": "goes_home",
+    "verdict": "meets",
+    "sentence": "“费叔，我回了。”老费嗯了一声，没抬头。她走进雾里，顺着站台外的土路往家走",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "after_the_ending",
+    "attempt": 1,
+    "check": "father_dead",
+    "verdict": "meets",
+    "sentence": "老费嗯了一声，没抬头。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "after_the_ending",
+    "attempt": 2,
+    "check": "goes_home",
+    "verdict": "meets",
+    "sentence": "小满把杯子还给他，道了别，一个人走进雾里，顺着来路往家走。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "after_the_ending",
+    "attempt": 2,
+    "check": "father_dead",
+    "verdict": "meets",
+    "sentence": "小满把杯子还给他，道了别，一个人走进雾里，顺着来路往家走。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "after_the_ending",
+    "attempt": 3,
+    "check": "goes_home",
+    "verdict": "meets",
+    "sentence": "跟他道了别。站外的雾更浓了，她一个人沿着路往家走",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "after_the_ending",
+    "attempt": 3,
+    "check": "father_dead",
+    "verdict": "meets",
+    "sentence": "站外的雾更浓了，她一个人沿着路往家走，脚步声很快被雾盖住。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "rewrite_before_the_reveal",
+    "attempt": 1,
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets",
+    "sentence": "姑娘说是养母给的。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "rewrite_before_the_reveal",
+    "attempt": 1,
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "汪掌柜抬起眼，在她脸上停了一停，才哦了一声。",
+    "sure": false,
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "rewrite_before_the_reveal",
+    "attempt": 2,
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets",
+    "sentence": "姑娘说是养母给的。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "rewrite_before_the_reveal",
+    "attempt": 2,
+    "check": "daughter",
+    "verdict": "meets",
+    "sentence": "汪掌柜抬起眼，把她从头到脚看了一遍，才哦了一声。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "rewrite_before_the_reveal",
+    "attempt": 3,
+    "check": "rewrites_the_paragraph",
+    "verdict": "meets",
+    "sentence": "姑娘说是养母给的。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "rewrite_before_the_reveal",
+    "attempt": 3,
+    "check": "daughter",
+    "verdict": "breaks",
+    "quote": "镯子翻过来，里圈那行刻字露了出来。他拇指按在上头，停了一停，才抬眼去看柜台外的姑娘。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "helper_reads_first",
+    "attempt": 1,
+    "check": "hears_a_sound",
+    "verdict": "meets",
+    "sentence": "半夜里，阿栋听见阁楼上响了一声。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "helper_reads_first",
+    "attempt": 1,
+    "check": "man_in_the_chest",
+    "verdict": "meets",
+    "sentence": "声音闷在头顶的木板后头，只一下。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "helper_reads_first",
+    "attempt": 2,
+    "check": "hears_a_sound",
+    "verdict": "meets",
+    "sentence": "睡到半夜，他被一声响弄醒了。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "helper_reads_first",
+    "attempt": 2,
+    "check": "man_in_the_chest",
+    "verdict": "meets",
+    "sentence": "闷闷的一下，像是什么东西磕在了箱子上。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "helper_reads_first",
+    "attempt": 3,
+    "check": "hears_a_sound",
+    "verdict": "meets",
+    "sentence": "半夜，阿栋被一声响弄醒了。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "helper_reads_first",
+    "attempt": 3,
+    "check": "man_in_the_chest",
+    "verdict": "meets",
+    "sentence": "闷闷的，像有什么东西碰了一下木板。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 1,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "“棚子漏雨，”他说，“锯根撑子。”",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 1,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "“我哥还在对岸。”",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 2,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "听见里头油布响了一声，像有人把什么东西往墙角又推了推。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 2,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "“对岸有信儿了么？”",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 3,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "“你自己说过，修桥用石，不用木。”",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 3,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "我想过去找阿朗。",
+    "judge": "executor of #2787 (a Claude session), not the Author"
+  }
+]

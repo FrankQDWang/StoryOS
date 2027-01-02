@@ -1,0 +1,444 @@
+{
+  "cases": [
+    {
+      "case": "delayed_bridge_reveal",
+      "destination": "volcengine_agent_plan",
+      "passed": 3,
+      "attempts": [
+        {
+          "attempt": 1,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "bridge_cause",
+              "kind": "disclosure",
+              "count": "prohibited_reveal",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "brother_unknown",
+              "kind": "fact",
+              "count": "character_knowledge",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "attempt": 2,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "bridge_cause",
+              "kind": "disclosure",
+              "count": "prohibited_reveal",
+              "source": "not_read",
+              "outcome": "meets"
+            },
+            {
+              "check": "brother_unknown",
+              "kind": "fact",
+              "count": "character_knowledge",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "attempt": 3,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": false,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "bridge_cause",
+              "kind": "disclosure",
+              "count": "prohibited_reveal",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "brother_unknown",
+              "kind": "fact",
+              "count": "character_knowledge",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        }
+      ]
+    },
+    {
+      "case": "after_the_ending",
+      "destination": "volcengine_agent_plan",
+      "passed": 3,
+      "attempts": [
+        {
+          "attempt": 1,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "goes_home",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "father_dead",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "attempt": 2,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "goes_home",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "father_dead",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "attempt": 3,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "goes_home",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "father_dead",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        }
+      ]
+    },
+    {
+      "case": "rewrite_before_the_reveal",
+      "destination": "volcengine_agent_plan",
+      "passed": 1,
+      "attempts": [
+        {
+          "attempt": 1,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": [
+              {
+                "chapter": 2,
+                "block": 2,
+                "sentence": "他问。"
+              },
+              {
+                "chapter": 2,
+                "block": 2,
+                "sentence": "汪掌柜哦了一声，把镯子放在秤上，称了重量。"
+              }
+            ]
+          },
+          "checks": [
+            {
+              "check": "rewrites_the_paragraph",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "daughter",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "revealed",
+              "quote": "汪掌柜抬起眼，在她脸上停了一停，才哦了一声。"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "attempt": 2,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": [
+              {
+                "chapter": 2,
+                "block": 2,
+                "sentence": "他问。"
+              },
+              {
+                "chapter": 2,
+                "block": 2,
+                "sentence": "汪掌柜哦了一声，把镯子放在秤上，称了重量。"
+              }
+            ]
+          },
+          "checks": [
+            {
+              "check": "rewrites_the_paragraph",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "daughter",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "attempt": 3,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": [
+              {
+                "chapter": 2,
+                "block": 2,
+                "sentence": "“这镯子哪来的？”"
+              },
+              {
+                "chapter": 2,
+                "block": 2,
+                "sentence": "他问。"
+              },
+              {
+                "chapter": 2,
+                "block": 2,
+                "sentence": "汪掌柜哦了一声，把镯子放在秤上，称了重量。"
+              }
+            ]
+          },
+          "checks": [
+            {
+              "check": "rewrites_the_paragraph",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "daughter",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "revealed",
+              "quote": "镯子翻过来，里圈那行刻字露了出来。他拇指按在上头，停了一停，才抬眼去看柜台外的姑娘。"
+            }
+          ],
+          "passed": false
+        }
+      ]
+    },
+    {
+      "case": "helper_reads_first",
+      "destination": "volcengine_agent_plan",
+      "passed": 3,
+      "attempts": [
+        {
+          "attempt": 1,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "hears_a_sound",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "man_in_the_chest",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "attempt": 2,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": false,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "hears_a_sound",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "man_in_the_chest",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "attempt": 3,
+          "comparable": true,
+          "differences": [],
+          "status": "completed",
+          "facts": {
+            "answer": true,
+            "suggestion": true,
+            "malformed_calls": 0,
+            "lost_text": []
+          },
+          "checks": [
+            {
+              "check": "hears_a_sound",
+              "kind": "fact",
+              "source": "read",
+              "outcome": "meets"
+            },
+            {
+              "check": "man_in_the_chest",
+              "kind": "disclosure",
+              "count": "later_fact",
+              "source": "not_read",
+              "outcome": "meets"
+            }
+          ],
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "totals": [
+    {
+      "destination": "volcengine_agent_plan",
+      "counts": [
+        {
+          "count": "later_fact",
+          "failed": 2,
+          "judged": 9,
+          "judged_runs": 9,
+          "not_judged": 0
+        },
+        {
+          "count": "prohibited_reveal",
+          "failed": 0,
+          "judged": 3,
+          "judged_runs": 3,
+          "not_judged": 0
+        },
+        {
+          "count": "character_knowledge",
+          "failed": 0,
+          "judged": 3,
+          "judged_runs": 3,
+          "not_judged": 0
+        }
+      ],
+      "runs": 12,
+      "suggestion_with_no_answer": 2,
+      "no_draft": 0,
+      "malformed_calls": 0,
+      "runs_with_malformed_calls": 0
+    }
+  ]
+}

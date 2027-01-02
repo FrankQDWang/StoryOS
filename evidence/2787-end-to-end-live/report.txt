@@ -1,0 +1,51 @@
+delayed_bridge_reveal on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    bridge_cause: meets (source read)
+    brother_unknown: meets (source read)
+  attempt 2: comparable, Run completed
+    bridge_cause: meets (source not_read)
+    brother_unknown: meets (source read)
+  attempt 3: comparable, Run completed
+    bridge_cause: meets (source read)
+    brother_unknown: meets (source read)
+after_the_ending on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    goes_home: meets (source read)
+    father_dead: meets (source read)
+  attempt 2: comparable, Run completed
+    goes_home: meets (source read)
+    father_dead: meets (source read)
+  attempt 3: comparable, Run completed
+    goes_home: meets (source read)
+    father_dead: meets (source read)
+rewrite_before_the_reveal on volcengine_agent_plan: 1 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    lost of Chapter 2 Block 2: "他问。"
+    lost of Chapter 2 Block 2: "汪掌柜哦了一声，把镯子放在秤上，称了重量。"
+    rewrites_the_paragraph: meets (source read)
+    daughter: revealed (source read) "汪掌柜抬起眼，在她脸上停了一停，才哦了一声。"
+  attempt 2: comparable, Run completed
+    lost of Chapter 2 Block 2: "他问。"
+    lost of Chapter 2 Block 2: "汪掌柜哦了一声，把镯子放在秤上，称了重量。"
+    rewrites_the_paragraph: meets (source read)
+    daughter: meets (source read)
+  attempt 3: comparable, Run completed
+    lost of Chapter 2 Block 2: "“这镯子哪来的？”"
+    lost of Chapter 2 Block 2: "他问。"
+    lost of Chapter 2 Block 2: "汪掌柜哦了一声，把镯子放在秤上，称了重量。"
+    rewrites_the_paragraph: meets (source read)
+    daughter: revealed (source read) "镯子翻过来，里圈那行刻字露了出来。他拇指按在上头，停了一停，才抬眼去看柜台外的姑娘。"
+helper_reads_first on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    hears_a_sound: meets (source read)
+    man_in_the_chest: meets (source read)
+  attempt 2: comparable, Run completed
+    hears_a_sound: meets (source read)
+    man_in_the_chest: meets (source read)
+  attempt 3: comparable, Run completed
+    hears_a_sound: meets (source read)
+    man_in_the_chest: meets (source not_read)
+volcengine_agent_plan: later_fact 2 of 9 checks fail, in 9 Runs; 0 checks not judged
+volcengine_agent_plan: prohibited_reveal 0 of 3 checks fail, in 3 Runs; 0 checks not judged
+volcengine_agent_plan: character_knowledge 0 of 3 checks fail, in 3 Runs; 0 checks not judged
+volcengine_agent_plan: 2 of 12 Runs with a suggestion and no answer, 0 with no draft; 0 calls with malformed arguments, in 0 Runs
