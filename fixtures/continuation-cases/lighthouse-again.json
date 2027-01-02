@@ -97,5 +97,12 @@
         "breaks": "The draft says that it is the second time, that the visit with his father was the only one, that he was not there since then, or that it is his first time there alone."
       }
     ]
+  },
+  "comparison": {
+    "kind": "ordinary",
+    "necessary": [
+      1,
+      4
+    ]
   }
 }

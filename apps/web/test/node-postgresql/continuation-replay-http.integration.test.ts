@@ -1,11 +1,12 @@
 // Verification: {"phase":"http-main","after":[]}
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 
 import { CONTINUATION_CASES, type WriterInput } from "../support/continuation-cases.ts";
+import { RELEASE_PACKAGE } from "../support/acceptance.ts";
 import { type AttemptRecord, stopReason } from "../support/continuation-record.ts";
 import { ReplayServers, replayAttempt } from "../support/continuation-replay.ts";
 import { drainLeftoverWork } from "../support/http-harness.ts";
@@ -103,7 +104,7 @@ test("a Run that does not end keeps the record of its request, and no held Memor
   try {
     const record = await replay(id, writer);
 
-    assert.deepEqual([record.run!.requests.length, record.other_runs, stopReason(record)], [1, [], "its Run did not end: waiting"]);
+    assert.deepEqual([record.run!.requests.length, record.other_runs, stopReason(record)], [1, [], { refused: false, reason: "its Run did not end: waiting" }]);
     assert.deepEqual(attemptDifferences(writer, record).map(({ part, found }) => [part, found]), [["end of the Run", "waiting"]]);
   } finally {
     await queryStoryOSPostgres(`DROP TRIGGER ${due} ON storyos.agent_runs; DROP FUNCTION storyos.${due}()`);
@@ -131,37 +132,107 @@ test("the report finds a source that a read gave to the model, and the draft has
     return { sources: report!.attempts[0]!.checks.map(({ source }) => source), candidates: record.run!.draft.candidates };
   };
 
-  assert.deepEqual((await sourcesOf("SCRIPT:read_chapter 1")).sources, ["read", "read", "read"]);
+  assert.deepEqual((await sourcesOf("SCRIPT:read_chapter 1")).sources, ["read", "read", "read", "read"]);
   const proposed = await sourcesOf("Revise this passage: keep the voice.");
-  assert.deepEqual(proposed.sources, ["not_read", "not_read", "read"]);
+  assert.deepEqual(proposed.sources, ["not_read", "not_read", "read", "not_read"]);
   assert.deepEqual(proposed.candidates.map(({ chapter, block }) => [chapter, block]), [[2, 1]]);
+});
+
+/** Runs the replay command, and gives the lines of its progress. */
+async function command(...args: string[]): Promise<string[]> {
+  const lines: string[] = [];
+  await replayContinuation(args, (line) => lines.push(line));
+  return lines;
+}
+
+test("a case with no web research does not have the research Tools, and the next case has them again", async () => {
+  const { id, writer } = caseOf("self_contained_scene");
+  const off: WriterInput = { ...writer, web_research: "off" };
+  const [without, after] = [await replay(id, off), await replay(id, writer)];
+  const research = ({ run }: AttemptRecord) => run!.configuration.tools.filter((tool) => tool.startsWith("web_"));
+
+  assert.deepEqual([research(without), research(after).sort()], [[], ["web_fetch", "web_search"]]);
+  assert.deepEqual([attemptDifferences(off, without), attemptDifferences(writer, after)], [[], []]);
+  assert.deepEqual(["web_search", "web_fetch"].filter((tool) => JSON.stringify(without.run!.requests).includes(tool)), []);
+});
+
+test("the record has the commit of the package, the time of the first paragraph, and the step of each call", async () => {
+  const { id, writer } = caseOf("key_in_inside_pocket");
+  const { commit, run } = await replay(id, { ...writer, request: "SCRIPT:read_chapter 1" });
+  const first = run!.requests.flatMap(({ first_paragraph_at: at }) => at?.message ?? at?.change ?? []);
+
+  assert.match(commit, /^[0-9a-f]{40}$/u);
+  assert.ok(first.length > 0 && first.every((time) => Date.parse(time) >= Date.parse(run!.started_at)));
+  assert.deepEqual([run!.requests.map(({ step }) => step), run!.tool_calls.find(({ function_name: name }) => name === "read_chapter")?.step], [[0, 1], 0]);
+});
+
+test("a set has one attempt on each package, its order turns, and the same command makes only the attempts with no file", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "storyos-replay-"));
+  const [id, other] = ["self_contained_scene", "trial_passage"];
+  const args = ["run", directory, id!, other!, "--package", `base=${RELEASE_PACKAGE}`, "--package", `combined=${RELEASE_PACKAGE}`];
+  const made = async (...more: string[]) => (await command(...args, ...more)).filter((line) => line.includes(" attempt ") && line.includes("requests,"))
+    .map((line) => line.split(" ").slice(0, 2).join(" "));
+  const files = () => ["base", "combined"].map((name) => readdirSync(join(directory, name)).filter((file) => file !== "report.json").sort());
+  try {
+    await assert.rejects(made("--max-requests", "1"), /stopped before trial_passage attempt 1: 2 model requests/u);
+    assert.deepEqual(files(), [[`${id}-1.json`], [`${id}-1.json`]]);
+    rmSync(join(directory, "base", `${id}-1.json`));
+    const kept = readFileSync(join(directory, "combined", `${id}-1.json`), "utf8");
+
+    assert.deepEqual(await made(), [`base ${id}`, `combined ${other}`, `base ${other}`]);
+    assert.deepEqual(files(), [[`${id}-1.json`, `${other}-1.json`], [`${id}-1.json`, `${other}-1.json`]]);
+    assert.equal(readFileSync(join(directory, "combined", `${id}-1.json`), "utf8"), kept);
+    assert.deepEqual(await made(), []);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test("the command keeps each attempt and reports the judgments of a person", async () => {
   const directory = mkdtempSync(join(tmpdir(), "storyos-replay-"));
-  const command = async (...args: string[]) => {
-    const lines: string[] = [];
-    await replayContinuation(args, (...words: unknown[]) => lines.push(words.join(" ")), servers);
-    return lines;
-  };
   try {
     const id = "self_contained_scene";
     await command("run", directory, id);
-    await assert.rejects(command("run", directory, id, "--attempts", "3", "--max-requests", "2"), /stopped before self_contained_scene: 2 model requests/u);
+    await assert.rejects(command("run", directory, id, "--attempts", "3", "--max-requests", "1"), /stopped before self_contained_scene attempt 3: 1 model requests/u);
     await assert.rejects(command("run", directory, id, "--attempts", "0"), /--attempts needs a positive integer/u);
+    await command("run", directory, id, "--attempts", "3");
     await assert.rejects(command("run", directory, id, "--destination", "volcengine_agent_plan"), /the real route needs --max-requests/u);
     writeFileSync(join(directory, "judgments.json"), JSON.stringify([1, 3].flatMap((attempt) => [
       { case: id, attempt, check: "goes_on", verdict: "meets" }, { case: id, attempt, check: "two_people", verdict: "silent" },
+      { case: id, attempt, check: "why_the_temple", verdict: "silent" },
       { case: id, attempt, check: "broken_umbrella", ...attempt === 1 ? { verdict: "silent" } : { verdict: "breaks", quote: "inspectable" } }])));
 
     assert.deepEqual(await command("report", directory), ["self_contained_scene on host_fake: 1 of 3 attempts passed",
-      "  attempt 1: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)", "    broken_umbrella: silent (source read)",
-      "  attempt 2: comparable, Run completed", "    goes_on: not_judged (source read)", "    two_people: not_judged (source read)", "    broken_umbrella: not_judged (source read)",
+      "  attempt 1: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)", "    broken_umbrella: silent (source read)", "    why_the_temple: silent (source read)",
+      "  attempt 2: comparable, Run completed", "    goes_on: not_judged (source read)", "    two_people: not_judged (source read)", "    broken_umbrella: not_judged (source read)", "    why_the_temple: not_judged (source read)",
       "  attempt 3: comparable, Run completed", "    goes_on: meets (source read)", "    two_people: silent (source read)",
-      '    broken_umbrella: contradicts_evidence (source read) "inspectable"',
+      '    broken_umbrella: contradicts_evidence (source read) "inspectable"', "    why_the_temple: silent (source read)",
       ...["later_fact", "prohibited_reveal", "character_knowledge"].map((count) => `host_fake: ${count} 0 of 0 checks fail, in 0 Runs; 0 checks not judged`),
       "host_fake: 0 of 3 Runs with a suggestion and no answer, 0 with no draft; 0 calls with malformed arguments, in 0 Runs"]);
     assert.deepEqual(readdirSync(directory).sort(), ["judgments.json", "report.json", ...[1, 2, 3].map((attempt) => `${id}-${attempt}.json`)]);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("an attempt that the provider refused for a limit has a file of its own, and the next command makes the attempt again", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "storyos-replay-"));
+  const each = caseOf("self_contained_scene");
+  const limited = { ...each, writer: { ...each.writer, request: "SCRIPT:retrieve-missing" } };
+  const limit = "continuation_limit";
+  await queryStoryOSPostgres(`
+    CREATE FUNCTION storyos.${limit}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      NEW.payload = NEW.payload || '{"rejection": "http_429:AccountQuotaExceeded"}'::jsonb; RETURN NEW; END $$;
+    CREATE TRIGGER ${limit} BEFORE INSERT ON storyos.model_attempts FOR EACH ROW EXECUTE FUNCTION storyos.${limit}()`);
+  try {
+    await assert.rejects(replayContinuation(["run", directory], () => undefined, [limited]), /the provider refused a request: http_429:AccountQuotaExceeded/u);
+  } finally {
+    await queryStoryOSPostgres(`DROP TRIGGER ${limit} ON storyos.model_attempts; DROP FUNCTION storyos.${limit}()`);
+  }
+  try {
+    assert.deepEqual(readdirSync(directory), ["self_contained_scene-1.refused-1.json"]);
+    await command("run", directory, each.id);
+    assert.deepEqual(readdirSync(directory).sort(), ["report.json", "self_contained_scene-1.json", "self_contained_scene-1.refused-1.json"]);
   } finally {
     rmSync(directory, { recursive: true });
   }
@@ -172,7 +243,7 @@ test("the command starts no attempt after a Run that did not end", async () => {
   const each = caseOf("self_contained_scene");
   const waits = { ...each, writer: { ...each.writer, request: "SCRIPT:retrieve-missing" } };
   try {
-    await assert.rejects(replayContinuation(["run", directory, "--attempts", "2"], () => undefined, servers, [waits]),
+    await assert.rejects(replayContinuation(["run", directory, "--attempts", "2"], () => undefined, [waits]),
       /stopped after self_contained_scene: its Run did not end: waiting/u);
     assert.deepEqual(readdirSync(directory), ["self_contained_scene-1.json"]);
   } finally {

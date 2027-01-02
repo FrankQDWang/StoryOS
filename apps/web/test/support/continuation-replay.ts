@@ -1,12 +1,13 @@
 /** The replay of one continuation case (issue 2777): a new Project for each attempt, and a request only when it has each pinned source. */
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { getChapter, getManuscriptTree, getProject, getProjectConversation, getProjectInstruction, listMemoryEntries,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AuthorEditPrimitive, CreateAgentRunRequest, GetAgentRunResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { authorEditRequest } from "./acceptance.ts";
+import { RELEASE_PACKAGE, authorEditRequest } from "./acceptance.ts";
 import { type Configuration, type Snapshot, type WriterInput, pinnedConfiguration, snapshotDifferences, workingTarget,
 } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type EmbeddingRequest, type OtherRun, type ReplayedRun, type SentRequest,
@@ -15,19 +16,24 @@ import { BINDING, TestProject, TestServer, type TestStory, addVolume, createProj
   setCurrentChapterInput, settleRun } from "./http-harness.ts";
 import { type ExtraEnv, queryStoryOSPostgres } from "./node-integration.ts";
 
-const SKILLS_DIR = fileURLToPath(new URL("../../../../target/release-package/skill-packages", import.meta.url));
 /** The time limit of one Worker pass. One pass does a whole Run, with each of its model requests. */
 const PASS_LIMIT_MS = 15 * 60_000;
 
 /**
- * The Servers of the attempts, one for each pair of destinations. The caller of `replayAttempt` makes and stops them.
+ * The Servers of the attempts of one release package, one for each pair of destinations. The caller of `replayAttempt` makes and
+ * stops them.
  */
 export class ReplayServers {
   readonly #started = new Map<string, TestServer>();
+  readonly packageDirectory: string;
+
+  constructor(packageDirectory = RELEASE_PACKAGE) {
+    this.packageDirectory = packageDirectory;
+  }
 
   async with(env: ExtraEnv): Promise<TestServer> {
     const key = JSON.stringify(env);
-    const server = this.#started.get(key) ?? await TestServer.start(env);
+    const server = this.#started.get(key) ?? await TestServer.start(env, this.packageDirectory);
     this.#started.set(key, server);
     return server;
   }
@@ -38,8 +44,8 @@ export class ReplayServers {
   }
 }
 
-const environment = (model: Destination, embedding?: Destination): ExtraEnv =>
-  ({ STORYOS_SKILLS_DIR: SKILLS_DIR, ...destinationSettings(model, embedding) });
+const environment = (packageDirectory: string, model: Destination, embedding?: Destination): ExtraEnv =>
+  ({ STORYOS_SKILLS_DIR: join(packageDirectory, "skill-packages"), ...destinationSettings(model, embedding) });
 
 async function rows<Row>(query: string): Promise<Row[]> {
   return JSON.parse(await queryStoryOSPostgres(`SELECT coalesce(json_agg(row_to_json(q)), '[]') FROM (${query}) AS q`)) as Row[];
@@ -115,12 +121,22 @@ async function startConversation(project: TestProject, chapterId: string, turns:
   return { conversationId, runIds };
 }
 
-/** An admitted Run starts the index work of its Project. This Run has its own Conversation, and it ends before a Worker claims it. */
-async function startPassageIndex(project: TestProject, chapterId: string): Promise<void> {
+/**
+ * An admitted Run binds the Project to the destinations and starts its index work. This Run has its own Conversation, and it ends before
+ * a Worker claims it.
+ */
+async function bindProject(project: TestProject, chapterId: string): Promise<void> {
   const { runId } = await admit(project, runRequest(chapterId, project.key(), "你好。"));
   await project.send("cancelAgentRun", { request: { command_schema: "storyos.command.cancel-agent-run.request.v1",
     cancel_agent_run_input: project.binding() }, path: { runId } });
 }
+
+/**
+ * The state of the research Tools in this database. A Run has them only when their Registration is active, and the first bound Project
+ * writes its row.
+ */
+const setWebResearch = (state: "active" | "retired") => queryStoryOSPostgres(
+  `UPDATE storyos.tool_registration_revisions SET lifecycle = '${state}' WHERE registration_kind = 'mcp_remote' AND lifecycle IN ('active', 'retired')`);
 
 /** `complete`: the vectors of each Chapter cover its current text. `none`: the Project has no index work. */
 async function passageIndex(project: TestProject): Promise<Snapshot["passage_index"]> {
@@ -175,7 +191,9 @@ async function requestsOf(runId: string): Promise<SentRequest[]> {
   const sent = await rows<SentRequest & { payload: string | null }>(`
     SELECT model_attempt_id, payload ->> 'response_reference' AS response_reference, attempt_role AS role, dispatch_state,
            payload ->> 'rejection' AS rejection, payload #>> '{execution_profile,mapping_revision}' AS mapping_revision,
-           payload -> 'usage' AS usage, payload #>> '{wire,serialized_payload}' AS payload
+           payload -> 'usage' AS usage, payload #>> '{wire,serialized_payload}' AS payload, decision_position::int AS step,
+           (payload #>> '{cache,observed,cached_input_tokens}')::int AS cached_input_tokens,
+           payload -> 'first_paragraph_at' AS first_paragraph_at
       FROM storyos.model_attempts WHERE run_id = '${runId}'::uuid ORDER BY decision_position, model_attempt_id`);
   return sent.map((each) => ({ ...each, payload: each.payload === null ? null : JSON.parse(each.payload) as unknown }));
 }
@@ -207,11 +225,11 @@ async function replayedRun(project: TestProject, runId: string, snapshot: Snapsh
       FROM storyos.agent_runs AS run JOIN storyos.model_registration_revisions AS registration USING (model_registration_revision)
      WHERE ${where}`);
   const { kind, ...configuration } = facts!;
-  return { run_id: runId, status: run.status,
+  return { run_id: runId, status: run.status, started_at: run.started_at,
     milliseconds: run.ended_at === undefined ? null : Date.parse(run.ended_at) - Date.parse(run.started_at),
     configuration: { destination: kind === "host_fake" ? kind : "volcengine_agent_plan", ...configuration },
     requests: await requestsOf(runId),
-    tool_calls: await rows(`SELECT function_name, state, refusal, arguments, result_text, work_note FROM storyos.tool_calls
+    tool_calls: await rows(`SELECT decision_position::int AS step, function_name, state, refusal, arguments, result_text, work_note FROM storyos.tool_calls
       WHERE ${where} ORDER BY decision_position, call_position`),
     draft: draftOf(run, snapshot) };
 }
@@ -242,10 +260,11 @@ export async function makeProject(server: TestServer, writer: WriterInput): Prom
 /** One attempt of a case. `id` names the case in the record only: no part of it goes into the Project. */
 export async function replayAttempt(servers: ReplayServers, id: string, writer: WriterInput, attempt: number,
   destination: Destination): Promise<AttemptRecord> {
-  const real = environment(destination, writer.passage_index === "complete" ? destination : undefined);
+  const { packageDirectory } = servers;
+  const real = environment(packageDirectory, destination, writer.passage_index === "complete" ? destination : undefined);
   const serving = await servers.with(real);
   // The fake model makes the starting Conversation. Then the admission of the request binds the Project to the destination.
-  const first = destination === "host_fake" || writer.conversation.length === 0 ? real : environment("host_fake");
+  const first = destination === "host_fake" || writer.conversation.length === 0 ? real : environment(packageDirectory, "host_fake");
   const logged = serving.stderr.length;
   const workerLogs: string[] = [];
 
@@ -253,13 +272,15 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   const { chapterIds } = project;
   const pass = async (extraEnv: ExtraEnv) => {
     await holdMemoryWork(project);
-    workerLogs.push(await runWorker(["--once"], { extraEnv, timeoutMs: PASS_LIMIT_MS }));
+    workerLogs.push(await runWorker(["--once"], { extraEnv, timeoutMs: PASS_LIMIT_MS, packageDirectory }));
   };
   const chapterId = chapterIds[writer.position.chapter - 1]!;
   const { conversationId, runIds } = await startConversation(project, chapterId, writer.conversation, () => pass(first));
   const served = new TestProject(serving, project.projectId, project.session);
+  const research = writer.web_research !== "off";
+  if (!research || writer.passage_index === "complete") await bindProject(served, chapterId);
+  await setWebResearch(research ? "active" : "retired");
   if (writer.passage_index === "complete") {
-    await startPassageIndex(served, chapterId);
     // One pass does the work of one Chapter. A request that gives no vector ends its work, so the state can stay `partial`.
     for (let count = 0; count < chapterIds.length && await passageIndex(project) !== "complete"
       && !refusesSubscription(await embeddingRequests(project)); count += 1) await pass(real);
@@ -280,7 +301,8 @@ export async function replayAttempt(servers: ReplayServers, id: string, writer: 
   }
   // The work of this Project also stays held during the passes of a later attempt.
   await holdMemoryWork(project);
-  return { case: id, attempt, destination, snapshot, working_target: target ?? null, request: writer.request, run,
+  const { source_commit: commit } = JSON.parse(readFileSync(join(packageDirectory, "web", "manifest.json"), "utf8")) as { source_commit: string };
+  return { case: id, attempt, destination, commit, snapshot, working_target: target ?? null, request: writer.request, run,
     other_runs: await otherRuns(project, [...runIds, ...run === null ? [] : [run.run_id]]),
     embedding_requests: await embeddingRequests(project),
     logs: { server: serving.stderr.slice(logged), worker: workerLogs.join("") } };
