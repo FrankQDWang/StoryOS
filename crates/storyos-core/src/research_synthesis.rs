@@ -188,7 +188,7 @@ pub fn citable_sources_tag(call_id: &str, sources: &[CitableSource]) -> String {
         return String::new();
     }
     let entries: String = (sources.iter())
-        .map(|source| source_entry(source, None))
+        .map(|source| source_entry(source, EntryTitle::Omitted))
         .collect();
     format!(
         "<tool_sources source=\"{}\">{entries}</tool_sources>",
@@ -196,15 +196,25 @@ pub fn citable_sources_tag(call_id: &str, sources: &[CitableSource]) -> String {
     )
 }
 
-/// The entry of one source in a `tool_sources` tag: a Snapshot with the title `title`, if any, its
-/// kind, and its date, or a Gap with its reason.
-pub(crate) fn source_entry(source: &CitableSource, title: Option<&str>) -> String {
+/// Whether the entry of a source in a `tool_sources` tag has its title. Next to the full result it
+/// does not: the result has the title.
+#[derive(Clone, Copy)]
+pub(crate) enum EntryTitle {
+    Shown,
+    Omitted,
+}
+
+/// The entry of one source in a `tool_sources` tag: a Snapshot with its kind and its date, or a Gap
+/// with its reason.
+pub(crate) fn source_entry(source: &CitableSource, title: EntryTitle) -> String {
     let escape = crate::tool_result::escape;
     let (id, locator) = (escape(&source.id), escape(&source.locator));
     match source.cited {
         CitedSource::Snapshot(kind) => {
-            let title =
-                title.map_or_else(String::new, |title| format!(" title=\"{}\"", escape(title)));
+            let title = match (title, &source.title) {
+                (EntryTitle::Shown, Some(title)) => format!(" title=\"{}\"", escape(title)),
+                (EntryTitle::Shown, None) | (EntryTitle::Omitted, _) => String::new(),
+            };
             let date = source.published.as_deref().unwrap_or("no date");
             format!(
                 "<source id=\"{id}\"{title} kind=\"{}\" date=\"{}\" locator=\"{locator}\"/>",

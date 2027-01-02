@@ -42,11 +42,17 @@ fn the_intake_takes_a_summary_and_claims_and_refuses_a_text_that_the_store_canno
     }
 }
 
-/// The model reads what the kind and the date of a source are, and what an excerpt or an introduction
-/// proves.
+/// The declaration that the model gets tells the kind and the date of a source, and what an excerpt or
+/// an introduction proves.
 #[test]
-fn the_description_tells_the_kind_of_a_source_and_what_its_text_proves() {
-    assert!(DESCRIPTION.contains(
+fn the_declaration_tells_the_kind_of_a_source_and_what_its_text_proves() {
+    let facts = crate::shared_tests::exposure_facts(crate::AGENT_PLAN_REGISTRATION.revision);
+    let tools = crate::ToolExposure::compute(&facts).tools;
+    let declaration = (tools.iter())
+        .map(crate::ExposedTool::declaration)
+        .find(|declaration| declaration.name == "submit_research")
+        .unwrap();
+    assert!(declaration.description.contains(
         " Each source has its kind and its date. A search_result is an excerpt from a search, and a \
          page is an opened page. A claim says only what the text of its source says: an excerpt, or \
          an introduction of a Chapter that the page does not show, is no read of that Chapter. "

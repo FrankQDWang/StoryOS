@@ -4,6 +4,7 @@
 
 use crate::CitableSource;
 use crate::assemble_context::count_context_item_tokens;
+use crate::research_synthesis::{EntryTitle, source_entry};
 use crate::tool_result::escape;
 
 /// The upper size of one stub, in counted tokens (ADR 0052). A result that is not larger keeps
@@ -32,7 +33,7 @@ pub(crate) struct StubCall<'a> {
 /// long, there is no stub, and the result keeps its exact form.
 pub(crate) fn tool_result_stub(call: &StubCall<'_>) -> Option<String> {
     let lines: Vec<String> = (call.sources.iter())
-        .map(|source| crate::research_synthesis::source_entry(source, source.title.as_deref()))
+        .map(|source| source_entry(source, EntryTitle::Shown))
         .collect();
     let tag = |kept: &[String]| match kept.is_empty() {
         true => String::new(),
