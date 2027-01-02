@@ -126,9 +126,11 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
   const milliseconds: Record<string, number> = {};
   const logs: string[] = [];
   const pass = async () => { logs.push(await runWorker(["--once"], { extraEnv: env, timeoutMs: PASS_LIMIT_MS, packageDirectory: servers.packageDirectory })); };
-  const runs = () => otherRuns(story, known);
-  const refusal = async () => {
-    const requests = [...(await runs()).filter(({ status }) => status !== "completed").flatMap((run) => run.requests), ...await embeddingRequests(story, knownEmbeddings)];
+  /** The refusal of the provider that ended this Run, or that an embedding request got. */
+  const refusal = async (run: string | null) => {
+    const requests = [...await rows<{ rejection: string | null }>(`SELECT payload ->> 'rejection' AS rejection FROM storyos.model_attempts
+      WHERE ${project} AND run_id = (SELECT run_id FROM storyos.agent_runs WHERE ${project} AND run_id::text = '${run}' AND status <> 'completed')`),
+      ...await embeddingRequests(story, knownEmbeddings)];
     return limitRefusal(requests)?.rejection ?? (refusesSubscription(requests) ? "the subscription" : null);
   };
 
@@ -156,14 +158,14 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
       if (run === null) continue;
       milliseconds[run] = (milliseconds[run] ?? 0) + Date.now() - start;
       passes.set(run, (passes.get(run) ?? 0) + 1);
-      const refused = await refusal();
+      const refused = await refusal(run);
       if (refused !== null) return `the provider refused a request: ${refused}`;
       const failed = await rows(`SELECT FROM storyos.memory_consolidation_passes WHERE ${project} AND run_id = '${run}'::uuid AND outcome = 'failed'`);
       if (failed.length > 0) passFailed = true;
       if (passes.get(run)! === PASSES_OF_A_RUN) return `a background Run did not end: ${run}`;
     }
     for (let count = 0; await passageIndex(story) !== "complete"; count += 1) {
-      if (count === PASSES_OF_A_RUN) return `the passage index is not complete: ${await refusal() ?? "no refusal"}`;
+      if (count === PASSES_OF_A_RUN) return `the passage index is not complete: ${await refusal(null) ?? "no refusal"}`;
       await pass();
     }
     await letTimePass(story, Math.max(0, DAY_SECONDS - passed));
@@ -172,7 +174,7 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
 
   if (part === "position") await queryStoryOSPostgres(`UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp() WHERE ${project} AND work_kind = 'intent_pass'`);
   const stopped = await day().catch((error: unknown) => String(error));
-  const done = await runs();
+  const done = await otherRuns(story, known);
   const own = `${project} AND run_id = ANY ('{${done.map((run) => run.run_id).join(",")}}'::uuid[])`;
   const captures = await rows<Capture>(`SELECT capture_id, run_id, chapter_id, outcome, failure_reason FROM storyos.memory_captures WHERE ${own} ORDER BY capture_id`);
   return { part, chapter: story.chapterIds.length, destination, stopped,
