@@ -282,6 +282,9 @@ pub(crate) async fn load_prior_binding(
                     (attempt.owner_user_id, attempt.project_id, attempt.run_id)
               WHERE attempt.owner_user_id = $1::text::uuid
                 AND attempt.project_id = $2::text::uuid
+                -- The index has the Run and not the Conversation, so this names the two Runs first.
+                AND attempt.run_id = ANY (ARRAY(
+                      SELECT $4::text::uuid UNION ALL SELECT run_id FROM latest_completed))
                 AND attempt.conversation_id = $3::text::uuid
                 AND attempt.attempt_role IN ('decision', 'successor')
                 AND ((run.run_id = $4::text::uuid
