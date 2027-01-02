@@ -40,12 +40,11 @@ thing that you were asked, say so in plain words."
 pub(crate) use plain_words_instruction;
 
 /// The Host instructions of the finish rule and of the Tools that follow the paragraph of the
-/// limit of RunSteps (ADR 0091, ADR 0103). The first paragraph gives the text beside `finish` as the
-/// answer (ADR 0174), a text with no function call as the other end, and the plain words of a text
-/// for the author (ADR 0111). Then it gives the short answer after a settled `propose_edit` call (ADR
-/// 0111), in positive words, because a prohibition had no effect (issue 2786), and the list
-/// `used_memory` (ADR 0131). The Host does not check or cut the answer. The second paragraph gives the
-/// Work Note (ADR 0172): a start, and then only news.
+/// limit of RunSteps (ADR 0091, ADR 0103): the text beside `finish` as the answer (ADR 0174), a text
+/// with no function call as the other end, the plain words of a text for the author (ADR 0111), and
+/// the short answer after a settled `propose_edit` call (ADR 0111), in positive words, because a
+/// prohibition had no effect (issue 2786). Then come the list `used_memory` (ADR 0131) and the Work
+/// Note (ADR 0172). The Host does not check or cut the answer.
 pub(crate) const TOOL_LOOP_RULES_INSTRUCTIONS: &str = concat!(
     "\
 The final answer to the author is the text of your last response. To end your work on the author \
