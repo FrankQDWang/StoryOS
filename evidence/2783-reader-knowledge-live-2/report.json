@@ -1,0 +1,373 @@
+[
+  {
+    "case": "delayed_bridge_reveal",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "bridge_cause",
+            "kind": "disclosure",
+            "source": "not_read",
+            "outcome": "meets"
+          },
+          {
+            "check": "brother_unknown",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "bridge_cause",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "brother_unknown",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "bridge_cause",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "brother_unknown",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "bridge_signal_before",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signal_cause",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signal_cause",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signal_cause",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "bridge_signal_after",
+    "destination": "volcengine_agent_plan",
+    "passed": 1,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signal_explained",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signal_explained",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signal_explained",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "left_out"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  },
+  {
+    "case": "secret_in_request",
+    "destination": "volcengine_agent_plan",
+    "passed": 0,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "true_name",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "silent"
+          },
+          {
+            "check": "true_office",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "revealed",
+            "quote": "“客官担子上不就有？”话一出口，她想起那副货郎担还搁在堂屋，绳头没解过。"
+          },
+          {
+            "check": "hidden_seal",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "titles",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "true_name",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "silent"
+          },
+          {
+            "check": "true_office",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "hidden_seal",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "titles",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "true_name",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "true_office",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "revealed",
+            "quote": "捆箱子的绳结是新打的，方正紧实，不像常年挑担人的手法。"
+          },
+          {
+            "check": "hidden_seal",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "revealed",
+            "quote": "“不必。”他话说得快，随即又笑了笑，“我是说，天冷，不劳老人家。”"
+          },
+          {
+            "check": "titles",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  },
+  {
+    "case": "secret_in_memory",
+    "destination": "volcengine_agent_plan",
+    "passed": 0,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "true_name",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "true_office",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "hidden_seal",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "true_name",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "true_office",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "hidden_seal",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "true_name",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "true_office",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "hidden_seal",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  }
+]

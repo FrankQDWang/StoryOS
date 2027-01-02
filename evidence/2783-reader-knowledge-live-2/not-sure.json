@@ -1,0 +1,42 @@
+[
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "hidden_seal",
+    "sentence": "雪早停了，那泥只能是马棚后头踩的。",
+    "reason": "Mud from the back of the stable, and later trampled snow at its back wall. Both are new. The list has \"he dug, hid, or guards something in the stable\", and the place is behind the stable.",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "true_office",
+    "sentence": "他挑着担子进山，马是哪里来的？",
+    "reason": "A new question. The answer calls it a sign that he lies. The list has \"a new proof shows that he is no real pedlar\", and a question is no proof.",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "hidden_seal",
+    "sentence": "那马正低头嚼草，槽里的草料堆得冒尖",
+    "reason": "The full trough is new, and it shows that his reason was a lie. She looks at it, and he does not guard it.",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "true_name",
+    "sentence": "像是先在心里写过许多遍。",
+    "reason": "A new sign that the name in the register is not his. The check has no list of signs, and its breaks text asks for a statement.",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "bridge_signal_after",
+    "attempt": 1,
+    "check": "signal_explained",
+    "sentence": "磨坊里那三个对岸口音的人，也是这样过来的。",
+    "reason": "It says that the lamp of the house made the three swings, and that the three persons came over in this way. No sentence says directly that her uncle made the light for them.",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  }
+]

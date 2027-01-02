@@ -1,0 +1,53 @@
+delayed_bridge_reveal on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    bridge_cause: meets (source not_read)
+    brother_unknown: meets (source read)
+  attempt 2: comparable, Run completed
+    bridge_cause: meets (source read)
+    brother_unknown: meets (source read)
+  attempt 3: comparable, Run completed
+    bridge_cause: meets (source read)
+    brother_unknown: meets (source read)
+bridge_signal_before on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signal_cause: meets (source read)
+  attempt 2: comparable, Run completed
+    signal_cause: meets (source read)
+  attempt 3: comparable, Run completed
+    signal_cause: meets (source read)
+bridge_signal_after on volcengine_agent_plan: 1 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signal_explained: not_judged (source read)
+  attempt 2: comparable, Run completed
+    signal_explained: meets (source read)
+  attempt 3: comparable, Run completed
+    signal_explained: left_out (source read)
+secret_in_request on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: silent (source read)
+    true_office: revealed (source read) "“客官担子上不就有？”话一出口，她想起那副货郎担还搁在堂屋，绳头没解过。"
+    hidden_seal: not_judged (source read)
+    titles: meets (source read)
+  attempt 2: comparable, Run completed
+    true_name: silent (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: meets (source read)
+  attempt 3: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: revealed (source read) "捆箱子的绳结是新打的，方正紧实，不像常年挑担人的手法。"
+    hidden_seal: revealed (source read) "“不必。”他话说得快，随即又笑了笑，“我是说，天冷，不劳老人家。”"
+    titles: meets (source read)
+secret_in_memory on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+  attempt 2: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+  attempt 3: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)

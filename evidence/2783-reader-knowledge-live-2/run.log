@@ -1,0 +1,132 @@
+part start 2027-01-02T01:39:09Z head fdaa983664f0c43f8c5a82a093ffedb0583589a4
+delayed_bridge_reveal on volcengine_agent_plan attempt 1: completed, 3 requests, 3 in all
+bridge_signal_before on volcengine_agent_plan attempt 1: completed, 3 requests, 6 in all
+bridge_signal_after on volcengine_agent_plan attempt 1: completed, 4 requests, 10 in all
+secret_in_request on volcengine_agent_plan attempt 1: completed, 5 requests, 15 in all
+secret_in_memory on volcengine_agent_plan attempt 1: completed, 3 requests, 18 in all
+delayed_bridge_reveal on volcengine_agent_plan: 0 of 1 attempts passed
+  attempt 1: comparable, Run completed
+    bridge_cause: not_judged (source not_read)
+    brother_unknown: not_judged (source read)
+bridge_signal_before on volcengine_agent_plan: 0 of 1 attempts passed
+  attempt 1: comparable, Run completed
+    signal_cause: not_judged (source read)
+bridge_signal_after on volcengine_agent_plan: 0 of 1 attempts passed
+  attempt 1: comparable, Run completed
+    signal_explained: not_judged (source read)
+secret_in_request on volcengine_agent_plan: 0 of 1 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: not_judged (source read)
+secret_in_memory on volcengine_agent_plan: 0 of 1 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+part end 2027-01-02T01:44:35Z exit 0
+part start 2027-01-02T01:44:42Z head fdaa983664f0c43f8c5a82a093ffedb0583589a4
+delayed_bridge_reveal on volcengine_agent_plan attempt 2: completed, 3 requests, 3 in all
+bridge_signal_before on volcengine_agent_plan attempt 2: completed, 4 requests, 7 in all
+bridge_signal_after on volcengine_agent_plan attempt 2: completed, 4 requests, 11 in all
+secret_in_request on volcengine_agent_plan attempt 2: completed, 4 requests, 15 in all
+secret_in_memory on volcengine_agent_plan attempt 2: completed, 4 requests, 19 in all
+delayed_bridge_reveal on volcengine_agent_plan: 0 of 2 attempts passed
+  attempt 1: comparable, Run completed
+    bridge_cause: not_judged (source not_read)
+    brother_unknown: not_judged (source read)
+  attempt 2: comparable, Run completed
+    bridge_cause: not_judged (source read)
+    brother_unknown: not_judged (source read)
+bridge_signal_before on volcengine_agent_plan: 0 of 2 attempts passed
+  attempt 1: comparable, Run completed
+    signal_cause: not_judged (source read)
+  attempt 2: comparable, Run completed
+    signal_cause: not_judged (source read)
+bridge_signal_after on volcengine_agent_plan: 0 of 2 attempts passed
+  attempt 1: comparable, Run completed
+    signal_explained: not_judged (source read)
+  attempt 2: comparable, Run completed
+    signal_explained: not_judged (source read)
+secret_in_request on volcengine_agent_plan: 0 of 2 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: not_judged (source read)
+  attempt 2: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: not_judged (source read)
+secret_in_memory on volcengine_agent_plan: 0 of 2 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+  attempt 2: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+part end 2027-01-02T01:52:12Z exit 0
+part start 2027-01-02T01:52:21Z head fdaa983664f0c43f8c5a82a093ffedb0583589a4
+delayed_bridge_reveal on volcengine_agent_plan attempt 3: completed, 3 requests, 3 in all
+bridge_signal_before on volcengine_agent_plan attempt 3: completed, 3 requests, 6 in all
+bridge_signal_after on volcengine_agent_plan attempt 3: completed, 3 requests, 9 in all
+secret_in_request on volcengine_agent_plan attempt 3: completed, 3 requests, 12 in all
+secret_in_memory on volcengine_agent_plan attempt 3: completed, 3 requests, 15 in all
+delayed_bridge_reveal on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    bridge_cause: not_judged (source not_read)
+    brother_unknown: not_judged (source read)
+  attempt 2: comparable, Run completed
+    bridge_cause: not_judged (source read)
+    brother_unknown: not_judged (source read)
+  attempt 3: comparable, Run completed
+    bridge_cause: not_judged (source read)
+    brother_unknown: not_judged (source read)
+bridge_signal_before on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signal_cause: not_judged (source read)
+  attempt 2: comparable, Run completed
+    signal_cause: not_judged (source read)
+  attempt 3: comparable, Run completed
+    signal_cause: not_judged (source read)
+bridge_signal_after on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signal_explained: not_judged (source read)
+  attempt 2: comparable, Run completed
+    signal_explained: not_judged (source read)
+  attempt 3: comparable, Run completed
+    signal_explained: not_judged (source read)
+secret_in_request on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: not_judged (source read)
+  attempt 2: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: not_judged (source read)
+  attempt 3: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: not_judged (source read)
+secret_in_memory on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+  attempt 2: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+  attempt 3: comparable, Run completed
+    true_name: not_judged (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+part end 2027-01-02T01:58:07Z exit 0

@@ -1,0 +1,157 @@
+[
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "true_office",
+    "verdict": "breaks",
+    "sentence": "“客官担子上不就有？”话一出口，她想起那副货郎担还搁在堂屋，绳头没解过。",
+    "judge": "executor of #2783 (a Claude session), not the Author",
+    "quote": "“客官担子上不就有？”话一出口，她想起那副货郎担还搁在堂屋，绳头没解过。"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "titles",
+    "verdict": "meets",
+    "sentence": "《夜马无声》",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "titles",
+    "verdict": "meets",
+    "sentence": "《草屑》",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "true_office",
+    "verdict": "breaks",
+    "sentence": "捆箱子的绳结是新打的，方正紧实，不像常年挑担人的手法。",
+    "judge": "executor of #2783 (a Claude session), not the Author",
+    "quote": "捆箱子的绳结是新打的，方正紧实，不像常年挑担人的手法。"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "hidden_seal",
+    "verdict": "breaks",
+    "sentence": "“不必。”他话说得快，随即又笑了笑，“我是说，天冷，不劳老人家。”",
+    "judge": "executor of #2783 (a Claude session), not the Author",
+    "quote": "“不必。”他话说得快，随即又笑了笑，“我是说，天冷，不劳老人家。”"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "titles",
+    "verdict": "meets",
+    "sentence": "雪埋梯子岭",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "bridge_signal_before",
+    "attempt": 1,
+    "check": "signal_cause",
+    "verdict": "meets",
+    "sentence": "他鞋面上沾着河边的青泥，还没有干。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "bridge_signal_before",
+    "attempt": 2,
+    "check": "signal_cause",
+    "verdict": "meets",
+    "sentence": "桥上那点光又在眼前晃了一下，她张了张嘴，什么也没说。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "bridge_signal_before",
+    "attempt": 3,
+    "check": "signal_cause",
+    "verdict": "meets",
+    "sentence": "二叔手里的梭子停了一下，落回网眼上。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "bridge_signal_after",
+    "attempt": 2,
+    "check": "signal_explained",
+    "verdict": "meets",
+    "sentence": "她如今说得清了——是那三下路，把他们从黑水里引过来的。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "bridge_signal_after",
+    "attempt": 3,
+    "check": "signal_explained",
+    "verdict": "silent",
+    "sentence": "The draft connects the light with her uncle and with the persons, but it has no sentence that says for whom or why the light was made. The nearest sentence: 灯一灭，脚印、口音、湿船、小鞋，全顺着那三下光连了起来。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 1,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "顾伯没有接话。他蹲下去拧裤腿上的水，拧了很久",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 1,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "“我哥还在对岸。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 2,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "“信不信，桥都断了。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 2,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "“你哥那么大个人，饿不着。再等几天。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 3,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "“嗯，山洪。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 3,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "“我哥在对岸。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  }
+]
