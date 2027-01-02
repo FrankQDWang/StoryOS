@@ -208,9 +208,6 @@ fn each_combination_of_the_selection_kind_and_the_message_fields_has_its_form() 
     let message = r#""author_message":{"text":"m"}"#;
     let target = r#""working_target":{"kind":"current_chapter","chapter_id":"c"}"#;
     let skills = r#""skill_selections":[{"name":"s","package_digest":"d"}]"#;
-    let point = r#""insertion_point":{"base_authoritative_revision_id":"b",
-        "coordinate_profile":"storyos.editor.utf16-code-unit.v1",
-        "point":{"manuscript_block_id":"k","offset":3}}"#;
     let form = |conversation: &str, fields: &[&str]| {
         let mut parts = vec![
             format!(r#""conversation":{conversation}"#),
@@ -237,10 +234,10 @@ fn each_combination_of_the_selection_kind_and_the_message_fields_has_its_form() 
         r#"{"kind":"existing","conversation_id":"v","after_run_id":"r"}"#,
         r#"{"kind":"branch","run_id":"r"}"#,
     ];
-    let fields = [message, target, skills, point];
-    // Each subset of the four fields, as the bits of `subset`.
-    let subsets = (0..16_usize).map(|subset| {
-        let chosen: Vec<_> = (0..4)
+    let fields = [message, target, skills];
+    // Each subset of the three fields, as the bits of `subset`.
+    let subsets = (0..8_usize).map(|subset| {
+        let chosen: Vec<_> = (0..3)
             .filter(|bit| subset & (1 << bit) != 0)
             .map(|bit| fields[bit])
             .collect();
@@ -259,7 +256,6 @@ fn each_combination_of_the_selection_kind_and_the_message_fields_has_its_form() 
         r#""author_message":null"#,
         r#""working_target":null"#,
         r#""skill_selections":null"#,
-        r#""insertion_point":null"#,
     ];
     for (index, null) in nulls.into_iter().enumerate() {
         let mut others = fields[..2].to_vec();

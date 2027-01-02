@@ -1,7 +1,5 @@
 use super::{ApiError, invalid_request_shape, valid_uuid};
-use storyos_contracts::{
-    InsertionPoint, SelectionCoordinateProfile, SelectionPoint, SelectionReference,
-};
+use storyos_contracts::{SelectionCoordinateProfile, SelectionPoint, SelectionReference};
 
 /// The core references of a request, after the shape checks that need no Project data. An
 /// empty or reversed range goes on to the Context Assembly, which blocks it.
@@ -64,29 +62,6 @@ pub(super) fn resolve(
         resolved.push(core);
     }
     Ok(resolved)
-}
-
-/// The core Insertion Point of a request whose Current Chapter is `chapter_id`, after the shape
-/// checks.
-pub(super) fn insertion_point(
-    chapter_id: &str,
-    point: &InsertionPoint,
-) -> Result<storyos_core::InsertionPoint, ApiError> {
-    let InsertionPoint {
-        base_authoritative_revision_id,
-        coordinate_profile: SelectionCoordinateProfile::Utf16CodeUnitV1,
-        point,
-    } = point;
-    for id in [base_authoritative_revision_id, &point.manuscript_block_id] {
-        valid_uuid(id)?;
-    }
-    Ok(storyos_core::InsertionPoint {
-        chapter_id: chapter_id.to_owned(),
-        base_authoritative_revision_id: base_authoritative_revision_id.clone(),
-        place: storyos_core::InsertionPlace::Caret {
-            point: core_point(point),
-        },
-    })
 }
 
 /// The public form of one admitted reference.

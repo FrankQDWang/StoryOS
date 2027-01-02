@@ -52,11 +52,8 @@
     "conversation": [],
     "passage_index": "complete",
     "position": {
-      "kind": "caret",
-      "chapter": 5,
-      "block": 3,
-      "offset": 51,
-      "text_before": "谁家的狗追着一只草鞋跑。"
+      "kind": "current_chapter",
+      "chapter": 5
     },
     "request": "继续写。"
   },

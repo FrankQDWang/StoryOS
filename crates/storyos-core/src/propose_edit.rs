@@ -54,8 +54,7 @@ pub struct ValidatedEdit {
 impl ProposedEdit {
     /// The prose changes of the call against the declared targets, when the prose change
     /// validation accepts them. A block that is not a target keeps an empty base, so the
-    /// validation refuses it. The candidates have no empty lines, and the arguments keep them. A
-    /// candidate of a Block that the model read as one range has the hidden text of the Block around it.
+    /// validation refuses it. The candidates have no empty lines, and the arguments keep them.
     pub fn validate(
         &self,
         targets: &[DeclaredLocation],
@@ -75,12 +74,9 @@ impl ProposedEdit {
                     base_authoritative_revision_id: target
                         .map(|target| target.base_revision_id.clone())
                         .unwrap_or_default(),
-                    candidate_text: crate::accept_proposal::without_empty_lines(&match target
-                        .and_then(|target| target.limited.as_ref())
-                    {
-                        Some(limited) => limited.with_hidden(&change.candidate_text),
-                        None => change.candidate_text.clone(),
-                    }),
+                    candidate_text: crate::accept_proposal::without_empty_lines(
+                        &change.candidate_text,
+                    ),
                     explanation: change.explanation.clone(),
                 }
             })
@@ -172,8 +168,8 @@ pub enum ProposeEditRefusal {
     /// The author changed or decided each open suggestion of the call after the model read it. The
     /// next RunStep reads the current text of each one that is still open (ADR 0085).
     StaleCandidate,
-    /// The text of a paragraph of the call changed after the Run got it (ADR 0173). The next RunStep
-    /// reads the head (ADR 0085).
+    /// The text of a paragraph of the call changed after the model read it, in the Run or in an earlier Run
+    /// whose response the Run continues (ADR 0173).
     ChangedBlock,
 }
 
@@ -224,7 +220,7 @@ impl ProposeEditRefusal {
             ),
             Self::ChangedBlock => (
                 "changed_head",
-                "it names a paragraph whose text changed after this Run read it",
+                "it names a paragraph whose text changed after you read it in this conversation",
             ),
         }
     }

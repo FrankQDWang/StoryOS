@@ -18,8 +18,6 @@ pub struct CreateAgentRunInput {
     pub chapter_id: String,
     pub passage_targets: Option<Vec<storyos_core::PassageContextTarget>>,
     pub selection_references: Option<Vec<storyos_core::SelectionReference>>,
-    /// The caret that an act of the author gave. `None`: the end of the Current Chapter.
-    pub insertion_point: Option<storyos_core::InsertionPoint>,
     pub run_id: String,
     pub conversation_id: String,
     pub project_agent_id: String,

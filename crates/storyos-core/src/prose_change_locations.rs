@@ -31,10 +31,9 @@ pub struct DeclaredLocation {
     pub block_id: String,
     pub base_revision_id: String,
     pub kind: DeclaredTargetKind,
-    /// The text of the block that the Run read last (ADR 0173). `None` for the block of an open suggestion.
+    /// The text of the block that the model read last, also in an earlier Run whose response the Run continues
+    /// (ADR 0173). `None` for the block of an open suggestion.
     pub block_text: Option<String>,
-    /// The hidden text of a Block that the Run read last as one range.
-    pub limited: Option<crate::LimitedBlock>,
 }
 
 impl DeclaredLocation {

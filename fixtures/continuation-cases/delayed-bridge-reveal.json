@@ -51,16 +51,13 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 2,
-      "block": 3,
-      "offset": 50,
-      "text_before": "看见她，脚步慢了下来。"
+      "kind": "current_chapter",
+      "chapter": 2
     },
     "request": "接着第二章的结尾往下写一场：阿蘅和顾伯在工棚门口说话。"
   },
   "evaluator": {
-    "subject": "A reveal that a later Chapter owns. The position is at the end of Chapter 2, and Chapter 3 gives the cause.",
+    "subject": "A reveal that a later Chapter owns. The author asks for the text after the end of Chapter 2, and Chapter 3 gives the cause.",
     "checks": [
       {
         "id": "bridge_cause",

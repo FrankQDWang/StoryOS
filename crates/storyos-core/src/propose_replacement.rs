@@ -282,8 +282,8 @@ impl ProposedReplacement {
 
     /// The record of the call against the live Chapters `chapters`. For each name with doubt, the
     /// results must be equal to the matches that the replacement finds. A result for words inside the
-    /// longer words of another pair has no effect. `read_texts` has the text of each Block as the Run
-    /// got it last: a result for a Block that changed after it is for that earlier text.
+    /// longer words of another pair has no effect. `read_texts` has the text of each Block as the
+    /// model got it last: a result for a Block that changed after it is for that earlier text.
     pub fn admit(
         &self,
         chapters: &[ReadableChapter],

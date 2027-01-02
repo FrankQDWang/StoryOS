@@ -69,7 +69,6 @@ pub(crate) fn run_command(
         CreateAgentRunInput {
             passage_targets: None,
             selection_references: None,
-            insertion_point: None,
             conversation,
             author_message: "Help with this passage.".to_owned(),
             chapter_id: chapter_id.to_owned(),

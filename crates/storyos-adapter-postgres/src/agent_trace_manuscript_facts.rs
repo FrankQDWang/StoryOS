@@ -387,7 +387,6 @@ impl Facts {
                 self.earlier.push(EarlierText {
                     shown: chapters,
                     unshown: storyos_core::UnshownBlocks::default(),
-                    limited_blocks: record.operation_requirement.limited_blocks,
                     by_place: true,
                 });
                 continue;
@@ -395,7 +394,6 @@ impl Facts {
             self.opening.push(OpeningFacts {
                 decision_position: position,
                 chapters,
-                limited_blocks: record.operation_requirement.limited_blocks.clone(),
             });
             let requirement = record.operation_requirement;
             if self.requests.is_empty() {
@@ -432,7 +430,6 @@ impl Facts {
                 self.earlier.push(EarlierText {
                     shown,
                     unshown: unshown_blocks,
-                    limited_blocks: Vec::new(),
                     by_place: operation == ToolOperation::ReadChapter,
                 });
                 continue;

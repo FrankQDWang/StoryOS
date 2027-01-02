@@ -153,7 +153,7 @@ async fn the_text_is_the_last_one_that_the_run_got_and_a_changed_block_gives_cha
         ));
     }
 
-    let changed = "it names a paragraph whose text changed after this Run read it";
+    let changed = "it names a paragraph whose text changed after you read it in this conversation";
     let expected = [
         (vec![refused(1, "changed_head", changed)], vec![]),
         (vec![refused(2, "changed_head", changed)], vec![]),

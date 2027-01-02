@@ -148,7 +148,7 @@ pub(crate) async fn execute(
 }
 
 /// The Blocks and the open suggestions as the Run `run` got them last.
-pub(crate) async fn open_set(
+async fn open_set(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     run: &crate::agent_run_work::RunPhaseRow,

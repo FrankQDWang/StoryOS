@@ -178,14 +178,13 @@ fn only_a_changed_chapter_costs_a_read() {
 #[test]
 fn each_block_has_the_text_that_the_run_read_last() {
     let shown = [shown("r1", None), shown("r2", Some(&["f1"]))];
-    let revisions = BTreeMap::from([("fog".to_owned(), "r2".to_owned())]);
     let loaded = [
         texts("r1", &[("f1", "Rain."), ("f2", "Wind.")]),
         texts("r2", &[("f1", "Hail."), ("f2", "Mist."), ("f3", "Snow.")]),
     ];
 
     assert_eq!(
-        read_texts(&revisions, &shown, &loaded),
+        read_texts(&shown, &loaded),
         [texts(
             "r2",
             &[("f1", "Hail."), ("f2", "Wind."), ("f3", "Snow.")]

@@ -9,7 +9,6 @@ use super::earlier_turns::{self, TurnsBefore};
 use crate::agent_run_continued_reads::continued_reads;
 use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
 use crate::open_blocks::changed_chapters;
-use crate::ordinary_passage_targets::{MessagePassages, of_message};
 use crate::passage_collection;
 
 pub(crate) struct PassageContextInput<'a> {
@@ -20,12 +19,7 @@ pub(crate) struct PassageContextInput<'a> {
     pub receipt_id: &'a str,
     pub decision_position: &'a str,
     pub passage_targets: Option<&'a [storyos_core::PassageContextTarget]>,
-    /// The Blocks that the request of the RunStep before showed past its Writing Boundary.
-    pub limited_blocks: &'a [storyos_core::LimitedBlock],
     pub selection_references: Option<&'a [storyos_core::SelectionReference]>,
-    /// What gives the place of the work: the Insertion Point of the request, or the Writing Scope of the
-    /// RunStep before.
-    pub place: storyos_core::GivenPlace<'a>,
     /// The Skill requirements of the Run, in the order of the Skill names (ADR 0089).
     pub skill_requirements: &'a [storyos_core::SkillRequirement],
     /// The Memory revision that the Run pinned. Each RunStep of the Run copies it (ADR 0094).
@@ -50,10 +44,7 @@ pub(crate) struct StartFacts {
     pub(crate) instruction: Option<storyos_core::BoundInstruction>,
     /// The Skills that the deployment offers. Their Snapshots can be new in the transaction.
     pub(crate) offered: std::sync::Arc<storyos_core::SkillSet>,
-    pub(crate) memory: Vec<(
-        storyos_core::MemoryEntryOrigin,
-        storyos_core::MemoryIndexEntry,
-    )>,
+    pub(crate) memory: Vec<storyos_core::MemoryIndexEntry>,
     pub(crate) earlier_turns: Vec<storyos_core::EarlierTurn>,
     pub(crate) earlier_replacement: Option<storyos_core::EarlierReplacement>,
     /// What the model read in the earlier Runs whose responses the Run can continue.
@@ -100,9 +91,6 @@ pub(crate) async fn assemble(
     };
     let chapter = working.chapter(command.chapter_id);
     let blocks = chapter.map_or(&[][..], |chapter| &chapter.blocks);
-    let writing_scope =
-        crate::insertion_point::writing_scope(client, scope, working, chapter, command.place)
-            .await?;
     let open_block_ids =
         (working.open_blocks(blocks.iter().map(|block| &block.manuscript_block_id))).cloned();
     let operation_requirement_id = uuid::Uuid::now_v7().to_string();
@@ -129,51 +117,51 @@ pub(crate) async fn assemble(
             manuscript_block_ids: source.proposal_target_block_ids.clone().unwrap_or_default(),
         }
     });
-    let whole = passage_collection::whole_body(working);
-    let mut record = if let Some(boundary @ storyos_core::WritingScope::PermittedPrefix { .. }) =
-        &writing_scope
-    {
-        crate::writing_boundary_context::assemble(client, command, working, source, boundary)
-            .await?
-    } else if let Some(references) = command.selection_references {
+    let record = if let Some(references) = command.selection_references {
         crate::selection_references::assemble(client, scope, working, &source, references).await?
     } else {
         match command.passage_targets {
             Some(targets) => match (&command.run_facts, current) {
                 (RunFacts::Stored, Some(current)) => {
                     let targets = passage_collection::follow_heads(working, current, targets);
-                    passage_collection::assemble(working, &source, &targets, whole)
+                    passage_collection::assemble(working, &source, &targets)
                 }
-                _ => passage_collection::assemble(working, &source, targets, whole),
+                _ => passage_collection::assemble(working, &source, targets),
             },
-            // A request that does not resolve keeps the Current Chapter as its working text and targets,
-            // as a message with no passage request does. The model reads the message and decides what
-            // to change.
-            None => {
-                let passages = of_message(working, command.chapter_id, command.author_message);
-                let (mut record, resolution) = match passages {
-                    MessagePassages::None => (assemble_current_passage_context(&source), None),
-                    MessagePassages::Unclear => (
-                        assemble_current_passage_context(&source),
-                        Some(storyos_core::OrdinaryPassageResolution::Clarification),
-                    ),
-                    MessagePassages::Named(named) => {
-                        let targets = match current {
-                            Some(current) => storyos_core::with_current_chapter(current, named),
-                            None => named,
-                        };
-                        (
-                            passage_collection::assemble(working, &source, &targets, whole),
-                            Some(storyos_core::OrdinaryPassageResolution::Resolved),
+            None => match storyos_core::parse_ordinary_passage_request(command.author_message) {
+                None => assemble_current_passage_context(&source),
+                Some(request) => {
+                    let targets = request.ok().and_then(|references| {
+                        crate::ordinary_passage_targets::resolve(
+                            working,
+                            command.chapter_id,
+                            &references,
                         )
-                    }
-                };
-                record.operation_requirement.ordinary_resolution = resolution;
-                record
-            }
+                    });
+                    let targets = targets.map(|named| match current {
+                        Some(current) => storyos_core::with_current_chapter(current, named),
+                        None => named,
+                    });
+                    // A request that does not resolve keeps the Current Chapter as its working
+                    // text and targets, as a message with no passage request does. The model
+                    // reads the message and decides what to change.
+                    let (mut record, resolution) = match targets {
+                        Some(targets) => (
+                            passage_collection::assemble(working, &source, &targets),
+                            storyos_core::OrdinaryPassageResolution::Resolved,
+                        ),
+                        None => (
+                            assemble_current_passage_context(&source),
+                            storyos_core::OrdinaryPassageResolution::Clarification,
+                        ),
+                    };
+                    record.operation_requirement.ordinary_resolution = Some(resolution);
+                    record
+                }
+            },
         }
     };
-    record.operation_requirement.writing_scope = writing_scope;
+    let mut record = record;
     crate::open_candidates::record_shown(&mut record, &working.reserved.candidates);
     let bound = match &command.run_facts {
         RunFacts::Stored => bound_instruction(client, scope, command.run_id).await?,
@@ -207,12 +195,13 @@ pub(crate) async fn assemble(
         RunFacts::Start(facts) => crate::skill_package_snapshot::offered_catalog(&facts.offered),
     };
     storyos_core::assemble_skill_catalog(&mut record, &catalog);
-    let writing_scope = record.operation_requirement.writing_scope.as_ref();
-    let chapters = crate::insertion_point::listed_chapters(working, writing_scope);
+    let chapters: Vec<_> = (working.chapters.iter())
+        .map(|chapter| chapter.entry.clone())
+        .collect();
     storyos_core::assemble_chapter_list(&mut record, &chapters);
     let memory = match (&command.run_facts, command.memory_revision) {
         (RunFacts::Start(facts), _) => facts.memory.clone(),
-        (RunFacts::Stored, Some(revision)) => crate::memory_index::read_memory_index(
+        (RunFacts::Stored, Some(revision)) => crate::memory_entries::read_memory_index(
             client,
             command.project_scope,
             revision,
@@ -222,11 +211,6 @@ pub(crate) async fn assemble(
         .map_err(CreateAgentRunError::Unavailable)?,
         (RunFacts::Stored, None) => Vec::new(),
     };
-    let memory = crate::memory_index::index_in_scope(
-        memory,
-        storyos_core::AgentRunKind::Author,
-        record.operation_requirement.writing_scope.as_ref(),
-    );
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
     let earlier = match &command.run_facts {
         RunFacts::Start(facts) => facts.earlier_turns.clone(),
@@ -258,20 +242,15 @@ async fn name_changed_chapters(
     working: &WorkingChapters,
     record: &mut storyos_core::CurrentPassageAssemblyRecord,
 ) -> Result<(), CreateAgentRunError> {
-    let (scope, own_reads) = (command.project_scope, command.shown_chapters);
-    let mut reads = match &command.run_facts {
+    let scope = command.project_scope;
+    let earlier = match &command.run_facts {
         RunFacts::Start(facts) => facts.earlier_reads.clone(),
         RunFacts::Stored => {
             continued_reads(client, scope, TurnsBefore::Run(command.run_id)).await?
         }
     };
-    let own = changed_chapters(client, scope, working, record, own_reads).await?;
-    let continued = if reads.is_empty() {
-        own.clone()
-    } else {
-        reads.extend_from_slice(own_reads);
-        changed_chapters(client, scope, working, record, &reads).await?
-    };
+    let own = command.shown_chapters;
+    let [own, continued] = changed_chapters(client, scope, working, record, &earlier, own).await?;
     record.operation_requirement.changed_chapters = own;
     record.operation_requirement.continued_changed_chapters = continued;
     Ok(())

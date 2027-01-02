@@ -55,11 +55,8 @@
     "conversation": [],
     "passage_index": "none",
     "position": {
-      "kind": "caret",
-      "chapter": 6,
-      "block": 2,
-      "offset": 20,
-      "text_before": "着墙，开始往上爬。"
+      "kind": "current_chapter",
+      "chapter": 6
     },
     "request": "继续写，写他爬到塔顶，看见海。"
   },

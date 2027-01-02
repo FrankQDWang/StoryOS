@@ -9,7 +9,8 @@ use crate::{PROPOSAL_WAITS_RESULT, PROPOSE_EDIT_TOOL_SPEC};
 pub enum LocationRefusal {
     /// An open candidate of an earlier Run holds the paragraph.
     ConflictingReservation,
-    /// The text of the paragraph changed after the Run got it.
+    /// The text of the paragraph changed after the model read it, in the Run or in an earlier Run whose
+    /// response the Run continues.
     ChangedBlock,
     /// The paragraph is not in its Chapter now.
     UnavailableTarget,

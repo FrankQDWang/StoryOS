@@ -19,13 +19,9 @@ fn the_target_blocks_list_the_blocks_of_the_current_chapter_and_each_open_sugges
         ("fog", joinable),
         ("fog", DeclaredTargetKind::PendingCandidate),
     ]
-    .map(|(chapter_id, kind)| listed_target(chapter_id, kind, BlockExtent::Whole, "a"));
+    .map(|(chapter_id, kind)| listed_target(chapter_id, kind, "a"));
 
     assert_eq!(listed, [true, true, true, false, false, true]);
-    for extent in [BlockExtent::Named, BlockExtent::Part] {
-        let kind = DeclaredTargetKind::ChapterBlock;
-        assert!(listed_target("fog", kind, extent, "a"));
-    }
 }
 
 #[test]
