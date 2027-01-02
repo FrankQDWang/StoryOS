@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import type { ContinuationCase } from "./continuation-cases.ts";
 import { type Attempt, type DraftJudgment, VARIANTS, costsOf, pairDifferences, scoresOf } from "./continuation-comparison.ts";
 import type { AttemptRecord } from "./continuation-record.ts";
-import { type Key, type Ratings, blindSheet, pairResults, requireRatings, sheetHtml } from "./continuation-sheet.ts";
+import { type Key, type Ratings, blindSheet, pairResults, sheetHtml } from "./continuation-sheet.ts";
 import { availableCases, readJson, recordsOf, writeJson } from "./replay-continuation.ts";
 
 const attemptsOf = (directory: string): Attempt[] => Object.keys(VARIANTS).filter((variant) => existsSync(join(directory, variant))).flatMap((variant) => {
@@ -60,7 +60,7 @@ export function compareContinuation(args: string[], note: (line: string) => void
     note(`${pages.length} pages, ${drafts.length} drafts, SHA-256 of key.json ${createHash("sha256").update(readFileSync(file("key.json"))).digest("hex")}`);
   } else if (command === "report") {
     const [ratings, judgments, key] = [readJson(file("ratings.json")) as Ratings, readJson(file("judgments.json")) as DraftJudgment[], readJson(file("key.json")) as Key];
-    requireRatings(ratings, key);
+    const { pairs, adopted } = pairResults(ratings, key);
     requireJudgments(judgments, key, cases);
     const variants = Object.keys(VARIANTS).map((variant) => {
       const own = judgments.filter(({ draft }) => key.drafts[draft]!.variant === variant);
@@ -69,7 +69,6 @@ export function compareContinuation(args: string[], note: (line: string) => void
       return [variant, { ...scoresOf(cases, records, checks), lookups_that_went_on: own.reduce((total, { went_on: count }) => total + count, 0),
         runs_with_a_lookup_that_went_on: own.filter(({ went_on: count }) => count > 0).length }] as const;
     });
-    const { pairs, adopted } = pairResults(ratings, key);
     writeJson(file("comparison.json"), { scores: Object.fromEntries(variants), pairs, adopted }, "w");
     for (const [variant, scores] of variants) note(`${variant}: ${JSON.stringify(scores)}, adopted ${adopted[variant]} of ${key.pages.length}`);
     for (const variant of Object.keys(VARIANTS).slice(1)) {

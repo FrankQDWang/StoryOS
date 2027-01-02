@@ -69,7 +69,7 @@ export function blindSheet(cases: readonly ContinuationCase[], attempts: readonl
 }
 
 /** Refuses ratings that are not complete for the pages of the key. */
-export function requireRatings(ratings: Ratings, { pages }: Key): void {
+function requireRatings(ratings: Ratings, { pages }: Key): void {
   const complete = ({ places }: Ratings[number]) => LETTERS.every((letter) =>
     places[letter] === null || Number.isInteger(places[letter]) && places[letter]! >= 1 && places[letter]! <= LETTERS.length);
   const missing = pages.flatMap((_, index) => {
