@@ -73,17 +73,20 @@ export function compareContinuation(args: string[], note: (line: string) => void
     note(`${pages.length} pages, ${drafts.length} drafts, SHA-256 of key.json ${createHash("sha256").update(readFileSync(file("key.json"))).digest("hex")}`);
   } else if (command === "report") {
     if (values["not-rated"] === true && existsSync(file("ratings.json"))) throw new Error("--not-rated, and the sheet has ratings.json");
-    const ratings = values["not-rated"] === true ? null : readJson(file("ratings.json")) as Ratings;
+    const ratings = values["not-rated"] === true ? undefined : readJson(file("ratings.json")) as Ratings;
+    if (ratings !== undefined && !Array.isArray(ratings)) throw new Error("the ratings are not a list");
     const [judgments, key] = [readJson(file("judgments.json")) as DraftJudgment[], readJson(file("key.json")) as Key];
-    const rated = ratings === null ? null : pairResults(ratings, key, (variant, id) => differs(differences, variant, id, 1));
+    const rated = ratings === undefined ? null : pairResults(ratings, key, (variant, id) => differs(differences, variant, id, 1));
     requireJudgments(judgments, key, cases, attempts);
     const variants = Object.keys(VARIANTS).map((variant) => {
+      const excluded = ({ case: id, attempt }: { case: string; attempt: number }) => differs(differences, variant, id, attempt);
       const own = judgments.filter(({ draft }) => key.drafts[draft]!.variant === variant);
+      const compared = own.filter(({ draft }) => !excluded(key.drafts[draft]!));
       const checks = own.flatMap(({ draft, checks: found }) => found.map((each) => ({ ...each, case: key.drafts[draft]!.case, attempt: key.drafts[draft]!.attempt })));
       const records = attempts.filter((each) => each.variant === variant && !each.refused).map(({ record }) => record);
-      return [variant, { ...scoresOf(cases, records, checks, ({ case: id, attempt }) => differs(differences, variant, id, attempt)),
-        lookups_that_went_on: own.reduce((total, { went_on: count }) => total + count, 0),
-        runs_with_a_lookup_that_went_on: own.filter(({ went_on: count }) => count > 0).length }] as const;
+      return [variant, { ...scoresOf(cases, records, checks, excluded),
+        lookups_that_went_on: compared.reduce((total, { went_on: count }) => total + count, 0),
+        runs_with_a_lookup_that_went_on: compared.filter(({ went_on: count }) => count > 0).length }] as const;
     });
     writeJson(file("comparison.json"), { differences, scores: Object.fromEntries(variants), pairs: rated?.pairs ?? NOT_RATED, adopted: rated?.adopted ?? NOT_RATED }, "w");
     for (const line of differences.map(differenceLine)) note(line);

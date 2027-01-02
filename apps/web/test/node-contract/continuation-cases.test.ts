@@ -168,13 +168,11 @@ const written: { name: string; readAt: number; quote: string; verdict: "breaks" 
 test.each(written)("the evidence of a text is what the model had when it wrote the text: a source that came $name", ({ readAt, quote, verdict, expected }) => {
   const each = caseOf("key_in_inside_pocket");
   const record = recordOf(each, [], "钥匙挂好了。");
-  const { blocks } = chaptersOf(record.snapshot)[each.writer.position.chapter - 1]!;
   record.run!.requests = [0, 1, 2].map((step) => ({ ...requestOf(step === readAt ? KEY : "一"), step }));
-  record.run!.draft.candidates = [{ chapter: each.writer.position.chapter, block: 1, text: NECKLACE }];
-  const edit = (step: number, block: number) => ({ step, function_name: "propose_edit", state: "settled", refusal: null,
-    arguments: { changes: [{ block_id: blocks[block]!.block_id }] }, result_text: null, work_note: null });
-  // The second call changes another Block.
-  record.run!.tool_calls = [edit(1, 0), edit(2, 1)];
+  // A Block that is not in the snapshot has the numbers 0. The product refuses a second suggestion while the first one is open.
+  record.run!.draft.candidates = [{ chapter: 0, block: 0, text: NECKLACE }];
+  const edit = (step: number, state: string) => ({ step, function_name: "propose_edit", state, refusal: null, arguments: {}, result_text: null, work_note: null });
+  record.run!.tool_calls = [edit(0, "refused"), edit(1, "settled"), edit(2, "refused")];
   const judgment: Judgment = { case: each.id, attempt: 1, check: "key_place", ...verdict === "breaks" ? { verdict, quote } : { verdict } };
   const found = continuationReport([each], [record], [judgment])[0]!.attempts[0]!.checks.find(({ check }) => check === "key_place")!;
 
