@@ -103,7 +103,7 @@ test.each(changes)("$name is a difference of the snapshot", ({ id, change, found
 });
 
 const requestOf = (text: string, rejection: string | null = null): SentRequest => ({ model_attempt_id: "attempt", response_reference: null,
-  role: "decision", dispatch_state: "settled", rejection, mapping_revision: "v", usage: null, step: 0, cached_input_tokens: null, first_paragraph_at: null, suggested: false,
+  role: "decision", dispatch_state: "settled", rejection, submission: null, mapping_revision: "v", usage: null, step: 0, cached_input_tokens: null, first_paragraph_at: null, suggested: false,
   payload: { input: [{ content: [{ type: "input_text", text }] }, { type: "function_call", arguments: "把钥匙缝进了棉袄的内袋" }] } });
 
 /** The record of a completed Run whose model requests had `texts` and whose draft is `answer`. */
@@ -252,6 +252,8 @@ const stops: { name: string; change: (record: AttemptRecord) => void; reason: Re
   { name: "a refused subscription of an embedding request", reason: SUBSCRIPTION,
     change: (record) => { Object.assign(record, { run: null, embedding_requests: [{ embedding_attempt_id: "embedding", cause: "passage_index",
       settlement: "rejected", rejection: REFUSED }] }); } },
+  { name: "a limit of the provider for the question of a search", reason: { refused: true, reason: `the provider refused a request: ${LIMIT}` },
+    change: (record) => { record.embedding_requests = [{ embedding_attempt_id: "embedding", cause: "search_question", settlement: "rejected", rejection: LIMIT }]; } },
   { name: "a Run that waits", change: ({ run }) => { run!.status = "waiting"; }, reason: { refused: false, reason: "its Run did not end: waiting" } },
 ];
 

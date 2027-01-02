@@ -11,7 +11,7 @@ const LAMP = EVENTS.find(({ id }) => id === "snow_lamp")!;
 const FACT = "岑禾答应祝三娘，头一场雪的晚上去北码头点灯。";
 
 const request = (payload: unknown, more: Partial<SentRequest> = {}): SentRequest => ({ model_attempt_id: "attempt", response_reference: null, role: "decision",
-  dispatch_state: "settled", rejection: null, mapping_revision: "v", usage: { kind: "reported", input_tokens: 1000, output_tokens: 200 }, payload, step: 0,
+  dispatch_state: "settled", rejection: null, submission: null, mapping_revision: "v", usage: { kind: "reported", input_tokens: 1000, output_tokens: 200 }, payload, step: 0,
   cached_input_tokens: 100, first_paragraph_at: null, suggested: false, ...more });
 const chapterIds = (count: number) => Array.from({ length: count }, (_, index) => `chapter-${index + 1}`);
 const part = (chapter: number, more: Partial<PartRecord> = {}): PartRecord => ({ part: "chapter", chapter, destination: "host_fake", commit: "commit", stopped: null,

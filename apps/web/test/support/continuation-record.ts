@@ -15,7 +15,7 @@ export type SentRequest = { model_attempt_id: string; response_reference: string
   /** The reason that the destination gave when it rejected the request. */
   rejection: string | null;
   /** `not_submitted`: the request did not leave this computer. */
-  submission?: string | null; mapping_revision: string; usage: unknown; payload: unknown;
+  submission: string | null; mapping_revision: string; usage: unknown; payload: unknown;
   /** The RunStep, which the calls of this request have too. */
   step: number;
   /** The cached part of the reported input, or `null` when the destination did not report it. */
@@ -77,9 +77,13 @@ export const tokensOf = (requests: readonly SentRequest[]) =>
 export const refusesSubscription = (requests: readonly { rejection: string | null }[]) =>
   requests.some(({ rejection }) => rejection?.includes(REFUSED_SUBSCRIPTION) === true);
 
-/** The connection to the model failed in this Run: a request did not leave, or no complete answer came, also after the recovery. */
-export const lostConnection = ({ status, requests }: { status: string; requests: readonly { submission?: string | null }[] }) =>
-  status === "waiting" || status === "paused" || requests.some(({ submission }) => submission === "not_submitted");
+/** The questions of the searches by meaning. With no vector, a search gives the list of exact terms, and its Run completes. */
+const searchQuestions = <Request extends { cause: string }>(requests: readonly Request[]) => requests.filter(({ cause }) => cause === "search_question");
+
+/** The connection to the model failed: a request did not leave, or no complete answer came, also after the recovery. */
+export const lostConnection = (runs: readonly { status: string; requests: readonly { submission: string | null }[] }[], embeddings: readonly EmbeddingRequest[]) =>
+  runs.some(({ status, requests }) => status === "waiting" || status === "paused" || requests.some(({ submission }) => submission === "not_submitted"))
+  || searchQuestions(embeddings).some(({ settlement }) => settlement === "not_submitted" || settlement === "outcome_unknown");
 
 /** The first request that the provider refused with an HTTP status or for a quota. */
 export const limitRefusal = (requests: readonly { rejection: string | null }[]) =>
@@ -87,14 +91,14 @@ export const limitRefusal = (requests: readonly { rejection: string | null }[]) 
 
 /**
  * Why no attempt can follow this one, or `undefined`. It reads facts of the record only. `refused`: the provider refused the
- * subscription, or it refused a request with an HTTP status or for a quota, and the Run did not complete. A refusal with the name of a
- * condition, for example `input_too_long`, is an end of the attempt.
+ * subscription, or it refused a request with an HTTP status or for a quota, and the Run did not complete or the request was the question
+ * of a search. A refusal with the name of a condition, for example `input_too_long`, is an end of the attempt.
  */
 export function stopReason(record: AttemptRecord): { refused: boolean; reason: string } | undefined {
   const requests = modelRequests(record);
   if (refusesSubscription([...requests, ...record.embedding_requests])) return { refused: true, reason: "the provider refused the subscription" };
-  const refused = limitRefusal(requests);
-  if (refused !== undefined && record.run?.status !== "completed") return { refused: true, reason: `the provider refused a request: ${refused.rejection}` };
+  const refused = limitRefusal([...record.run?.status === "completed" ? [] : requests, ...searchQuestions(record.embedding_requests)]);
+  if (refused !== undefined) return { refused: true, reason: `the provider refused a request: ${refused.rejection}` };
   return record.run === null || ENDED.includes(record.run.status) ? undefined
     : { refused: false, reason: `its Run did not end: ${record.run.status}` };
 }

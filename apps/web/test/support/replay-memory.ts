@@ -165,7 +165,7 @@ class Replay {
           return story;
         });
         const differences = attemptDifferences(writer, record);
-        const lost = [...record.run === null ? [] : [record.run], ...record.other_runs].some(lostConnection);
+        const lost = lostConnection([...record.run === null ? [] : [record.run], ...record.other_runs], record.embedding_requests);
         this.#settle(own, record, lost ? CONNECTION_FAILED : stopReason(record)?.reason ?? (differences.length > 0 ? `it is not the same attempt: ${JSON.stringify(differences).slice(0, 2_000)}` : null), last.chapter, [chapter]);
       }
     }

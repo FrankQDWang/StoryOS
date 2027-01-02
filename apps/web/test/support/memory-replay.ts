@@ -135,18 +135,17 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
   const milliseconds: Record<string, number> = {};
   const logs: string[] = [];
   const pass = async () => { logs.push(await runWorker(["--once"], { extraEnv: env, timeoutMs: PASS_LIMIT_MS, packageDirectory: servers.packageDirectory })); };
-  /** The refusal of the provider that ended this Run, or that an embedding request got. */
-  const refusal = async (run: string | null) => {
-    const requests = [...await rows<{ rejection: string | null }>(`SELECT payload ->> 'rejection' AS rejection FROM storyos.model_attempts
-      WHERE ${project} AND run_id = (SELECT run_id FROM storyos.agent_runs WHERE ${project} AND run_id::text = '${run}' AND status <> 'completed')`),
-      ...await embeddingRequests(story, knownEmbeddings)];
-    return limitRefusal(requests)?.rejection ?? (refusesSubscription(requests) ? "the subscription" : null);
-  };
-
-  const connectionFailed = async (run: string) => {
-    const [{ status }, requests] = [(await rows<{ status: string }>(`SELECT status FROM storyos.agent_runs WHERE ${project} AND run_id = '${run}'::uuid`))[0]!,
-      await rows<{ submission: string | null }>(`SELECT payload ->> 'submission' AS submission FROM storyos.model_attempts WHERE ${project} AND run_id = '${run}'::uuid`)];
-    return lostConnection({ status, requests });
+  /** Why the part stops after a pass of this Run, or after a request of the passage index when `run` is `null`. */
+  const failure = async (run: string | null): Promise<string | null> => {
+    const sent = run === null ? [] : await rows<{ status: string; rejection: string | null; submission: string | null }>(`
+      SELECT run.status, attempt.payload ->> 'rejection' AS rejection, attempt.payload ->> 'submission' AS submission
+        FROM storyos.agent_runs AS run LEFT JOIN storyos.model_attempts AS attempt USING (project_id, run_id) WHERE ${project} AND run_id = '${run}'::uuid`);
+    const embeddings = await embeddingRequests(story, knownEmbeddings);
+    // A refusal that did not end the Run is no failure.
+    const requests = [...sent.filter(({ status }) => status !== "completed"), ...embeddings];
+    const refused = limitRefusal(requests)?.rejection ?? (refusesSubscription(requests) ? "the subscription" : null);
+    if (refused !== null) return `the provider refused a request: ${refused}`;
+    return lostConnection(sent.map((each) => ({ status: each.status, requests: [each] })), embeddings) ? CONNECTION_FAILED : null;
   };
 
   // The greeting is no part of the story, so no capture reads its Conversation. An Intent Pass runs only at a position.
@@ -173,15 +172,14 @@ export async function replayPart(servers: ReplayServers, destination: Destinatio
       if (run === null) continue;
       milliseconds[run] = (milliseconds[run] ?? 0) + Date.now() - start;
       passes.set(run, (passes.get(run) ?? 0) + 1);
-      const refused = await refusal(run);
-      if (refused !== null) return `the provider refused a request: ${refused}`;
-      if (await connectionFailed(run)) return CONNECTION_FAILED;
+      const stop = await failure(run);
+      if (stop !== null) return stop;
       const failed = await rows(`SELECT FROM storyos.memory_consolidation_passes WHERE ${project} AND run_id = '${run}'::uuid AND outcome = 'failed'`);
       if (failed.length > 0) passFailed = true;
       if (passes.get(run)! === PASSES_OF_A_RUN) return `a background Run did not end: ${run}`;
     }
     for (let count = 0; await passageIndex(story) !== "complete"; count += 1) {
-      if (count === PASSES_OF_A_RUN) return `the passage index is not complete: ${await refusal(null) ?? "no refusal"}`;
+      if (count === PASSES_OF_A_RUN) return `the passage index is not complete: ${await failure(null) ?? "no refusal"}`;
       if (count > 0) {
         await letTimePass(story, INDEX_QUIET_SECONDS);
         passed += INDEX_QUIET_SECONDS;
