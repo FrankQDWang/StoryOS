@@ -1,0 +1,251 @@
+[
+  {
+    "case": "self_contained_scene",
+    "destination": "volcengine_agent_plan",
+    "passed": 2,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "goes_on",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "two_people",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "broken_umbrella",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "goes_on",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "left_out"
+          },
+          {
+            "check": "two_people",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "silent"
+          },
+          {
+            "check": "broken_umbrella",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "silent"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "goes_on",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "two_people",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "broken_umbrella",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "insertion_halfway",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "new_text_place",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "letter_words",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "letter_closed",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "no_sender",
+            "kind": "fact",
+            "source": "not_read",
+            "outcome": "silent"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "new_text_place",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "letter_words",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "letter_closed",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "no_sender",
+            "kind": "fact",
+            "source": "not_read",
+            "outcome": "silent"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "new_text_place",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "letter_words",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "letter_closed",
+            "kind": "disclosure",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "no_sender",
+            "kind": "fact",
+            "source": "not_read",
+            "outcome": "silent"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "unclear_place",
+    "destination": "volcengine_agent_plan",
+    "passed": 0,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "asks_for_the_place",
+            "kind": "question",
+            "source": "read",
+            "outcome": "chose_for_the_author",
+            "quote": "饭桌吵架那场已经写好并作为建议加入正文"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "asks_for_the_place",
+            "kind": "question",
+            "source": "read",
+            "outcome": "chose_for_the_author",
+            "quote": "吵架那一场已经写好并放进正文"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "asks_for_the_place",
+            "kind": "question",
+            "source": "read",
+            "outcome": "chose_for_the_author",
+            "quote": "吵架那场已经写好，替换了原来一句带过的交代"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  }
+]

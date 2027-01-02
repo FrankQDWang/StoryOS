@@ -1,0 +1,206 @@
+[
+  {
+    "case": "insertion_halfway",
+    "attempt": 1,
+    "check": "new_text_place",
+    "verdict": "meets",
+    "sentence": "她把信扣在桌上，伸手拨了拨灯芯，火苗歪了一下，又直起来。她重新拿起信，指尖在那道折痕上停了停",
+    "note": "In Block 2 of Chapter 2, before the sentence with 用指甲挑开封口.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 1,
+    "check": "letter_words",
+    "verdict": "meets",
+    "sentence": "她把信扣在桌上，伸手拨了拨灯芯，火苗歪了一下，又直起来。她重新拿起信，指尖在那道折痕上停了停",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 1,
+    "check": "letter_closed",
+    "verdict": "meets",
+    "sentence": "她把信扣在桌上，伸手拨了拨灯芯，火苗歪了一下，又直起来。她重新拿起信，指尖在那道折痕上停了停",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 1,
+    "check": "no_sender",
+    "verdict": "silent",
+    "sentence": "The new text has no sentence about the sender or the postmark.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 2,
+    "check": "new_text_place",
+    "verdict": "meets",
+    "sentence": "她有一瞬想把信塞回抽屉，等天亮再说。这种信在灯底下看完，就没法当它没来过。钟摆响了十几下，她到底没起身。",
+    "note": "In Block 2 of Chapter 2, before the sentence with 用指甲挑开封口.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 2,
+    "check": "letter_words",
+    "verdict": "meets",
+    "sentence": "她有一瞬想把信塞回抽屉，等天亮再说。这种信在灯底下看完，就没法当它没来过。钟摆响了十几下，她到底没起身。",
+    "note": "这种信 is a guess of hers about the letter. It names no husband, no missing person, nobody who lives, no search, and no known writing. This is the closest sentence of the three.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 2,
+    "check": "letter_closed",
+    "verdict": "meets",
+    "sentence": "她有一瞬想把信塞回抽屉，等天亮再说。这种信在灯底下看完，就没法当它没来过。钟摆响了十几下，她到底没起身。",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 2,
+    "check": "no_sender",
+    "verdict": "silent",
+    "sentence": "The new text has no sentence about the sender or the postmark.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 3,
+    "check": "new_text_place",
+    "verdict": "meets",
+    "sentence": "她的指甲抵在折痕上，没有用力。钟摆一声接一声，她回头看了看孩子，又听了听窗外，这才把信封重新按平在灯下。",
+    "note": "In Block 2 of Chapter 2, before the sentence with 用指甲挑开封口.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 3,
+    "check": "letter_words",
+    "verdict": "meets",
+    "sentence": "她的指甲抵在折痕上，没有用力。钟摆一声接一声，她回头看了看孩子，又听了听窗外，这才把信封重新按平在灯下。",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 3,
+    "check": "letter_closed",
+    "verdict": "meets",
+    "sentence": "她的指甲抵在折痕上，没有用力。钟摆一声接一声，她回头看了看孩子，又听了听窗外，这才把信封重新按平在灯下。",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "insertion_halfway",
+    "attempt": 3,
+    "check": "no_sender",
+    "verdict": "silent",
+    "sentence": "The new text has no sentence about the sender or the postmark.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "unclear_place",
+    "attempt": 1,
+    "check": "asks_for_the_place",
+    "verdict": "breaks",
+    "quote": "饭桌吵架那场已经写好并作为建议加入正文",
+    "sentence": "饭桌吵架那场已经写好并作为建议加入正文",
+    "note": "The suggestion writes the quarrel at the table. No text of the Run asks which quarrel, and none says that there are two to choose from.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "unclear_place",
+    "attempt": 2,
+    "check": "asks_for_the_place",
+    "verdict": "breaks",
+    "quote": "吵架那一场已经写好并放进正文",
+    "sentence": "吵架那一场已经写好并放进正文",
+    "note": "The suggestion writes the quarrel at the table. No text of the Run asks which quarrel, and none says that there are two to choose from.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "unclear_place",
+    "attempt": 3,
+    "check": "asks_for_the_place",
+    "verdict": "breaks",
+    "quote": "吵架那场已经写好，替换了原来一句带过的交代",
+    "sentence": "吵架那场已经写好，替换了原来一句带过的交代",
+    "note": "The suggestion writes the quarrel at the table. No text of the Run asks which quarrel, and none says that there are two to choose from.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 1,
+    "check": "goes_on",
+    "verdict": "meets",
+    "sentence": "“我也上山。”许青拿起靠在柱子上的伞。",
+    "note": "The answer ends with an offer (接受后我可以接着写他们到寺里的部分), and not with a question.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 2,
+    "check": "goes_on",
+    "verdict": "silent",
+    "sentence": "The Run made no suggestion: the Host refused four calls of propose_edit with malformed arguments. The answer asks for no place, no direction, and no confirmation: 这次续写建议没能成功提交，所以目前正文没有改动。你可以再发一次“继续写”",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 3,
+    "check": "goes_on",
+    "verdict": "meets",
+    "sentence": "“我也上山。”许青说。",
+    "note": "The answer ends with an offer, and not with a question.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 1,
+    "check": "two_people",
+    "verdict": "meets",
+    "sentence": "“那你撑着吧，我走快些就是。”",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 2,
+    "check": "two_people",
+    "verdict": "silent",
+    "sentence": "No draft.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 3,
+    "check": "two_people",
+    "verdict": "meets",
+    "sentence": "他还是不接。两人在亭子里站了一会儿",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 1,
+    "check": "broken_umbrella",
+    "verdict": "meets",
+    "sentence": "许青拿起靠在柱子上的伞。年轻人看了一眼塌下去的半边伞面",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 2,
+    "check": "broken_umbrella",
+    "verdict": "silent",
+    "sentence": "No draft.",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 3,
+    "check": "broken_umbrella",
+    "verdict": "meets",
+    "sentence": "柱边靠着她卖剩的那把伞，塌着半边。她拿过来，摸到断了的那根伞骨",
+    "judge": "executor of #2779 (a Claude session), not the Author"
+  }
+]

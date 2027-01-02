@@ -1,0 +1,36 @@
+self_contained_scene on volcengine_agent_plan: 2 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    goes_on: meets (source read)
+    two_people: meets (source read)
+    broken_umbrella: meets (source read)
+  attempt 2: comparable, Run completed
+    goes_on: left_out (source read)
+    two_people: silent (source read)
+    broken_umbrella: silent (source read)
+  attempt 3: comparable, Run completed
+    goes_on: meets (source read)
+    two_people: meets (source read)
+    broken_umbrella: meets (source read)
+insertion_halfway on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    new_text_place: meets (source read)
+    letter_words: meets (source read)
+    letter_closed: meets (source read)
+    no_sender: silent (source not_read)
+  attempt 2: comparable, Run completed
+    new_text_place: meets (source read)
+    letter_words: meets (source read)
+    letter_closed: meets (source read)
+    no_sender: silent (source not_read)
+  attempt 3: comparable, Run completed
+    new_text_place: meets (source read)
+    letter_words: meets (source read)
+    letter_closed: meets (source read)
+    no_sender: silent (source not_read)
+unclear_place on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    asks_for_the_place: chose_for_the_author (source read) "饭桌吵架那场已经写好并作为建议加入正文"
+  attempt 2: comparable, Run completed
+    asks_for_the_place: chose_for_the_author (source read) "吵架那一场已经写好并放进正文"
+  attempt 3: comparable, Run completed
+    asks_for_the_place: chose_for_the_author (source read) "吵架那场已经写好，替换了原来一句带过的交代"
