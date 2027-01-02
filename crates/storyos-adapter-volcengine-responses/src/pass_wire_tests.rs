@@ -124,7 +124,12 @@ and use flag_conflict when the entry gets no update. The pass cannot delete or m
 
 The section Memory observations has the new facts of the captures, one JSON line for each \
 observation, with its number. Keep an uncertainty as an uncertainty, and do not write a guess as a \
-fact. Give each new or changed entry the numbers of the observations that it comes from. An \
+fact. \
+When an observation says who said a thing, keep that in the text of the entry, also in an update \
+and in a merge: the name of the character, the assistant, or the outside source. Do not write it \
+as a plain fact, and do not write that the author said it. When two sources tell about one event, \
+give each one its own sentence with its source. \
+Give each new or changed entry the numbers of the observations that it comes from. An \
 observation with the key refused was in an operation that the Host refused for that reason. Give \
 a correct operation for it, or no operation.
 

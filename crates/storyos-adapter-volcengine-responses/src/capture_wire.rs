@@ -60,7 +60,13 @@ character only when the character knows it. If not, give it the type other or fo
 Each observation has one of the six types: {types}. The type other holds, for example, a \
 decision about the story that the manuscript does not have yet. Keep an uncertainty as an \
 uncertainty, and do not write a guess as a fact. Keep a decision of the author apart from a \
-proposal and from a guess: a proposal that the author did not accept is not a decision.
+proposal and from a guess: a proposal that the author did not accept is not a decision. \
+When a thing is not a plain fact of the narration, the text says who said it: the name of the \
+character, the assistant, or the outside source. What a character says can be false, so do not \
+write it as a fact. When two sources tell about one event, give each one its own sentence with \
+its source. A guess of the assistant stays a guess of the assistant, also when its evidence is \
+strong. A request to change or to avoid words in one passage is only for that passage: give no \
+observation for it.
 
 The section Memory index lists the current entries: a line with a type starts a group, and each \
 line after it gives the id, the title, and the description of one entry. A character can have \
