@@ -5,7 +5,7 @@
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::ToolChoice;
 
-use crate::agent_run_work::{RunPhaseRow, WorkPhase};
+use crate::agent_run_work::{LockedRun, RunPhaseRow, WorkPhase};
 
 /// The `tool_choice` of the request of the active RunStep of `run`: its position decides (ADR
 /// 0111). A capture has no `finish` call, so each of its requests requires a call (ADR 0094).
@@ -15,7 +15,7 @@ pub(crate) fn tool_choice(run: &RunPhaseRow) -> Result<ToolChoice, CompleteAgent
 
 /// The RunStep limit of the active RunStep of `run`, from the limit of its kind.
 pub(crate) fn run_step_limit(
-    run: &RunPhaseRow,
+    run: &LockedRun,
 ) -> Result<storyos_core::RunStepLimit, CompleteAgentRunError> {
     run_step_place(run).map(|place| run.kind.run_step_limit(place.decision_position))
 }
@@ -29,7 +29,7 @@ pub(crate) fn finish_rule_limit(
 
 /// The place of the active RunStep of `run` against the limit of its kind (ADR 0103).
 pub(crate) fn run_step_place(
-    run: &RunPhaseRow,
+    run: &LockedRun,
 ) -> Result<storyos_core::RunStepPlace, CompleteAgentRunError> {
     run.decision_position
         .parse::<u64>()

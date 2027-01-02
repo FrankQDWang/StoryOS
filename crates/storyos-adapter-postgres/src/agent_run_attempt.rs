@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::agent_run_continuation::clear_prior;
 use crate::agent_run_expiry::RebuildDispatch;
-use crate::agent_run_work::{RunPhaseRow, complete_unavailable};
+use crate::agent_run_work::{LockedRun, RunPhaseRow, complete_unavailable};
 
 /// Commits the dispatch claim: the Model Attempt, its Wire Payload Projection, and its
 /// Outbound Disclosure Event, which starts as OutcomeUnknown. `None` means that the prior
@@ -24,13 +24,16 @@ pub(crate) async fn persist_uncertain_attempt(
     projection: &WirePayloadProjection,
 ) -> Result<Option<String>, CompleteAgentRunError> {
     let RunPhaseRow {
-        author_message,
-        chapter_id,
         conversation_id,
         assembly_manifest_id,
-        decision_position,
         ..
     } = run;
+    let LockedRun {
+        author_message,
+        chapter_id,
+        decision_position,
+        ..
+    } = &run.locked;
     let model_attempt_id = Uuid::now_v7().to_string();
     let destination_attempt_id = Uuid::now_v7().to_string();
     let outbound_disclosure_event_id = Uuid::now_v7().to_string();

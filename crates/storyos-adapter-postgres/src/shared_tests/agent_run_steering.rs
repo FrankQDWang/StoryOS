@@ -132,134 +132,136 @@ impl<'a, M: ModelProviderAdapter + Sync> AuthorAt<'a, M> {
         self.act_on(&self.action).await;
     }
 
+    /// Only this small future is on the stack one more time for a sequence. The frame of
+    /// `act_alone` has the futures of all the commands.
     fn act_on<'b>(
         &'b self,
         action: &'b AuthorAction,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'b>> {
         Box::pin(async move {
-            match action {
-                AuthorAction::Steer(calls) => {
-                    for call in calls {
-                        let answer = match self
-                            .store
-                            .steer_agent_run(&call.envelope, &call.input)
-                            .await
-                        {
-                            Ok(settlement) => match settlement.outcome {
-                                TransitionOutcome::NoEffect(
-                                    SteerAgentRunNoEffect::SteeringRetained,
-                                ) => SteeringAnswer::Retained,
-                                TransitionOutcome::Conflicted(
-                                    SteerAgentRunConflict::TerminalRun,
-                                ) => SteeringAnswer::Conflicted,
-                                TransitionOutcome::Applied(applied) => match applied.effect {},
-                                TransitionOutcome::Refused(reason) => match reason {},
-                            },
-                            Err(RefusableCommandError::RefusedBeforeAdmission(refusal)) => {
-                                SteeringAnswer::Refused(refusal)
-                            }
-                            Err(RefusableCommandError::Command(error)) => panic!("{error:?}"),
-                        };
-                        self.answers.lock().unwrap().push(answer);
-                    }
+            if let AuthorAction::Sequence(actions) = action {
+                for action in actions {
+                    self.act_on(action).await;
                 }
-                AuthorAction::Cancel(call) => {
-                    self.store
-                        .cancel_agent_run(&call.envelope, &call.input)
-                        .await
-                        .unwrap();
-                }
-                AuthorAction::Pause(call) => {
-                    self.store
-                        .pause_agent_run(&call.envelope, &call.input)
-                        .await
-                        .unwrap();
-                }
-                AuthorAction::Edit(command) => {
-                    self.store.apply_author_edit(command).await.unwrap();
-                }
-                AuthorAction::Accept(call) => {
-                    self.store
-                        .accept_proposal(&call.envelope, &call.input)
-                        .await
-                        .unwrap();
-                }
-                AuthorAction::Reject(call) => {
-                    self.store
-                        .reject_proposal_operations(&call.envelope, &call.input)
-                        .await
-                        .unwrap();
-                }
-                AuthorAction::Withdraw(call) => {
-                    self.store
-                        .withdraw_proposal(&call.envelope, &call.input)
-                        .await
-                        .unwrap();
-                }
-                AuthorAction::Undo {
-                    scope,
-                    editor_session_id: session,
-                    suffix,
-                } => {
-                    let (_, admin) = stores().await;
-                    let head = session_chapter_head(&admin, session).await;
-                    let call = undo_call(self.store, &admin, scope, session, &head, *suffix).await;
-                    compensated(&undo(self.store, &call).await.unwrap());
-                }
-                AuthorAction::CreateAgentRun(call) => {
-                    self.store
-                        .create_agent_run(&call.envelope, &call.input)
-                        .await
-                        .unwrap();
-                }
-                AuthorAction::DeleteChapter(call) => {
-                    crate::shared_tests::command_sequence_structure::delete_chapter(
-                        self.store, call,
-                    )
-                    .await
-                    .unwrap();
-                }
-                AuthorAction::Restore(call) => {
-                    crate::shared_tests::command_sequence_structure::restore_manuscript_object(
-                        self.store, call,
-                    )
-                    .await
-                    .unwrap();
-                }
-                AuthorAction::UpdateChapter(call) => {
-                    crate::shared_tests::command_sequence_structure::update_chapter(
-                        self.store, call,
-                    )
-                    .await
-                    .unwrap();
-                }
-                AuthorAction::CreateChapter(call) => {
-                    crate::shared_tests::command_sequence_structure::create_chapter(
-                        self.store, call,
-                    )
-                    .await
-                    .unwrap();
-                }
-                AuthorAction::SetCurrentChapter(call) => {
-                    self.store
-                        .set_current_chapter(&call.envelope, &call.input)
-                        .await
-                        .unwrap();
-                }
-                AuthorAction::CompleteRun { scope, run_id } => {
-                    let (_, admin) = stores().await;
-                    crate::shared_tests::agent_run_propose_edit::complete(
-                        self.store, &admin, scope, run_id,
-                    )
-                    .await;
-                }
-                AuthorAction::Sequence(actions) => {
-                    for action in actions {
-                        self.act_on(action).await;
-                    }
-                }
+            } else {
+                self.act_alone(action).await;
             }
         })
+    }
+
+    async fn act_alone(&self, action: &AuthorAction) {
+        match action {
+            AuthorAction::Steer(calls) => {
+                for call in calls {
+                    let answer = match self
+                        .store
+                        .steer_agent_run(&call.envelope, &call.input)
+                        .await
+                    {
+                        Ok(settlement) => match settlement.outcome {
+                            TransitionOutcome::NoEffect(
+                                SteerAgentRunNoEffect::SteeringRetained,
+                            ) => SteeringAnswer::Retained,
+                            TransitionOutcome::Conflicted(SteerAgentRunConflict::TerminalRun) => {
+                                SteeringAnswer::Conflicted
+                            }
+                            TransitionOutcome::Applied(applied) => match applied.effect {},
+                            TransitionOutcome::Refused(reason) => match reason {},
+                        },
+                        Err(RefusableCommandError::RefusedBeforeAdmission(refusal)) => {
+                            SteeringAnswer::Refused(refusal)
+                        }
+                        Err(RefusableCommandError::Command(error)) => panic!("{error:?}"),
+                    };
+                    self.answers.lock().unwrap().push(answer);
+                }
+            }
+            AuthorAction::Cancel(call) => {
+                self.store
+                    .cancel_agent_run(&call.envelope, &call.input)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::Pause(call) => {
+                self.store
+                    .pause_agent_run(&call.envelope, &call.input)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::Edit(command) => {
+                self.store.apply_author_edit(command).await.unwrap();
+            }
+            AuthorAction::Accept(call) => {
+                self.store
+                    .accept_proposal(&call.envelope, &call.input)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::Reject(call) => {
+                self.store
+                    .reject_proposal_operations(&call.envelope, &call.input)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::Withdraw(call) => {
+                self.store
+                    .withdraw_proposal(&call.envelope, &call.input)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::Undo {
+                scope,
+                editor_session_id: session,
+                suffix,
+            } => {
+                let (_, admin) = stores().await;
+                let head = session_chapter_head(&admin, session).await;
+                let call = undo_call(self.store, &admin, scope, session, &head, *suffix).await;
+                compensated(&undo(self.store, &call).await.unwrap());
+            }
+            AuthorAction::CreateAgentRun(call) => {
+                self.store
+                    .create_agent_run(&call.envelope, &call.input)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::DeleteChapter(call) => {
+                crate::shared_tests::command_sequence_structure::delete_chapter(self.store, call)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::Restore(call) => {
+                crate::shared_tests::command_sequence_structure::restore_manuscript_object(
+                    self.store, call,
+                )
+                .await
+                .unwrap();
+            }
+            AuthorAction::UpdateChapter(call) => {
+                crate::shared_tests::command_sequence_structure::update_chapter(self.store, call)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::CreateChapter(call) => {
+                crate::shared_tests::command_sequence_structure::create_chapter(self.store, call)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::SetCurrentChapter(call) => {
+                self.store
+                    .set_current_chapter(&call.envelope, &call.input)
+                    .await
+                    .unwrap();
+            }
+            AuthorAction::CompleteRun { scope, run_id } => {
+                let (_, admin) = stores().await;
+                crate::shared_tests::agent_run_propose_edit::complete(
+                    self.store, &admin, scope, run_id,
+                )
+                .await;
+            }
+            AuthorAction::Sequence(_) => unreachable!("act_on opens each sequence"),
+        }
     }
 }
 
