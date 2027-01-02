@@ -6,7 +6,7 @@ use storyos_core::AgentRunKind;
 use super::{LockedRun, RunPhaseRow, complete_unavailable};
 
 /// Locks the Run, and gets no request record and no Attempt payload from the database. A stream commit
-/// calls this at least each 500 ms while a request is open.
+/// calls this while a request is open.
 pub(crate) async fn lock_run(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

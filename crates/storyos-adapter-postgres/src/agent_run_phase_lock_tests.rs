@@ -9,7 +9,7 @@ use crate::shared_tests::stream_commit_contention::dispatched;
 /// the bytes that it sends.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_lock_of_a_run_gets_its_stored_records_only_when_the_caller_reads_them() {
+async fn the_lock_statement_sends_the_two_stored_records_only_with_its_flag() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, _, run_id) =
