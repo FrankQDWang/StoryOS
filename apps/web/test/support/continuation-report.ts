@@ -52,7 +52,7 @@ export function attemptDifferences(writer: WriterInput, record: AttemptRecord): 
 }
 
 /** Each text of the model requests. The arguments of an earlier call are words of the model, so they are no source. */
-function textsOf(value: unknown): string[] {
+export function textsOf(value: unknown): string[] {
   if (typeof value === "string") return [value];
   if (value === null || typeof value !== "object") return [];
   return Object.entries(value).flatMap(([name, inner]) => name === "arguments" ? [] : textsOf(inner));
